@@ -1,6 +1,6 @@
 # 002: Core state model and Platform layer interfaces
 
-Status: todo
+Status: review
 Roadmap item: C1
 
 ## Goal
