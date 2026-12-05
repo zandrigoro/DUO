@@ -1,0 +1,43 @@
+# Workflow: manager and worker
+
+## Roles
+- **Author** (the project owner, a beginner): decides what is not in SPEC, checks how the app looks and feels, merges pull requests only if he wants to. Talk to him in Ukrainian, simply.
+- **Manager** (a Claude session): keeps `docs/ROADMAP.md` and `docs/DECISIONS.md`, writes tasks, reviews pull requests, writes follow-up tasks. Does not write feature code.
+- **Worker** (Claude Code): does one task, opens one pull request.
+
+## The loop
+1. Manager picks the next item from `docs/ROADMAP.md` and writes `tasks/NNN-name.md` (status `todo`).
+2. Worker implements it on branch `task/NNN-name`, writes `reports/NNN.md`, opens a PR.
+3. CI builds and tests on Windows, macOS, Linux.
+4. Manager reviews: acceptance criteria, CI, SPEC rules, report honesty. Verdict: **accept** (merge, mark task `done`, update the roadmap) or **changes needed** (write a fix task or comment on the PR).
+5. The author is involved only when: a decision is needed that SPEC does not cover; a manual check is required (look and feel, drag and drop with real programs, Linux and macOS behaviour); or the manager is blocked.
+
+## Task file format (`tasks/NNN-name.md`)
+```
+# NNN: Title
+Status: todo | in-progress | review | done
+Roadmap item: <id>
+## Goal
+## Context   (SPEC sections, inventory quotes the worker needs)
+## Scope     (what to do) / Out of scope (what not to do)
+## Acceptance criteria   (checkable, numbered)
+## How to verify         (exact commands)
+## Manual checks for the author  (if any; short, numbered)
+```
+
+## Report format (`reports/NNN.md`)
+```
+# Report NNN
+## What was done
+## How it was verified      (commands run and their real results)
+## Not done / not verified  (plainly)
+## Deviations from the task and why
+## Blocked / questions
+## Notes for the next task
+```
+
+## Rules
+- One task, one pull request. Keep them small enough to review.
+- CI red means the task is not done.
+- A criterion that cannot be checked by a test or a command goes to "Manual checks for the author".
+- Decisions made by the author or the manager go to `docs/DECISIONS.md` with the date.
