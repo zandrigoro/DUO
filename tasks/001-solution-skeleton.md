@@ -1,6 +1,6 @@
 # 001: Solution skeleton and CI
 
-Status: todo
+Status: done
 Roadmap item: C0
 
 ## Goal

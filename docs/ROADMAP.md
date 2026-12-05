@@ -4,8 +4,8 @@ Source: inventory section 14. Order inside "Core" is the order of work. Each ite
 Statuses: [ ] not started, [~] in progress, [x] done.
 
 ## Core (first release)
-- [ ] C0 Solution skeleton: Core, App (Avalonia 12), Tests, CI on three OS (task 001)
-- [ ] C1 Core state model: workspace, tab set, tab, target; folder contract; Platform layer interfaces with a Windows/Linux/macOS stub each
+- [x] C0 Solution skeleton: Core, App (Avalonia 12), Tests, CI on three OS (task 001, done)
+- [~] C1 Core state model: workspace, tab set, tab, target; folder contract; Platform layer interfaces with a Windows/Linux/macOS stub each (task 002)
 - [ ] C2 Window shell: two panes, three modes (side by side, stacked, one), swap panes, themes (Light/Dark/System), window layout per SPEC section 5, minimum window 780x560
 - [ ] C3 File list: table and icon views, base columns, hidden files, virtualized list (100k rows smooth), base tree
 - [ ] C4 Navigation: back/forward/up, address bar with segments, vanished-folder recovery, "navigation always in the current tab", refresh of local folders
