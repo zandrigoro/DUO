@@ -26,4 +26,4 @@ FTP/SFTP, folder sync, file content compare, update check.
 Everything marked "Later" in the inventory rows.
 
 ## Open checks on Avalonia (do early, see docs/DECISIONS.md)
-Linux (X11, Wayland, NVIDIA), macOS, manual drag-and-drop checklist, window freeze while Explorer copies after a drop, ReadyToRun build, 150% scale, Windows 11 snap layouts with a custom title bar, taskbar progress (own code in Platform layer), accessibility roles for file list and tabs.
+Linux (X11, Wayland, NVIDIA), macOS, manual drag-and-drop checklist, window freeze while Explorer copies after a drop, ReadyToRun build, 150% scale, Windows 11 snap layouts with a custom title bar, taskbar progress (own code in Platform layer), accessibility roles for file list and tabs, content lag during live resize on Windows (task 004, must be fixed).
