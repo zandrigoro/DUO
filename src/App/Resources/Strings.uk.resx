@@ -44,10 +44,6 @@
     <value>Одна панель</value>
     <comment>Pane mode button: only the active pane.</comment>
   </data>
-  <data name="ModeForcedOneFormat" xml:space="preserve">
-    <value>{0} (одна панель: вікно низьке)</value>
-    <comment>Pane mode button when the window is too low. {0} = the chosen mode.</comment>
-  </data>
   <data name="DefaultWorkspaceName" xml:space="preserve">
     <value>Робочий простір</value>
     <comment>Name of the first workspace.</comment>

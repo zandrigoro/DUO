@@ -19,21 +19,12 @@ public sealed class WindowLayoutState
 
     public Workspace Workspace { get; }
 
-    /// <summary>The mode the user chose. The automatic rule never overwrites it.</summary>
+    /// <summary>The mode the user chose. It is also the mode shown: the window size never changes it.</summary>
     public PaneLayoutMode ChosenMode { get; private set; } = PaneLayoutMode.SideBySide;
 
     public PaneSide ActivePane { get; private set; } = PaneSide.Left;
 
     public ThemeChoice Theme { get; private set; } = ThemeChoice.System;
-
-    /// <summary>Height of the window content area as last reported by the window; null until reported.</summary>
-    public double? WindowHeight { get; private set; }
-
-    /// <summary>The mode actually shown, from <see cref="LayoutPolicy"/>.</summary>
-    public PaneLayoutMode EffectiveMode => LayoutPolicy.EffectiveMode(ChosenMode, WindowHeight);
-
-    /// <summary>True when the window is too low and one pane is shown regardless of the chosen mode.</summary>
-    public bool IsOnePaneForced => EffectiveMode == PaneLayoutMode.One && ChosenMode != PaneLayoutMode.One;
 
     /// <summary>Goes to the next chosen mode: side by side -> stacked -> one -> side by side.</summary>
     public void CycleMode()
@@ -68,18 +59,6 @@ public sealed class WindowLayoutState
         }
 
         Theme = theme;
-        OnChanged();
-    }
-
-    /// <summary>The window reports its content height here so the effective mode can be decided.</summary>
-    public void SetWindowHeight(double height)
-    {
-        if (WindowHeight == height)
-        {
-            return;
-        }
-
-        WindowHeight = height;
         OnChanged();
     }
 

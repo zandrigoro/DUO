@@ -5,30 +5,6 @@ namespace Duo.Tests;
 
 public class LayoutPolicyTests
 {
-    [Theory]
-    [InlineData(PaneLayoutMode.SideBySide)]
-    [InlineData(PaneLayoutMode.Stacked)]
-    [InlineData(PaneLayoutMode.One)]
-    public void BelowHeightThreshold_ShowsOnePane(PaneLayoutMode chosen)
-    {
-        Assert.Equal(PaneLayoutMode.One, LayoutPolicy.EffectiveMode(chosen, LayoutPolicy.OnePaneBelowHeight - 1));
-        Assert.Equal(PaneLayoutMode.One, LayoutPolicy.EffectiveMode(chosen, LayoutPolicy.MinWindowHeight));
-    }
-
-    [Theory]
-    [InlineData(PaneLayoutMode.SideBySide)]
-    [InlineData(PaneLayoutMode.Stacked)]
-    [InlineData(PaneLayoutMode.One)]
-    public void AtOrAboveHeightThreshold_ShowsChosenMode(PaneLayoutMode chosen)
-    {
-        Assert.Equal(chosen, LayoutPolicy.EffectiveMode(chosen, LayoutPolicy.OnePaneBelowHeight));
-        Assert.Equal(chosen, LayoutPolicy.EffectiveMode(chosen, 1200));
-    }
-
-    [Fact]
-    public void UnknownHeight_ShowsChosenMode() =>
-        Assert.Equal(PaneLayoutMode.Stacked, LayoutPolicy.EffectiveMode(PaneLayoutMode.Stacked, null));
-
     [Fact]
     public void MinimumWindowSize_Is780x560_AndTwoPanesFitSideBySide()
     {
@@ -73,34 +49,23 @@ public class WindowLayoutStateTests
         Assert.Equal([PaneLayoutMode.SideBySide, PaneLayoutMode.Stacked, PaneLayoutMode.One, PaneLayoutMode.SideBySide], seen);
     }
 
-    [Fact]
-    public void LowWindow_ShowsOnePane_ChosenModeReturnsWhenWindowGrows()
+    [Theory]
+    [InlineData(0, PaneLayoutMode.SideBySide)]
+    [InlineData(1, PaneLayoutMode.Stacked)]
+    [InlineData(2, PaneLayoutMode.One)]
+    public void ShownMode_IsAlwaysTheChosenMode(int cycles, PaneLayoutMode expected)
     {
+        // DECISIONS 2026-12-06: no automatic pane mode switch by window size.
+        // The state has no window size input at all, so the shown mode can only be the chosen one.
         WindowLayoutState state = NewState();
-        state.CycleMode(); // stacked
-        state.SetWindowHeight(900);
-        Assert.Equal(PaneLayoutMode.Stacked, state.EffectiveMode);
-        Assert.False(state.IsOnePaneForced);
+        for (int i = 0; i < cycles; i++)
+        {
+            state.CycleMode();
+        }
 
-        state.SetWindowHeight(600);
-        Assert.Equal(PaneLayoutMode.One, state.EffectiveMode);
-        Assert.Equal(PaneLayoutMode.Stacked, state.ChosenMode);
-        Assert.True(state.IsOnePaneForced);
-
-        state.SetWindowHeight(900);
-        Assert.Equal(PaneLayoutMode.Stacked, state.EffectiveMode);
-    }
-
-    [Fact]
-    public void CycleWhileWindowIsLow_ChangesChosenMode_ShownAfterGrowing()
-    {
-        WindowLayoutState state = NewState();
-        state.SetWindowHeight(600);
-        state.CycleMode();
-        Assert.Equal(PaneLayoutMode.One, state.EffectiveMode);
-
-        state.SetWindowHeight(800);
-        Assert.Equal(PaneLayoutMode.Stacked, state.EffectiveMode);
+        Assert.Equal(expected, state.ChosenMode);
+        Assert.Null(typeof(WindowLayoutState).GetProperty("EffectiveMode"));
+        Assert.Null(typeof(WindowLayoutState).GetMethod("SetWindowHeight"));
     }
 
     [Fact]
@@ -157,12 +122,10 @@ public class WindowLayoutStateTests
         state.SwapPanes();
         state.SetActivePane(PaneSide.Right);
         state.SetTheme(ThemeChoice.Dark);
-        state.SetWindowHeight(700);
-        Assert.Equal(5, count);
+        Assert.Equal(4, count);
 
         state.SetActivePane(PaneSide.Right);
         state.SetTheme(ThemeChoice.Dark);
-        state.SetWindowHeight(700);
-        Assert.Equal(5, count);
+        Assert.Equal(4, count);
     }
 }

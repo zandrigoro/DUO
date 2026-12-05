@@ -27,7 +27,7 @@ public sealed class PaneViewModel : ViewModelBase
     public bool IsActive => _state.ActivePane == Side;
 
     /// <summary>In "one pane" mode only the active pane is shown.</summary>
-    public bool IsVisible => _state.EffectiveMode != PaneLayoutMode.One || IsActive;
+    public bool IsVisible => _state.ChosenMode != PaneLayoutMode.One || IsActive;
 
     public string Title => IsActive
         ? Format(Strings.PaneTitleActiveFormat, SideName, Strings.PaneActiveMark)

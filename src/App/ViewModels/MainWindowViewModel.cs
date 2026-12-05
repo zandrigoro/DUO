@@ -1,4 +1,3 @@
-using System.Globalization;
 using Duo.App.Resources;
 using Duo.Core.Layout;
 
@@ -32,15 +31,13 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     public string WorkspaceName => _state.Workspace.Name;
 
-    public string ModeButtonText => _state.IsOnePaneForced
-        ? string.Format(CultureInfo.CurrentCulture, Strings.ModeForcedOneFormat, ModeName(_state.ChosenMode))
-        : ModeName(_state.ChosenMode);
+    public string ModeButtonText => ModeName(_state.ChosenMode);
 
     /// <summary>Rows of the pane grid: two only when stacked.</summary>
-    public int PaneRows => _state.EffectiveMode == PaneLayoutMode.Stacked ? 2 : 1;
+    public int PaneRows => _state.ChosenMode == PaneLayoutMode.Stacked ? 2 : 1;
 
     /// <summary>Columns of the pane grid: two only when side by side.</summary>
-    public int PaneColumns => _state.EffectiveMode == PaneLayoutMode.SideBySide ? 2 : 1;
+    public int PaneColumns => _state.ChosenMode == PaneLayoutMode.SideBySide ? 2 : 1;
 
     public bool IsSystemTheme
     {
@@ -59,9 +56,6 @@ public sealed class MainWindowViewModel : ViewModelBase
         get => _state.Theme == ThemeChoice.Dark;
         set => SetTheme(value, ThemeChoice.Dark);
     }
-
-    /// <summary>The window reports the height of its content area here.</summary>
-    public void ReportWindowHeight(double height) => _state.SetWindowHeight(height);
 
     private void SetTheme(bool selected, ThemeChoice theme)
     {
