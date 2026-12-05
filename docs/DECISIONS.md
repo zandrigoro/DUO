@@ -7,3 +7,4 @@ Format: date, decision, reason. Newest at the bottom.
 - 2026-12-05 Minimum window size: 780x560 px. Consequence: the automatic switch to "stacked panes" by width (below ~780 px) never triggers; stacked mode is manual, and the automatic switch to "one pane" by height (below ~760 px) stays.
 - 2026-12-05 Own search index in Core (own implementation, ideas from the Kensaku project, no code reuse). Wave 2.
 - 2026-12-05 Workflow: manager session writes tasks and reviews; Claude Code does one task per pull request; author is involved only for decisions and manual checks.
+- 2026-12-06 Window height rule: the automatic switch to one pane below ~760 px height applies only to the stacked mode. Side by side is never switched automatically (both panes fit at the minimum width 780 px). Default window size 1100x800. Reason: the author's check of task 003 showed the default 700 px window always showing one pane.
