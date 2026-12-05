@@ -1,6 +1,6 @@
 # 004: Windows: keep content in step with the frame during live resize
 
-Status: todo
+Status: paused (2026-12-06: author is reconsidering the UI stack because of this lag)
 Roadmap item: C2 follow-up / "Open checks on Avalonia"
 Depends on: 003 (merged, PR #3)
 
