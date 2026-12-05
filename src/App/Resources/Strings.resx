@@ -16,4 +16,120 @@
     <value>DUO</value>
     <comment>Main window title.</comment>
   </data>
+  <data name="TopBarMenu" xml:space="preserve">
+    <value>Menu</value>
+    <comment>Top bar: main menu button.</comment>
+  </data>
+  <data name="TopBarSearchCommands" xml:space="preserve">
+    <value>Search commands</value>
+    <comment>Top bar: command search button.</comment>
+  </data>
+  <data name="TopBarSwap" xml:space="preserve">
+    <value>Swap</value>
+    <comment>Top bar: exchange the content of the two panes.</comment>
+  </data>
+  <data name="TopBarSettings" xml:space="preserve">
+    <value>Settings</value>
+    <comment>Top bar: settings button.</comment>
+  </data>
+  <data name="ModeSideBySide" xml:space="preserve">
+    <value>Side by side</value>
+    <comment>Pane mode button: panes next to each other.</comment>
+  </data>
+  <data name="ModeStacked" xml:space="preserve">
+    <value>Stacked</value>
+    <comment>Pane mode button: one pane above the other.</comment>
+  </data>
+  <data name="ModeOne" xml:space="preserve">
+    <value>One pane</value>
+    <comment>Pane mode button: only the active pane.</comment>
+  </data>
+  <data name="ModeForcedOneFormat" xml:space="preserve">
+    <value>{0} (one pane: window is low)</value>
+    <comment>Pane mode button when the window is too low. {0} = the chosen mode.</comment>
+  </data>
+  <data name="DefaultWorkspaceName" xml:space="preserve">
+    <value>Workspace</value>
+    <comment>Name of the first workspace.</comment>
+  </data>
+  <data name="DefaultTabSetName" xml:space="preserve">
+    <value>Tabs</value>
+    <comment>Name of the first tab set of a pane.</comment>
+  </data>
+  <data name="ActionBarPlaceholder" xml:space="preserve">
+    <value>Action bar (acts on the active pane)</value>
+    <comment>Placeholder for the action bar.</comment>
+  </data>
+  <data name="StatusBarMessagePlaceholder" xml:space="preserve">
+    <value>Messages after actions</value>
+    <comment>Window status bar, left: placeholder.</comment>
+  </data>
+  <data name="StatusBarTransfers" xml:space="preserve">
+    <value>Transfers</value>
+    <comment>Window status bar, right.</comment>
+  </data>
+  <data name="PaneLeft" xml:space="preserve">
+    <value>Left pane</value>
+    <comment>Pane position.</comment>
+  </data>
+  <data name="PaneRight" xml:space="preserve">
+    <value>Right pane</value>
+    <comment>Pane position.</comment>
+  </data>
+  <data name="PaneActiveMark" xml:space="preserve">
+    <value>active</value>
+    <comment>Shown next to the active pane name.</comment>
+  </data>
+  <data name="PanePartPlaces" xml:space="preserve">
+    <value>Places | Mine</value>
+    <comment>Pane part placeholder: places header.</comment>
+  </data>
+  <data name="PanePartTabs" xml:space="preserve">
+    <value>Tabs</value>
+    <comment>Pane part placeholder: tab row.</comment>
+  </data>
+  <data name="PanePartNavigation" xml:space="preserve">
+    <value>Navigation</value>
+    <comment>Pane part placeholder: navigation row.</comment>
+  </data>
+  <data name="PanePartTree" xml:space="preserve">
+    <value>Tree</value>
+    <comment>Pane part placeholder: folder tree.</comment>
+  </data>
+  <data name="PanePartList" xml:space="preserve">
+    <value>List</value>
+    <comment>Pane part placeholder: file list.</comment>
+  </data>
+  <data name="PanePartStatus" xml:space="preserve">
+    <value>Pane status bar</value>
+    <comment>Pane part placeholder: pane status bar.</comment>
+  </data>
+  <data name="PanePlaceholderFormat" xml:space="preserve">
+    <value>{0} · {1}</value>
+    <comment>Pane placeholder label. {0} = pane position, {1} = part name.</comment>
+  </data>
+  <data name="PaneContentFormat" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>Placeholder with pane content. {0} = pane part label, {1} = folder shown in the pane.</comment>
+  </data>
+  <data name="PaneTitleActiveFormat" xml:space="preserve">
+    <value>{0} ({1})</value>
+    <comment>Pane title when active. {0} = pane position, {1} = active mark.</comment>
+  </data>
+  <data name="SettingsThemeHeader" xml:space="preserve">
+    <value>Theme</value>
+    <comment>Settings popup: theme group header.</comment>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>As in the system</value>
+    <comment>Theme option.</comment>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Light</value>
+    <comment>Theme option.</comment>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Dark</value>
+    <comment>Theme option.</comment>
+  </data>
 </root>

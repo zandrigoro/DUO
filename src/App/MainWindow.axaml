@@ -1,8 +1,86 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:res="using:Duo.App.Resources"
+        xmlns:vm="using:Duo.App.ViewModels"
+        xmlns:views="using:Duo.App.Views"
+        xmlns:core="using:Duo.Core.Layout"
         x:Class="Duo.App.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
         Title="{x:Static res:Strings.MainWindowTitle}"
-        Width="1000" Height="700"
-        MinWidth="780" MinHeight="560">
+        Width="1100" Height="800"
+        MinWidth="{x:Static core:LayoutPolicy.MinWindowWidth}"
+        MinHeight="{x:Static core:LayoutPolicy.MinWindowHeight}">
+
+  <Window.Styles>
+    <Style Selector="Border.placeholder">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Margin" Value="2" />
+      <Setter Property="Padding" Value="6,0" />
+    </Style>
+    <Style Selector="Border.placeholder > TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Border.pane">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Margin" Value="3" />
+    </Style>
+    <Style Selector="Border.pane.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="TextBlock.paneTitle">
+      <Setter Property="Margin" Value="6,2" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="StackPanel.topBar > Button">
+      <Setter Property="Margin" Value="0,0,4,0" />
+    </Style>
+  </Window.Styles>
+
+  <!-- Window, top to bottom: top bar, action bar, panes, window status bar (SPEC section 5). -->
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="4">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Classes="topBar" Orientation="Horizontal">
+          <Button Content="{x:Static res:Strings.TopBarMenu}" />
+          <Button Content="{x:Static res:Strings.TopBarSearchCommands}" />
+          <Button Content="{Binding WorkspaceName}" />
+          <Button Content="{Binding ModeButtonText}" Command="{Binding CycleModeCommand}" />
+          <Button Content="{x:Static res:Strings.TopBarSwap}" Command="{Binding SwapCommand}" />
+        </StackPanel>
+        <Button Grid.Column="1" Content="{x:Static res:Strings.TopBarSettings}">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Spacing="4" MinWidth="180">
+                <TextBlock FontWeight="SemiBold" Text="{x:Static res:Strings.SettingsThemeHeader}" />
+                <RadioButton GroupName="Theme" Content="{x:Static res:Strings.ThemeSystem}" IsChecked="{Binding IsSystemTheme}" />
+                <RadioButton GroupName="Theme" Content="{x:Static res:Strings.ThemeLight}" IsChecked="{Binding IsLightTheme}" />
+                <RadioButton GroupName="Theme" Content="{x:Static res:Strings.ThemeDark}" IsChecked="{Binding IsDarkTheme}" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+      </Grid>
+    </Border>
+
+    <Border DockPanel.Dock="Top" Classes="placeholder" Height="36">
+      <TextBlock Text="{x:Static res:Strings.ActionBarPlaceholder}" />
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Height="22" Padding="6,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock VerticalAlignment="Center" Text="{x:Static res:Strings.StatusBarMessagePlaceholder}" />
+        <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{x:Static res:Strings.StatusBarTransfers}" />
+      </Grid>
+    </Border>
+
+    <!-- Side by side: 1 row x 2 columns; stacked: 2 rows x 1 column; one: 1 x 1 with the inactive pane hidden. -->
+    <UniformGrid Rows="{Binding PaneRows}" Columns="{Binding PaneColumns}">
+      <views:PaneView DataContext="{Binding Left}" IsVisible="{Binding IsVisible}" />
+      <views:PaneView DataContext="{Binding Right}" IsVisible="{Binding IsVisible}" />
+    </UniformGrid>
+  </DockPanel>
 </Window>

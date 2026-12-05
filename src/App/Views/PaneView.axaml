@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Duo.App.ViewModels"
+             xmlns:core="using:Duo.Core.Layout"
+             x:Class="Duo.App.Views.PaneView"
+             x:DataType="vm:PaneViewModel"
+             MinWidth="{x:Static core:LayoutPolicy.MinPaneWidth}">
+  <!-- One pane, top to bottom: places header, tab row, navigation row, body (tree + list), pane status bar.
+       Each part is a labelled placeholder in this task. -->
+  <Border Classes="pane" Classes.active="{Binding IsActive}">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+      <TextBlock Grid.Row="0" Classes="paneTitle" Text="{Binding Title}" />
+      <Border Grid.Row="1" Classes="placeholder" Height="28">
+        <TextBlock Text="{Binding PlacesText}" />
+      </Border>
+      <Border Grid.Row="2" Classes="placeholder" Height="30">
+        <TextBlock Text="{Binding TabsText}" />
+      </Border>
+      <Border Grid.Row="3" Classes="placeholder" Height="32">
+        <TextBlock Text="{Binding NavigationText}" />
+      </Border>
+      <Grid Grid.Row="4" ColumnDefinitions="2*,5*">
+        <Border Grid.Column="0" Classes="placeholder">
+          <TextBlock Text="{Binding TreeText}" />
+        </Border>
+        <Border Grid.Column="1" Classes="placeholder">
+          <TextBlock Text="{Binding ListText}" />
+        </Border>
+      </Grid>
+      <Border Grid.Row="5" Classes="placeholder" Height="24">
+        <TextBlock Text="{Binding StatusText}" />
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>
