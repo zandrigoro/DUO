@@ -1,7 +1,25 @@
+# Build output
 bin/
 obj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+*.nupkg
+
+# Tests
+TestResults/
+coverage*.xml
+*.trx
+
+# IDEs and editors
 .vs/
+.vscode/
 .idea/
 *.user
 *.suo
-TestResults/
+*.swp
+*.DotSettings.user
+
+# OS files
+.DS_Store
+Thumbs.db

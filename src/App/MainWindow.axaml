@@ -1,0 +1,8 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="using:Duo.App.Resources"
+        x:Class="Duo.App.MainWindow"
+        Title="{x:Static res:Strings.MainWindowTitle}"
+        Width="1000" Height="700"
+        MinWidth="780" MinHeight="560">
+</Window>

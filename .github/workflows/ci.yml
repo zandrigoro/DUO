@@ -20,21 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find solution
-        id: sln
-        shell: bash
-        run: |
-          if ls ./*.sln ./*.slnx >/dev/null 2>&1; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
-
       - uses: actions/setup-dotnet@v4
-        if: steps.sln.outputs.found == 'true'
         with:
           dotnet-version: 10.0.x
 
       - name: Build
-        if: steps.sln.outputs.found == 'true'
-        run: dotnet build --nologo
+        run: dotnet build DUO.slnx --nologo
 
       - name: Test
-        if: steps.sln.outputs.found == 'true'
-        run: dotnet test --no-build --nologo
+        run: dotnet test DUO.slnx --no-build --nologo
