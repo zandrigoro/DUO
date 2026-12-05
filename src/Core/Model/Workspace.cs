@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Duo.Core.Model;
 
 /// <summary>A named group of tabs of one pane.</summary>
@@ -27,7 +29,12 @@ public sealed class Workspace
 
     public required string Name { get; set; }
 
-    public PaneState Left { get; init; } = new();
+    [JsonInclude]
+    public PaneState Left { get; private set; } = new();
 
-    public PaneState Right { get; init; } = new();
+    [JsonInclude]
+    public PaneState Right { get; private set; } = new();
+
+    /// <summary>Exchanges the content (tab sets and their view state) of the left and right pane.</summary>
+    public void SwapPanes() => (Left, Right) = (Right, Left);
 }
