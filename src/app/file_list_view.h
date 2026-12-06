@@ -6,6 +6,8 @@
 
 namespace duo::app {
 
+class CellPixmapCache;
+
 // The table view of one pane's list over the Core FileListModel (Name, Ext, Size, Modified).
 // A flat QTreeView: uniform row heights, no per-row widgets, no word wrap, single selection
 // of whole rows. A header click sorts through Core; column widths go to Core.
@@ -31,10 +33,14 @@ public:
     // the view is hidden (the icon view is shown): the pane calls it when it shows the table.
     void restoreFocus();
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     void applyView();
 
     core::PaneList &m_list;
+    CellPixmapCache *m_cellCache = nullptr; // see CellPixmapCache
     bool m_applyingView = false;
     bool m_restoringFocus = false;
 };

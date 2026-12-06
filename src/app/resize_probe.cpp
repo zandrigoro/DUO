@@ -1,14 +1,20 @@
 #include "resize_probe.h"
 
+#include <QApplication>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
+#include <QHeaderView>
+#include <QListView>
+#include <QPointer>
 #include <QResizeEvent>
+#include <QTreeView>
 #include <QWidget>
 #include <QWindow>
 
+#include <array>
 #include <chrono>
-#include <utility>
+#include <vector>
 
 namespace duo::app {
 
@@ -20,85 +26,163 @@ qint64 wallMicros()
     return std::chrono::duration_cast<std::chrono::microseconds>(now).count();
 }
 
-// Watches the native window of the main window (QWindow): its resize and paint events are
-// where Qt lays out and paints all widgets for a new size. The filter handles those events
-// itself to time them, then stops them (the same handler call Qt would make next).
-class ResizeFrameFilter : public QObject
+// The parts of a frame. Each event delivered inside the frame adds its own time (without the
+// events it sends in turn) to one part.
+enum Part {
+    WindowResize,  // the native window's resize, own time: Qt's geometry work, backing store
+    WindowPaint,   // the native window's paint, own time: repaint manager, background fills,
+                   // flush of the backing store to the screen (the native present)
+    Layout,        // resize, move and layout requests of widgets (layouts, resizeEvent())
+    RowsLeft,      // paint of the left table's rows (its viewport)
+    RowsRight,
+    TilesLeft,     // paint of the left icon view's tiles (its viewport)
+    TilesRight,
+    HeaderLeft,    // paint of the left table's column header
+    HeaderRight,
+    PaintOther,    // paint of every other widget (bars, placeholders, frames, scroll bars)
+    EventsOther,   // any other event delivered inside the frame
+    PartCount
+};
+
+constexpr std::array<const char *, PartCount> kPartNames = {
+    "win_resize", "win_paint", "layout", "rows_l", "rows_r", "tiles_l",
+    "tiles_r", "header_l", "header_r", "paint_other", "events_other"};
+
+// Left or right pane (PaneWidget sets the object names), -1 outside the panes.
+int paneSide(const QWidget *widget)
+{
+    for (const QObject *o = widget; o; o = o->parent()) {
+        if (o->objectName() == QLatin1String("paneLeft"))
+            return 0;
+        if (o->objectName() == QLatin1String("paneRight"))
+            return 1;
+    }
+    return -1;
+}
+
+Part paintPart(const QWidget *widget)
+{
+    const int side = paneSide(widget);
+    if (side >= 0) {
+        const QObject *parent = widget->parent();
+        if (qobject_cast<const QHeaderView *>(widget)
+            || qobject_cast<const QHeaderView *>(parent))
+            return side == 0 ? HeaderLeft : HeaderRight;
+        if (const auto *tree = qobject_cast<const QTreeView *>(parent);
+            tree && tree->viewport() == widget)
+            return side == 0 ? RowsLeft : RowsRight;
+        if (const auto *list = qobject_cast<const QListView *>(parent);
+            list && list->viewport() == widget)
+            return side == 0 ? TilesLeft : TilesRight;
+    }
+    return PaintOther;
+}
+
+class ProbeApplication : public QApplication
 {
 public:
-    ResizeFrameFilter(QWidget &window, QString path)
-        : QObject(&window)
-        , m_window(window)
-        , m_file(std::move(path))
+    ProbeApplication(int &argc, char **argv, const QString &path)
+        : QApplication(argc, argv)
+        , m_file(path)
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
             qWarning("resize probe: cannot write %s", qPrintable(m_file.fileName()));
-        m_window.installEventFilter(this);
+        m_clock.start();
     }
 
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
-    {
-        if (watched == &m_window) {
-            // The native window exists from the first show on.
-            if (event->type() == QEvent::Show && !m_native && m_window.windowHandle()) {
-                m_native = m_window.windowHandle();
-                m_native->installEventFilter(this);
-            }
-            return false;
-        }
-        if (watched != m_native || m_inHandler)
-            return false;
-        const QEvent::Type type = event->type();
-        const bool resize = type == QEvent::Resize;
-        const bool paint = type == QEvent::Expose || type == QEvent::UpdateRequest;
-        if (!resize && !paint)
-            return false;
+    void watch(QWidget &window) { m_window = &window; }
 
-        QElapsedTimer handling;
-        handling.start();
-        if (resize && !m_frame.isValid()) {
-            m_frame.start();
+    bool notify(QObject *receiver, QEvent *event) override
+    {
+        const QWindow *native = m_window ? m_window->windowHandle() : nullptr;
+        const QEvent::Type type = event->type();
+        const bool nativeEvent = native && receiver == native;
+        const bool nativeResize = nativeEvent && type == QEvent::Resize;
+        const bool nativePaint =
+            nativeEvent && (type == QEvent::Expose || type == QEvent::UpdateRequest);
+
+        if (nativeResize && !m_inFrame) {
+            m_inFrame = true;
+            m_frameStart = m_clock.nsecsElapsed();
             m_resizeNs = 0;
+            m_parts.fill(0);
         }
-        m_inHandler = true;
-        static_cast<QObject *>(m_native)->event(event); // QWindow::event is protected
-        m_inHandler = false;
-        const qint64 ns = handling.nsecsElapsed();
-        if (resize) {
-            m_resizeNs += ns;
+        if (!m_inFrame)
+            return QApplication::notify(receiver, event);
+
+        const qint64 start = m_clock.nsecsElapsed();
+        m_stack.push_back(0);
+        const bool result = QApplication::notify(receiver, event);
+        const qint64 total = m_clock.nsecsElapsed() - start;
+        const qint64 own = total - m_stack.back();
+        m_stack.pop_back();
+        if (!m_stack.empty())
+            m_stack.back() += total;
+
+        Part part = EventsOther;
+        if (nativeResize)
+            part = WindowResize;
+        else if (nativePaint)
+            part = WindowPaint;
+        else if (receiver->isWidgetType()) {
+            if (type == QEvent::Paint)
+                part = paintPart(static_cast<const QWidget *>(receiver));
+            else if (type == QEvent::Resize || type == QEvent::Move
+                     || type == QEvent::LayoutRequest)
+                part = Layout;
+        }
+        m_parts[part] += own;
+
+        if (nativeResize) {
+            m_resizeNs += total;
             m_width = static_cast<QResizeEvent *>(event)->size().width();
-        } else if (m_frame.isValid()) {
-            const QByteArray line = "frame " + QByteArray::number(wallMicros()) + ' '
-                                    + QByteArray::number(m_width) + ' '
-                                    + QByteArray::number(m_frame.nsecsElapsed() / 1e6, 'f', 2) + ' '
-                                    + QByteArray::number(m_resizeNs / 1e6, 'f', 2) + ' '
-                                    + QByteArray::number(ns / 1e6, 'f', 2) + '\n';
-            m_file.write(line);
-            m_file.flush();
-            m_frame.invalidate();
+        } else if (nativePaint && m_stack.empty()) {
+            writeFrame(total);
+            m_inFrame = false;
         }
-        return true;
+        return result;
     }
 
 private:
-    QWidget &m_window;
-    QWindow *m_native = nullptr;
+    void writeFrame(qint64 paintNs)
+    {
+        const auto ms = [](qint64 ns) { return QByteArray::number(ns / 1e6, 'f', 2); };
+        QByteArray line = "frame " + QByteArray::number(wallMicros()) + ' '
+                          + QByteArray::number(m_width) + ' '
+                          + ms(m_clock.nsecsElapsed() - m_frameStart) + ' ' + ms(m_resizeNs)
+                          + ' ' + ms(paintNs);
+        for (int p = 0; p < PartCount; ++p)
+            line += ' ' + QByteArray(kPartNames[p]) + '=' + ms(m_parts[p]);
+        line += '\n';
+        m_file.write(line);
+        m_file.flush();
+    }
+
+    QPointer<QWidget> m_window;
     QFile m_file;
-    QElapsedTimer m_frame;
+    QElapsedTimer m_clock;
+    bool m_inFrame = false;
+    qint64 m_frameStart = 0;
     qint64 m_resizeNs = 0;
     int m_width = 0;
-    bool m_inHandler = false;
+    std::vector<qint64> m_stack; // per open event: time of the events it sent
+    std::array<qint64, PartCount> m_parts{};
 };
 
 } // namespace
 
-void installResizeProbe(QWidget &window)
+std::unique_ptr<QApplication> createApplication(int &argc, char **argv)
 {
     const QString path = qEnvironmentVariable("DUO_RESIZE_PROBE");
     if (path.isEmpty())
-        return;
-    new ResizeFrameFilter(window, path);
+        return std::make_unique<QApplication>(argc, argv);
+    return std::make_unique<ProbeApplication>(argc, argv, path);
+}
+
+void installResizeProbe(QWidget &window)
+{
+    if (auto *probe = dynamic_cast<ProbeApplication *>(QCoreApplication::instance()))
+        probe->watch(window);
 }
 
 } // namespace duo::app

@@ -28,6 +28,8 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWi
     , m_list(list)
     , m_side(list.side())
 {
+    setObjectName(m_side == core::PaneSide::Left ? QStringLiteral("paneLeft")
+                                                 : QStringLiteral("paneRight"));
     setBackgroundRole(QPalette::Base);
     setAutoFillBackground(true);
     setMinimumWidth(core::minimumPaneWidth());

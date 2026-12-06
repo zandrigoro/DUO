@@ -2,10 +2,12 @@
 
 #include <QApplication>
 #include <QPainter>
+#include <QResizeEvent>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QTextLayout>
 
+#include "cell_pixmap_cache.h"
 #include "list_icons.h"
 
 #include <algorithm>
@@ -37,10 +39,15 @@ QSize tileSize(const QFontMetrics &metrics)
 
 // Draws a tile through the style, as the table draws its rows (selection and hover look the
 // same in both views, in Light and Dark): the icon on top, the two-line name under it.
+// Through the cell picture cache (a window resize repaints all tiles in every frame).
 class TileDelegate : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    TileDelegate(CellPixmapCache &cache, QObject *parent)
+        : QStyledItemDelegate(parent)
+        , m_cache(cache)
+    {
+    }
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
     {
@@ -50,24 +57,29 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
     {
-        QStyleOptionViewItem tile = option;
-        initStyleOption(&tile, index);
-        const bool folder = index.data(FileListModel::IsFolderRole).toBool();
-        tile.icon = folder ? listIcons().folder : listIcons().file;
-        tile.features |= QStyleOptionViewItem::HasDecoration | QStyleOptionViewItem::WrapText;
-        tile.decorationSize = QSize(kIconSize, kIconSize);
-        tile.decorationPosition = QStyleOptionViewItem::Top;
-        tile.decorationAlignment = Qt::AlignHCenter | Qt::AlignTop;
-        tile.displayAlignment = Qt::AlignHCenter | Qt::AlignTop;
-        tile.textElideMode = Qt::ElideNone; // tileText() has elided already
-        tile.viewItemPosition = QStyleOptionViewItem::OnlyOne;
-        // A tile has no Ext column: the whole name with its extension.
-        tile.text = tileText(index.data(FileListModel::FullNameRole).toString(), tile.font,
-                             tileTextWidth(tile.fontMetrics));
-        const QWidget *widget = option.widget;
-        QStyle *style = widget ? widget->style() : QApplication::style();
-        style->drawControl(QStyle::CE_ItemViewItem, &tile, painter, widget);
+        m_cache.paint(painter, option, index, [&](QPainter *target) {
+            QStyleOptionViewItem tile = option;
+            initStyleOption(&tile, index);
+            const bool folder = index.data(FileListModel::IsFolderRole).toBool();
+            tile.icon = folder ? listIcons().folder : listIcons().file;
+            tile.features |= QStyleOptionViewItem::HasDecoration | QStyleOptionViewItem::WrapText;
+            tile.decorationSize = QSize(kIconSize, kIconSize);
+            tile.decorationPosition = QStyleOptionViewItem::Top;
+            tile.decorationAlignment = Qt::AlignHCenter | Qt::AlignTop;
+            tile.displayAlignment = Qt::AlignHCenter | Qt::AlignTop;
+            tile.textElideMode = Qt::ElideNone; // tileText() has elided already
+            tile.viewItemPosition = QStyleOptionViewItem::OnlyOne;
+            // A tile has no Ext column: the whole name with its extension.
+            tile.text = tileText(index.data(FileListModel::FullNameRole).toString(), tile.font,
+                                 tileTextWidth(tile.fontMetrics));
+            const QWidget *widget = option.widget;
+            QStyle *style = widget ? widget->style() : QApplication::style();
+            style->drawControl(QStyle::CE_ItemViewItem, &tile, target, widget);
+        });
     }
+
+private:
+    CellPixmapCache &m_cache;
 };
 
 } // namespace
@@ -120,7 +132,8 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setDragEnabled(false);
     listIcons(); // see listIcons()
-    setItemDelegate(new TileDelegate(this));
+    m_cellCache = new CellPixmapCache(*this);
+    setItemDelegate(new TileDelegate(*m_cellCache, this));
     setModel(m_list.model());
     setModelColumn(static_cast<int>(core::FileListColumn::Name));
     verticalScrollBar()->setSingleStep(tileSize(fontMetrics()).height() / 3);
@@ -152,6 +165,76 @@ void IconListView::restoreFocus()
                                  : QAbstractItemView::EnsureVisible);
     }
     m_restoringFocus = false;
+}
+
+} // namespace duo::app
+
+namespace duo::app {
+
+// QListView lays out all tiles again after every change of its width: one pass over all rows
+// (about 5 ms for 101,000 tiles), which Qt runs in the next paint of the view, so during a
+// window resize in every frame. But in this layout (left to right, wrapping, one tile size)
+// a tile's place depends only on the number of tiles per row. While that number stays the
+// same, the last layout is still exact and only the contents width follows the view; a new
+// layout is made (in the same frame, so the tiles move with the window edge) only when the
+// number changes.
+
+// The width QListView lays the tiles out in (QListViewPrivate::prepareItemsLayout, Qt 6):
+// the largest viewport width, less room for the vertical scroll bar.
+int IconListView::layoutWidth() const
+{
+    const QScrollBar *bar = verticalScrollBar();
+    int margin = 0;
+    if (verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded
+        && !style()->pixelMetric(QStyle::PM_ScrollView_ScrollBarOverlap, nullptr, bar)) {
+        margin = style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, bar);
+        if (style()->styleHint(QStyle::SH_ScrollView_FrameOnlyAroundContents, nullptr, this)) {
+            QStyleOption option;
+            option.initFrom(this);
+            margin += style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, this) * 2;
+        }
+    }
+    return maximumViewportSize().width() - margin;
+}
+
+// Tiles per row for a layout width (QListModeViewBase::doStaticLayout, Qt 6): the tile in
+// column k starts at s + k * (w + 2s) and a new row starts when its start + w + s reaches
+// the layout width (s: spacing, w: tile width). 0 when not even one tile fits.
+int IconListView::tilesPerRow(int width) const
+{
+    const int s = spacing();
+    const int w = tileSize(fontMetrics()).width();
+    const int room = width - w - 2 * s; // the tile in column k fits while k * (w + 2s) < room
+    return room <= 0 ? 0 : (room - 1) / (w + 2 * s) + 1;
+}
+
+void IconListView::doItemsLayout()
+{
+    QListView::doItemsLayout();
+    m_laidOutWidth = layoutWidth();
+}
+
+void IconListView::resizeEvent(QResizeEvent *event)
+{
+    m_cellCache->viewResized();
+    if (!isVisible()) {
+        QListView::resizeEvent(event); // laid out when shown
+        return;
+    }
+    const int width = layoutWidth();
+    const int perRow = tilesPerRow(width);
+    const int rows = model() ? model()->rowCount(rootIndex()) : 0;
+    // Kept only with more than one row: then the contents are as wide as the layout width;
+    // with one row they end at the last tile, which a new layout finds (cheap: few tiles).
+    if (m_laidOutWidth >= 0 && perRow > 0 && perRow == tilesPerRow(m_laidOutWidth)
+        && rows > perRow) {
+        resizeContents(width - 1, contentsSize().height()); // as the layout would set it
+        m_laidOutWidth = width;
+        QAbstractItemView::resizeEvent(event); // scroll bars, no new layout
+        return;
+    }
+    QListView::resizeEvent(event); // asks for a new layout
+    executeDelayedItemsLayout();   // now, so the tiles move in this frame
 }
 
 } // namespace duo::app
