@@ -95,9 +95,25 @@ public:
     // Table <-> icons (the view mode button of the pane status bar).
     void toggleActiveTabViewMode(PaneSide side);
 
+    // Shows `target` in the active tab of a pane (Tab::navigate). Emits changed() once when
+    // the tab really shows another target; nothing for the same target, an external target
+    // or a pane without an active tab.
+    NavigationResult navigateActiveTab(PaneSide side, const Target &target);
+
+    // Makes another tab of the active tab set of a pane active. Emits changed() for a real
+    // change; an index out of range is ignored.
+    void setActiveTabIndex(PaneSide side, int index);
+
+    // The folder tree of a pane (shared by all its tabs).
+    const TreeState &treeState(PaneSide side) const { return pane(side).tree; }
+    // Emits treeStateChanged(side) once for a real change, nothing for an equal state.
+    // Does not emit changed().
+    void setTreeState(PaneSide side, const TreeState &tree);
+
 signals:
     void changed();
     void tabViewChanged(duo::core::PaneSide side);
+    void treeStateChanged(duo::core::PaneSide side);
 
 private:
     Workspace m_workspace;

@@ -6,6 +6,7 @@
 #include "duo/core/platform/file_attributes_provider.h"
 #include "duo/core/platform/file_icon_provider.h"
 #include "duo/core/platform/file_identity_provider.h"
+#include "duo/core/platform/known_folders.h"
 #include "duo/core/platform/platform_os.h"
 #include "duo/core/platform/shell_integration.h"
 #include "duo/core/platform/trash.h"
@@ -28,6 +29,7 @@ public:
     DefaultAppLauncher &defaultAppLauncher() const { return *m_launcher; }
     FileIconProvider &fileIcons() const { return *m_icons; }
     VolumeProvider &volumes() const { return *m_volumes; }
+    KnownFoldersProvider &knownFolders() const { return *m_knownFolders; }
     CredentialStore &credentials() const { return *m_credentials; }
     FileIdentityProvider &fileIdentity() const { return *m_identity; }
     CloudFileStateProvider &cloudFileState() const { return *m_cloud; }
@@ -42,6 +44,7 @@ private:
     std::unique_ptr<DefaultAppLauncher> m_launcher;
     std::unique_ptr<FileIconProvider> m_icons;
     std::unique_ptr<VolumeProvider> m_volumes;
+    std::unique_ptr<KnownFoldersProvider> m_knownFolders;
     std::unique_ptr<CredentialStore> m_credentials;
     std::unique_ptr<FileIdentityProvider> m_identity;
     std::unique_ptr<CloudFileStateProvider> m_cloud;

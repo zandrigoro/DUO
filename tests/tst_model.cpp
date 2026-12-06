@@ -24,7 +24,6 @@ ViewState sampleView()
     view.scrollOffset = 1234;
     view.selectedNames = {QStringLiteral("a.txt"), QStringLiteral("Звіт.docx")};
     view.focusedName = QStringLiteral("a.txt");
-    view.tree = TreeState{true, 240, {QStringLiteral("/home/user"), QStringLiteral("/tmp")}};
     return view;
 }
 
@@ -51,6 +50,8 @@ Workspace sampleWorkspace()
     workspace.left.tabSets.push_back(std::move(code));
     workspace.left.tabSets.push_back(std::move(photos));
     workspace.left.activeTabSetIndex = 1;
+    workspace.left.tree = TreeState{true, 240, {QStringLiteral("/home/user"), QStringLiteral("/tmp")},
+                                    QStringLiteral("/home/user/src")};
 
     TabSet other;
     other.name = QStringLiteral("Other");
@@ -175,6 +176,8 @@ private slots:
         QCOMPARE(restored->left.tabSets[1].name, QStringLiteral("Фото"));
         QCOMPARE(int(restored->left.tabSets[1].tabs[0].target().kind()), int(TargetKind::Collection));
         QCOMPARE(restored->right.tabSets.size(), std::size_t(1));
+        QVERIFY(restored->left.tree == original.left.tree);
+        QVERIFY(restored->right.tree == TreeState{});
         QCOMPARE(compactJson(json::toJson(*restored)), text);
     }
 

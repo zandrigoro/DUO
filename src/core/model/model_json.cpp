@@ -220,12 +220,6 @@ QJsonObject toJson(const ViewState &view)
         {QLatin1StringView("scrollOffset"), view.scrollOffset},
         {QLatin1StringView("selectedNames"), toArray(view.selectedNames)},
         {QLatin1StringView("focusedName"), view.focusedName},
-        {QLatin1StringView("tree"),
-         QJsonObject{
-             {QLatin1StringView("visible"), view.tree.visible},
-             {QLatin1StringView("width"), view.tree.width},
-             {QLatin1StringView("expandedPaths"), toArray(view.tree.expandedPaths)},
-         }},
     };
 }
 
@@ -241,14 +235,10 @@ std::optional<ViewState> viewStateFromJson(const QJsonObject &o)
     const auto scrollOffset = integer(o, QLatin1StringView("scrollOffset"));
     const auto selected = stringList(o.value(QLatin1StringView("selectedNames")));
     const auto focused = string(o, QLatin1StringView("focusedName"));
-    const QJsonObject tree = o.value(QLatin1StringView("tree")).toObject();
-    const auto treeVisible = boolean(tree, QLatin1StringView("visible"));
-    const auto treeWidth = integer(tree, QLatin1StringView("width"));
-    const auto expanded = stringList(tree.value(QLatin1StringView("expandedPaths")));
     const QJsonValue columns = o.value(QLatin1StringView("columns"));
 
     if (!mode || !sortColumn || !sortDirection || !scrollOffset || !selected || !focused
-        || !treeVisible || !treeWidth || !expanded || !columns.isArray()) {
+        || !columns.isArray()) {
         return std::nullopt;
     }
 
@@ -267,7 +257,6 @@ std::optional<ViewState> viewStateFromJson(const QJsonObject &o)
     view.scrollOffset = *scrollOffset;
     view.selectedNames = *selected;
     view.focusedName = *focused;
-    view.tree = TreeState{*treeVisible, *treeWidth, *expanded};
     return view;
 }
 
@@ -334,6 +323,13 @@ QJsonObject toJson(const PaneState &pane)
     return QJsonObject{
         {QLatin1StringView("tabSets"), sets},
         {QLatin1StringView("activeTabSetIndex"), pane.activeTabSetIndex},
+        {QLatin1StringView("tree"),
+         QJsonObject{
+             {QLatin1StringView("visible"), pane.tree.visible},
+             {QLatin1StringView("width"), pane.tree.width},
+             {QLatin1StringView("expandedPaths"), toArray(pane.tree.expandedPaths)},
+             {QLatin1StringView("selectedPath"), pane.tree.selectedPath},
+         }},
     };
 }
 
@@ -341,11 +337,17 @@ std::optional<PaneState> paneStateFromJson(const QJsonObject &o)
 {
     const auto active = integer(o, QLatin1StringView("activeTabSetIndex"));
     const QJsonValue sets = o.value(QLatin1StringView("tabSets"));
-    if (!active || !sets.isArray())
+    const QJsonObject tree = o.value(QLatin1StringView("tree")).toObject();
+    const auto treeVisible = boolean(tree, QLatin1StringView("visible"));
+    const auto treeWidth = integer(tree, QLatin1StringView("width"));
+    const auto expanded = stringList(tree.value(QLatin1StringView("expandedPaths")));
+    const auto treeSelected = string(tree, QLatin1StringView("selectedPath"));
+    if (!active || !sets.isArray() || !treeVisible || !treeWidth || !expanded || !treeSelected)
         return std::nullopt;
 
     PaneState result;
     result.activeTabSetIndex = *active;
+    result.tree = TreeState{*treeVisible, *treeWidth, *expanded, *treeSelected};
     for (const QJsonValue &item : sets.toArray()) {
         auto set = tabSetFromJson(item.toObject());
         if (!set)
