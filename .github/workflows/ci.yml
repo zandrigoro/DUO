@@ -13,10 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Qt 6.11.3 on Windows: aqtinstall 3.3 (used by install-qt-action) cannot read
-          # the new layout of the Qt 6.12 Windows repository yet. Linux and macOS use 6.12.
           - os: windows-latest
-            qt: "6.11.3"
+            qt: "6.12.1"
             arch: win64_msvc2022_64
           - os: macos-latest
             qt: "6.12.1"
@@ -39,6 +37,13 @@ jobs:
           version: ${{ matrix.qt }}
           arch: ${{ matrix.arch }}
           cache: true
+          # aqtinstall 3.3.0 (the latest release) cannot install Qt 6.12. Use aqtinstall from git,
+          # pinned to master commit 4c75985 (contains PR #1048 "Qt 6.12 compatibility").
+          # Switch back to a release (aqtversion) once one with that fix is published.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+
+      - name: Show Qt version
+        run: qmake -query QT_VERSION
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
