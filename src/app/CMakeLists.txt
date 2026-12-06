@@ -1,5 +1,7 @@
 qt_add_executable(duo
     main.cpp
+    font_warmup.h
+    font_warmup.cpp
     main_window.h
     main_window.cpp
     startup_probe.h

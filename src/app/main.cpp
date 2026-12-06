@@ -2,6 +2,7 @@
 #include <QLocale>
 #include <QTranslator>
 
+#include "font_warmup.h"
 #include "main_window.h"
 #include "startup_probe.h"
 
@@ -29,6 +30,8 @@ int main(int argc, char* argv[])
 
     duo::app::MainWindow window;
     duo::app::installStartupProbe(window);
+    // Windows: moves a one-time font scan off the first maximize (see font_warmup.h).
+    duo::app::FontWarmup fontWarmup(window);
     window.show();
     return QApplication::exec();
 }
