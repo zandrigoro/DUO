@@ -1,6 +1,6 @@
 # 005-fix-1: Windows CI cannot install Qt; black screen on the first maximize
 
-Status: todo
+Status: done
 Roadmap item: C0 (Qt), fix for task 005 (pull request #5)
 Work on the **existing** branch `task/005-qt-skeleton` and push to pull request #5. Add a section "Fix 1" to `reports/005.md`.
 

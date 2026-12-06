@@ -1,6 +1,6 @@
 # 005-fix-2: No black screen when maximizing right after start
 
-Status: todo
+Status: done
 Roadmap item: C0 (Qt), fix for task 005 (pull request #5)
 Work on the **existing** branch `task/005-qt-skeleton` and push to pull request #5. Add a section "Fix 2" to `reports/005.md`.
 
