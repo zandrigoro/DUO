@@ -86,6 +86,15 @@ public:
     // the pane has no active tab. Does not emit changed(): the window layout is not affected.
     void setActiveTabView(PaneSide side, const ViewState &view);
 
+    // Table or icons: the view mode of the active tab of a pane (Table when it has no tab).
+    // Each tab has its own mode; swapping the panes moves it with the tab.
+    ViewMode activeTabViewMode(PaneSide side) const;
+    // Sets it through setActiveTabView(): one tabViewChanged(side) for a real change, nothing
+    // for the same mode or a pane without an active tab.
+    void setActiveTabViewMode(PaneSide side, ViewMode mode);
+    // Table <-> icons (the view mode button of the pane status bar).
+    void toggleActiveTabViewMode(PaneSide side);
+
 signals:
     void changed();
     void tabViewChanged(duo::core::PaneSide side);

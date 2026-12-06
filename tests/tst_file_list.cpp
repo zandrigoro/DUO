@@ -148,9 +148,9 @@ private slots:
         QCOMPARE(sorted(items, FileListColumn::Size, desc),
                  QStringList({"adir", "zdir", "a.txt", "c", "b.dat"}));
         // "c" has no extension: an empty value, last in both directions.
-        QCOMPARE(sorted(items, FileListColumn::Type, asc),
+        QCOMPARE(sorted(items, FileListColumn::Ext, asc),
                  QStringList({"adir", "zdir", "b.dat", "a.txt", "c"}));
-        QCOMPARE(sorted(items, FileListColumn::Type, desc),
+        QCOMPARE(sorted(items, FileListColumn::Ext, desc),
                  QStringList({"adir", "zdir", "a.txt", "b.dat", "c"}));
         QCOMPARE(sorted(items, FileListColumn::Modified, asc),
                  QStringList({"zdir", "adir", "c", "a.txt", "b.dat"}));
@@ -225,9 +225,13 @@ private slots:
     {
         const QLocale english(QLocale::English, QLocale::UnitedStates);
         FileListTexts texts;
-        texts.smallSize = [](int bytes) { return QStringLiteral("%1 b").arg(bytes); };
-        QCOMPARE(formatFileSize(0, english, texts), QStringLiteral("0 b"));
-        QCOMPARE(formatFileSize(1023, english, texts), QStringLiteral("1023 b"));
+        // Under 1 KB: the short unit like the other sizes ("812 B" / "812 Б"), no plural word.
+        texts.smallSize = QStringLiteral("%1 B");
+        QCOMPARE(formatFileSize(0, english, texts), QStringLiteral("0 B"));
+        QCOMPARE(formatFileSize(812, english, texts), QStringLiteral("812 B"));
+        QCOMPARE(formatFileSize(1023, english, texts), QStringLiteral("1023 B"));
+        texts.smallSize = QStringLiteral("%1 Б");
+        QCOMPARE(formatFileSize(812, english, texts), QStringLiteral("812 Б"));
         QCOMPARE(formatFileSize(1024, english, texts), QStringLiteral("1.0 kB"));
         QCOMPARE(formatFileSize(123456, english, texts), QStringLiteral("121 kB"));
         QCOMPARE(formatFileSize(4718592, english, texts), QStringLiteral("4.5 MB"));
@@ -317,7 +321,7 @@ private slots:
         FolderItem unknown = file(QStringLiteral("unknown"), std::nullopt, QDateTime());
         const QList<FolderItem> items = {unknown, file(QStringLiteral("x.txt"), 5, kT1),
                                          file(QStringLiteral("y.txt"), 7, kT2)};
-        for (const auto column : {FileListColumn::Size, FileListColumn::Type,
+        for (const auto column : {FileListColumn::Size, FileListColumn::Ext,
                                   FileListColumn::Modified}) {
             for (const auto direction : {SortDirection::Ascending, SortDirection::Descending})
                 QCOMPARE(sorted(items, column, direction).last(), QStringLiteral("unknown"));
@@ -328,11 +332,7 @@ private slots:
     {
         FileListModel model;
         model.setDisplayLocale(QLocale(QLocale::German, QLocale::Germany));
-        model.setTexts({{"N", "S", "T", "M"},
-                        QStringLiteral("Folder"),
-                        QStringLiteral("File"),
-                        {},
-                        QStringLiteral("Bytes: %1")});
+        model.setTexts({{"N", "E", "S", "M"}, {}, QStringLiteral("Bytes: %1")});
         model.setListing(prepareListing({folder(QStringLiteral("dir")),
                                          file(QStringLiteral("big.tar.gz"), 1234567, kT2),
                                          file(QStringLiteral("README"), 0, kT2)},
@@ -340,23 +340,138 @@ private slots:
         const auto text = [&](int row, FileListColumn column) {
             return model.data(model.index(row, static_cast<int>(column))).toString();
         };
+        const auto at = [&](int row, FileListColumn column) {
+            return model.index(row, static_cast<int>(column));
+        };
         QCOMPARE(text(0, FileListColumn::Size), QString());
-        QCOMPARE(text(0, FileListColumn::Type), QStringLiteral("Folder"));
-        QCOMPARE(text(1, FileListColumn::Name), QStringLiteral("big.tar.gz"));
+        QCOMPARE(text(0, FileListColumn::Ext), QString());
+        QCOMPARE(text(1, FileListColumn::Name), QStringLiteral("big.tar"));
+        QCOMPARE(text(1, FileListColumn::Ext), QStringLiteral("gz"));
         QCOMPARE(text(1, FileListColumn::Size), QStringLiteral("1,2 MB"));
-        QCOMPARE(model.data(model.index(1, 1), Qt::ToolTipRole).toString(),
+        QCOMPARE(model.data(at(1, FileListColumn::Size), Qt::ToolTipRole).toString(),
                  QStringLiteral("Bytes: 1.234.567"));
-        QVERIFY(!model.data(model.index(0, 1), Qt::ToolTipRole).isValid()); // folder: no size
-        QCOMPARE(text(1, FileListColumn::Type), QStringLiteral("GZ"));
-        QCOMPARE(text(2, FileListColumn::Type), QStringLiteral("File"));
+        QVERIFY(!model.data(at(0, FileListColumn::Size), Qt::ToolTipRole).isValid()); // folder
+        QCOMPARE(text(2, FileListColumn::Name), QStringLiteral("README"));
+        QCOMPARE(text(2, FileListColumn::Ext), QString());
         QCOMPARE(text(1, FileListColumn::Modified),
                  QLocale(QLocale::German, QLocale::Germany)
                      .toString(kT2.toLocalTime(), QLocale::ShortFormat));
-        QCOMPARE(model.data(model.index(1, 1), FileListModel::RawValueRole).toLongLong(), 1234567);
-        QCOMPARE(model.data(model.index(1, 3), FileListModel::RawValueRole).toDateTime(), kT2);
-        QCOMPARE(model.headerData(2, Qt::Horizontal).toString(), QStringLiteral("T"));
-        QCOMPARE(fileTypeOf(QStringLiteral(".profile")), QString());
-        QCOMPARE(fileTypeOf(QStringLiteral("name.")), QString());
+        QCOMPARE(model.data(at(1, FileListColumn::Size), FileListModel::RawValueRole).toLongLong(),
+                 1234567);
+        QCOMPARE(model.data(at(1, FileListColumn::Modified), FileListModel::RawValueRole)
+                     .toDateTime(),
+                 kT2);
+        QCOMPARE(model.headerData(static_cast<int>(FileListColumn::Ext), Qt::Horizontal).toString(),
+                 QStringLiteral("E"));
+    }
+
+    // As in Total Commander: Name without the last extension, Ext as written in the name.
+    void namesAreSplitIntoNameAndExtension_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("isFolder");
+        QTest::addColumn<QString>("base");
+        QTest::addColumn<QString>("ext");
+        QTest::newRow("txt") << "report.txt" << false << "report" << "txt";
+        QTest::newRow("case kept") << "Photo.JPG" << false << "Photo" << "JPG";
+        QTest::newRow("last only") << "archive.tar.gz" << false << "archive.tar" << "gz";
+        QTest::newRow("a.b.c") << "a.b.c" << false << "a.b" << "c";
+        QTest::newRow("no dot") << "README" << false << "README" << "";
+        QTest::newRow("leading dot") << ".gitignore" << false << ".gitignore" << "";
+        QTest::newRow("leading dot env") << ".env" << false << ".env" << "";
+        QTest::newRow("leading dot and more") << ".config.json" << false << ".config" << "json";
+        QTest::newRow("trailing dot") << "file." << false << "file." << "";
+        QTest::newRow("folder with dot") << "my.folder" << true << "my.folder" << "";
+        QTest::newRow("folder a.b.c") << "a.b.c" << true << "a.b.c" << "";
+        QTest::newRow("ukrainian") << "Звіт за їжу.docx" << false << "Звіт за їжу" << "docx";
+        QTest::newRow("ukrainian ext") << "файл.розш" << false << "файл" << "розш";
+        // и + U+0306 (combining breve): the decomposed "й" stays in the name as written.
+        QTest::newRow("decomposed") << QString::fromUtf8("\xD0\xB8\xCC\x86.txt") << false
+                                    << QString::fromUtf8("\xD0\xB8\xCC\x86") << "txt";
+        QTest::newRow("decomposed ext") << QString::fromUtf8("a.\xD0\xB8\xCC\x86") << false
+                                        << "a" << QString::fromUtf8("\xD0\xB8\xCC\x86");
+    }
+
+    void namesAreSplitIntoNameAndExtension()
+    {
+        QFETCH(QString, name);
+        QFETCH(bool, isFolder);
+        QFETCH(QString, base);
+        QFETCH(QString, ext);
+        const SplitName split = splitFileName(name, isFolder);
+        QCOMPARE(split.base, base);
+        QCOMPARE(split.ext, ext);
+
+        // The model shows the same split; the full name stays available (icon view tiles).
+        FileListModel model;
+        model.setListing(prepareListing({isFolder ? folder(name) : file(name)},
+                                        QLocale(QLocale::English)));
+        const auto data = [&](FileListColumn column, int role) {
+            return model.data(model.index(0, static_cast<int>(column)), role).toString();
+        };
+        QCOMPARE(data(FileListColumn::Name, Qt::DisplayRole), base);
+        QCOMPARE(data(FileListColumn::Ext, Qt::DisplayRole), ext);
+        QCOMPARE(data(FileListColumn::Name, FileListModel::RawValueRole), base);
+        QCOMPARE(data(FileListColumn::Ext, FileListModel::RawValueRole), ext);
+        QCOMPARE(data(FileListColumn::Name, FileListModel::FullNameRole), name);
+    }
+
+    void sortByExtGroupsExtensionsAndTiesByName()
+    {
+        const QList<FolderItem> items = {
+            file(QStringLiteral("b.txt")),  file(QStringLiteral("z.JPG")),
+            file(QStringLiteral("a.jpg")),  file(QStringLiteral("zz")),
+            file(QStringLiteral("a.txt")),  file(QStringLiteral(".gitignore")),
+            file(QStringLiteral("x.mp10")), file(QStringLiteral("x.mp9")),
+            folder(QStringLiteral("d.txt")), folder(QStringLiteral("c.zip")),
+        };
+        // Folders first (no extension, by name); "JPG" and "jpg" are one group, ties by
+        // name; numbers in natural order (mp9 before mp10); no extension last.
+        QCOMPARE(sorted(items, FileListColumn::Ext, SortDirection::Ascending),
+                 QStringList({"c.zip", "d.txt", "a.jpg", "z.JPG", "x.mp9", "x.mp10", "a.txt",
+                              "b.txt", ".gitignore", "zz"}));
+        // Descending: groups reversed, ties still by name ascending, no extension still last.
+        QCOMPARE(sorted(items, FileListColumn::Ext, SortDirection::Descending),
+                 QStringList({"c.zip", "d.txt", "a.txt", "b.txt", "x.mp10", "x.mp9", "a.jpg",
+                              "z.JPG", ".gitignore", "zz"}));
+    }
+
+    void sortByExtFollowsTheUkrainianAlphabet()
+    {
+        const QList<FolderItem> items = {file(QStringLiteral("a.ї")), file(QStringLiteral("a.є")),
+                                         file(QStringLiteral("a.и")), file(QStringLiteral("a.г")),
+                                         file(QStringLiteral("a.ґ"))};
+        QCOMPARE(sorted(items, FileListColumn::Ext, SortDirection::Ascending,
+                        QLocale(QLocale::Ukrainian, QLocale::Ukraine)),
+                 QStringList({"a.г", "a.ґ", "a.є", "a.и", "a.ї"}));
+    }
+
+    void composedAndDecomposedExtensionsAreOneGroup()
+    {
+        const QString composed = QStringLiteral("b.й");                     // U+0439
+        const QString decomposed = QString::fromUtf8("a.\xD0\xB8\xCC\x86"); // и + U+0306
+        const QList<FolderItem> items = {file(composed), file(QStringLiteral("c.к")),
+                                         file(QStringLiteral("z.и")), file(decomposed)};
+        QCOMPARE(sorted(items, FileListColumn::Ext, SortDirection::Ascending,
+                        QLocale(QLocale::Ukrainian, QLocale::Ukraine)),
+                 QStringList({"z.и", decomposed, composed, "c.к"}));
+    }
+
+    void sortByNameUsesTheShownNameAndTiesByExt()
+    {
+        const QList<FolderItem> items = {
+            file(QStringLiteral("report.txt")), file(QStringLiteral("report.doc")),
+            file(QStringLiteral("report")),     file(QStringLiteral("report-2.txt")),
+            file(QStringLiteral("a.b.zip")),    file(QStringLiteral("a.b.c")),
+        };
+        // Shown names: "a.b", "a.b", "report", "report", "report", "report-2": every "report"
+        // comes before "report-2". Ties by extension, none first.
+        QCOMPARE(sorted(items, FileListColumn::Name, SortDirection::Ascending),
+                 QStringList({"a.b.c", "a.b.zip", "report", "report.doc", "report.txt",
+                              "report-2.txt"}));
+        QCOMPARE(sorted(items, FileListColumn::Name, SortDirection::Descending),
+                 QStringList({"report-2.txt", "report.txt", "report.doc", "report", "a.b.zip",
+                              "a.b.c"}));
     }
 
     void hiddenFilterAndFocus()
@@ -516,6 +631,38 @@ private slots:
         QCOMPARE(state.activeTab(PaneSide::Right)->view(), ViewState{});
     }
 
+    // The view mode button: one click switches table <-> icons; sort and rows stay the same.
+    void viewModeGoesIntoTheViewStateOnce()
+    {
+        FolderSourceRegistry registry; // nothing is read
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        PaneList left(state, PaneSide::Left, settings, registry);
+        PaneList right(state, PaneSide::Right, settings, registry);
+        left.sortBy(FileListColumn::Size);
+        QSignalSpy leftViews(&left, &PaneList::viewChanged);
+        QSignalSpy rightViews(&right, &PaneList::viewChanged);
+
+        QCOMPARE(left.viewMode(), ViewMode::Table);
+        left.toggleViewMode();
+        QCOMPARE(left.viewMode(), ViewMode::Icons);
+        QCOMPARE(state.activeTab(PaneSide::Left)->view().mode, ViewMode::Icons);
+        QCOMPARE(leftViews.size(), 1);
+        QCOMPARE(rightViews.size(), 0); // the other pane does not change
+        QCOMPARE(right.viewMode(), ViewMode::Table);
+        QCOMPARE(left.model()->sortState().column, QStringLiteral("size")); // sort kept
+
+        left.toggleViewMode();
+        QCOMPARE(left.viewMode(), ViewMode::Table);
+        QCOMPARE(leftViews.size(), 2);
+
+        // Swapping the panes: each list shows the mode of the tab it now has.
+        left.toggleViewMode();
+        state.swapPanes();
+        QCOMPARE(left.viewMode(), ViewMode::Table);
+        QCOMPARE(right.viewMode(), ViewMode::Icons);
+    }
+
     void sortOf100000RowsIsFast()
     {
         QList<FolderItem> items;
@@ -533,7 +680,7 @@ private slots:
         FileListModel model;
         model.setListing(std::move(listing));
         qint64 worst = timer.elapsed();
-        for (const auto *column : {"size", "modified", "type", "name"}) {
+        for (const auto *column : {"size", "modified", "ext", "name"}) {
             for (const auto direction : {SortDirection::Descending, SortDirection::Ascending}) {
                 timer.restart();
                 model.setSort(SortState{QString::fromLatin1(column), direction});

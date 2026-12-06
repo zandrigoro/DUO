@@ -1,6 +1,5 @@
 #include "file_list_view.h"
 
-#include <QApplication>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QLocale>
@@ -8,29 +7,14 @@
 #include <QPainterPath>
 #include <QStyledItemDelegate>
 
+#include "list_icons.h"
+
 namespace duo::app {
 
 namespace {
 
 using core::FileListColumn;
 using core::FileListModel;
-
-// The generic folder and file icons, looked up once for all views. On Windows each style
-// icon is a shell lookup (folder ~30 ms, file ~12 ms on a test PC). The first view's
-// constructor does it, before the window is shown: done in the first paint of the rows, it
-// was a UI stall of ~60 ms while a big folder was being read.
-struct ListIcons
-{
-    QIcon folder;
-    QIcon file;
-};
-
-const ListIcons &listIcons()
-{
-    static const ListIcons icons{QApplication::style()->standardIcon(QStyle::SP_DirIcon),
-                                 QApplication::style()->standardIcon(QStyle::SP_FileIcon)};
-    return icons;
-}
 
 // Adds the generic folder or file icon to the Name column.
 // System file icons come later through the Platform layer.
@@ -96,10 +80,9 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     , m_list(list)
 {
     FileListModel *model = m_list.model();
-    model->setTexts({{tr("Name"), tr("Size"), tr("Type"), tr("Modified")},
-                     tr("Folder"),
-                     tr("File"),
-                     [](int bytes) { return tr("%Ln byte(s)", nullptr, bytes); },
+    model->setTexts({{tr("Name"), tr("Ext", "column: file name extension"), tr("Size"),
+                      tr("Modified")},
+                     tr("%1 B", "file size under 1 KB, short unit as in KB and MB"),
                      tr("Size in bytes: %1")});
 
     // A flat list: no tree decoration, no expanding, one row height for all rows,
@@ -155,8 +138,8 @@ int FileListView::defaultColumnWidth(FileListColumn column) const
         return metrics.horizontalAdvance(QLatin1Char('x')) * 28 + 16 + padding;
     case FileListColumn::Size:
         return metrics.horizontalAdvance(QLocale::system().toString(Q_INT64_C(999999999))) + padding;
-    case FileListColumn::Type:
-        return metrics.horizontalAdvance(QStringLiteral("XLSX")) + 2 * padding;
+    case FileListColumn::Ext:
+        return metrics.horizontalAdvance(QStringLiteral("xxxxx")) + padding; // about 5 characters
     case FileListColumn::Modified:
         return metrics.horizontalAdvance(QLocale::system().toString(
                    QDateTime(QDate(2000, 12, 28), QTime(23, 59)), QLocale::ShortFormat))
@@ -193,6 +176,10 @@ void FileListView::applyView()
 
 void FileListView::restoreFocus()
 {
+    // While the icons are shown this view is hidden and not laid out: no work for it until
+    // it is shown (the pane calls this again then).
+    if (m_list.viewMode() != core::ViewMode::Table)
+        return;
     const int row = m_list.model()->focusedRow();
     m_restoringFocus = true;
     if (row < 0) {

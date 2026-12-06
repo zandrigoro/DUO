@@ -6,7 +6,7 @@
 
 namespace duo::app {
 
-// The table view of one pane's list over the Core FileListModel (Name, Size, Type, Modified).
+// The table view of one pane's list over the Core FileListModel (Name, Ext, Size, Modified).
 // A flat QTreeView: uniform row heights, no per-row widgets, no word wrap, single selection
 // of whole rows. A header click sorts through Core; column widths go to Core.
 //
@@ -27,9 +27,12 @@ public:
     // What a click on a column header does: sort by it, or reverse it (through Core).
     void sortByHeaderSection(int section);
 
+    // Puts the selection on the model's focused row and keeps it in view. Does nothing while
+    // the view is hidden (the icon view is shown): the pane calls it when it shows the table.
+    void restoreFocus();
+
 private:
     void applyView();
-    void restoreFocus();
 
     core::PaneList &m_list;
     bool m_applyingView = false;

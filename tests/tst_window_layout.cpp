@@ -292,6 +292,93 @@ private slots:
         pane.tabSets[0].tabs.emplace_back(SearchTarget{QStringLiteral("/"), QStringLiteral("q")});
         QVERIFY(activeFolderPath(pane).isEmpty());
     }
+
+    // Inventory: "Table and icons (tiles): two modes of the list. Switching modes in one click."
+    void viewModeDefaultIsTable()
+    {
+        QCOMPARE(ViewState{}.mode, ViewMode::Table);
+        QCOMPARE(Tab(FolderTarget{QStringLiteral("/x")}).view().mode, ViewMode::Table);
+        const WindowLayoutState state(makeWorkspace());
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Table);
+        // A pane without a tab shows no list; its mode reads as the default.
+        Workspace empty;
+        const WindowLayoutState emptyState(empty);
+        QCOMPARE(emptyState.activeTabViewMode(PaneSide::Left), ViewMode::Table);
+    }
+
+    void viewModeSwitchNotifiesOnceAndNotOnNoOp()
+    {
+        WindowLayoutState state(makeWorkspace());
+        QSignalSpy viewSpy(&state, &WindowLayoutState::tabViewChanged);
+        QSignalSpy layoutSpy(&state, &WindowLayoutState::changed);
+
+        state.setActiveTabViewMode(PaneSide::Right, ViewMode::Icons);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Icons);
+        QCOMPARE(viewSpy.count(), 1);
+        QCOMPARE(viewSpy.at(0).at(0).value<PaneSide>(), PaneSide::Right);
+
+        state.setActiveTabViewMode(PaneSide::Right, ViewMode::Icons); // no-op
+        QCOMPARE(viewSpy.count(), 1);
+
+        state.toggleActiveTabViewMode(PaneSide::Right);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Table);
+        QCOMPARE(viewSpy.count(), 2);
+        state.toggleActiveTabViewMode(PaneSide::Right);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Icons);
+        QCOMPARE(viewSpy.count(), 3);
+
+        // The window layout is not affected.
+        QCOMPARE(layoutSpy.count(), 0);
+
+        // A pane without an active tab: nothing changes, nothing is emitted.
+        Workspace empty;
+        WindowLayoutState emptyState(empty);
+        QSignalSpy emptySpy(&emptyState, &WindowLayoutState::tabViewChanged);
+        emptyState.toggleActiveTabViewMode(PaneSide::Left);
+        emptyState.setActiveTabViewMode(PaneSide::Left, ViewMode::Icons);
+        QCOMPARE(emptySpy.count(), 0);
+    }
+
+    void viewModeIsPerTab()
+    {
+        WindowLayoutState state(makeWorkspace());
+        // Two tabs of the same tab set: the active one (index 1) shows icons, the other a table.
+        const TabSet &set = state.pane(PaneSide::Left).tabSets[1];
+        QCOMPARE(set.tabs[1].view().mode, ViewMode::Icons);
+        QCOMPARE(set.tabs[0].view().mode, ViewMode::Table);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Left), ViewMode::Icons);
+
+        // Switching the left pane changes only its active tab; the right pane keeps its mode.
+        state.toggleActiveTabViewMode(PaneSide::Left);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Left), ViewMode::Table);
+        QCOMPARE(state.pane(PaneSide::Left).tabSets[1].tabs[0].view().mode, ViewMode::Table);
+        QCOMPARE(state.pane(PaneSide::Left).tabSets[0].tabs[0].view().mode, ViewMode::Table);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Table);
+
+        state.toggleActiveTabViewMode(PaneSide::Right);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Icons);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Left), ViewMode::Table);
+
+        // The other view state of the tab is kept.
+        const ViewState &view = state.activeTab(PaneSide::Left)->view();
+        QCOMPARE(view.scrollOffset, 42);
+        QCOMPARE(view.focusedName, QStringLiteral("x.txt"));
+    }
+
+    void swapKeepsViewModes()
+    {
+        WindowLayoutState state(makeWorkspace());
+        QCOMPARE(state.activeTabViewMode(PaneSide::Left), ViewMode::Icons);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Table);
+        state.swapPanes();
+        QCOMPARE(state.activeTabViewMode(PaneSide::Left), ViewMode::Table);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Icons);
+        // The modes moved with the tabs: the other tab of that tab set still shows a table.
+        QCOMPARE(state.pane(PaneSide::Right).tabSets[1].tabs[0].view().mode, ViewMode::Table);
+        state.swapPanes();
+        QCOMPARE(state.activeTabViewMode(PaneSide::Left), ViewMode::Icons);
+        QCOMPARE(state.activeTabViewMode(PaneSide::Right), ViewMode::Table);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestWindowLayout)

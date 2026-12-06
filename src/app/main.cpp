@@ -10,6 +10,7 @@
 #include "font_warmup.h"
 #include "list_probe.h"
 #include "main_window.h"
+#include "resize_probe.h"
 #include "start_workspace.h"
 #include "startup_probe.h"
 #include "titlebar_fonts.h"
@@ -53,6 +54,7 @@ int main(int argc, char* argv[])
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList);
     duo::app::installStartupProbe(window);
     duo::app::installListProbe(window, leftList);
+    duo::app::installResizeProbe(window);
     std::unique_ptr<duo::app::FontWarmup> fontWarmup;
     if (!titleBarFontsExact) {
         fontWarmup = std::make_unique<duo::app::FontWarmup>(window);

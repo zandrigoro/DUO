@@ -14,7 +14,7 @@ namespace duo::core {
 
 namespace {
 
-constexpr std::array<const char *, kFileListColumnCount> kColumnIds = {"name", "size", "type",
+constexpr std::array<const char *, kFileListColumnCount> kColumnIds = {"name", "ext", "size",
                                                                          "modified"};
 
 // From this many items on, names are prepared on several threads.
@@ -28,6 +28,16 @@ QCollator makeCollator(const QLocale &locale)
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     return collator;
+}
+
+// Index of the dot before the extension, or -1 when the name has no extension
+// (see splitFileName).
+qsizetype extensionDot(const QString &name, bool isFolder)
+{
+    if (isFolder)
+        return -1;
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    return dot <= 0 || dot == name.size() - 1 ? -1 : dot;
 }
 
 // Sort key of one item for the current sort column. Small and flat, so that sorting
@@ -57,21 +67,21 @@ std::optional<FileListColumn> fileListColumnFromId(const QString &id)
     return std::nullopt;
 }
 
-QString fileTypeOf(const QString &name)
+SplitName splitFileName(const QString &name, bool isFolder)
 {
-    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
-    if (dot <= 0 || dot == name.size() - 1)
-        return {};
-    return name.mid(dot + 1).toUpper();
+    const qsizetype dot = extensionDot(name, isFolder);
+    if (dot < 0)
+        return {name, {}};
+    return {name.left(dot), name.mid(dot + 1)};
 }
 
 QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts)
 {
     constexpr qint64 kUnit = 1024; // DataSizeTraditionalFormat: KB, MB, ... of 1024
     if (bytes < kUnit) {
-        return texts.smallSize ? texts.smallSize(static_cast<int>(bytes))
-                               : locale.formattedDataSize(bytes, 0,
-                                                          QLocale::DataSizeTraditionalFormat);
+        return texts.smallSize.isEmpty()
+                   ? locale.formattedDataSize(bytes, 0, QLocale::DataSizeTraditionalFormat)
+                   : texts.smallSize.arg(bytes);
     }
     double scaled = static_cast<double>(bytes);
     while (scaled >= kUnit)
@@ -89,8 +99,8 @@ PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale)
 
     PreparedListing listing;
     listing.nameRank.resize(count);
-    listing.typeRank.assign(count, -1);
-    listing.types.reserve(items.size());
+    listing.extRank.assign(count, -1);
+    listing.baseLength.resize(count);
 
     // Large listings are split over a few threads (each with its own collator): for 100,000
     // names this takes the preparation from about 110 ms to about 45 ms.
@@ -106,24 +116,60 @@ PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale)
             thread.join();
     };
 
-    // Names: normalized form (on macOS "й", "ї" may be stored decomposed), then one sort key
-    // each, so the sort compares precomputed keys instead of calling the collator every time.
+    // Names: normalized form (on macOS "й", "ї" may be stored decomposed), split into the
+    // shown name and the extension, then one sort key for the shown name each, so the sort
+    // compares precomputed keys instead of calling the collator every time.
     std::vector<QString> normalized(count);
+    std::vector<qsizetype> normalizedDot(count);
     std::vector<std::optional<QCollatorSortKey>> keys(count);
     inParallel([&](std::size_t begin, std::size_t end) {
         const QCollator partCollator = makeCollator(locale);
         for (std::size_t i = begin; i < end; ++i) {
-            normalized[i] = items.at(static_cast<qsizetype>(i)).name.normalized(
-                QString::NormalizationForm_C);
-            keys[i].emplace(partCollator.sortKey(normalized[i]));
+            const FolderItem &item = items.at(static_cast<qsizetype>(i));
+            const qsizetype dot = extensionDot(item.name, item.isFolder);
+            listing.baseLength[i] = dot < 0 ? item.name.size() : dot;
+            normalized[i] = item.name.normalized(QString::NormalizationForm_C);
+            normalizedDot[i] = extensionDot(normalized[i], item.isFolder);
+            keys[i].emplace(partCollator.sortKey(
+                normalizedDot[i] < 0 ? normalized[i] : normalized[i].left(normalizedDot[i])));
         }
     });
+
+    // Extensions: few distinct values, collated once. Values the collator finds equal
+    // ("JPG" and "jpg") get the same rank, so they sort together.
+    std::vector<QString> exts(count);
+    QStringList distinct;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (normalizedDot[i] < 0)
+            continue;
+        exts[i] = normalized[i].mid(normalizedDot[i] + 1);
+        distinct.append(exts[i]);
+    }
+    distinct.removeDuplicates();
+    std::sort(distinct.begin(), distinct.end(), [&](const QString &a, const QString &b) {
+        const int c = collator.compare(a, b);
+        return c != 0 ? c < 0 : a < b;
+    });
+    QHash<QString, int> extRanks;
+    int rank = -1;
+    for (int i = 0; i < distinct.size(); ++i) {
+        if (i == 0 || collator.compare(distinct[i - 1], distinct[i]) != 0)
+            ++rank;
+        extRanks.insert(distinct[i], rank);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        if (!exts[i].isEmpty())
+            listing.extRank[i] = extRanks.value(exts[i]);
+    }
 
     const auto lessByName = [&](int a, int b) {
         const auto ua = static_cast<std::size_t>(a);
         const auto ub = static_cast<std::size_t>(b);
         if (const int c = keys[ua]->compare(*keys[ub]); c != 0)
             return c < 0;
+        // Same shown name: by extension (none first).
+        if (listing.extRank[ua] != listing.extRank[ub])
+            return listing.extRank[ua] < listing.extRank[ub];
         // Equal for the collator (for example "A.txt" and "a.txt"): a fixed order anyway.
         if (const int c = normalized[ua].compare(normalized[ub]); c != 0)
             return c < 0;
@@ -141,29 +187,8 @@ PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale)
                            order.begin() + static_cast<std::ptrdiff_t>(partBegin(part + 1)),
                            lessByName);
     }
-    for (std::size_t rank = 0; rank < count; ++rank)
-        listing.nameRank[static_cast<std::size_t>(order[rank])] = static_cast<int>(rank);
-
-    // Types: few distinct values, collated once.
-    QStringList distinct;
-    for (const FolderItem &item : std::as_const(items)) {
-        listing.types.append(item.isFolder ? QString() : fileTypeOf(item.name));
-        if (!listing.types.back().isEmpty())
-            distinct.append(listing.types.back());
-    }
-    distinct.removeDuplicates();
-    std::sort(distinct.begin(), distinct.end(), [&](const QString &a, const QString &b) {
-        const int c = collator.compare(a, b);
-        return c != 0 ? c < 0 : a < b;
-    });
-    QHash<QString, int> typeRanks;
-    for (int i = 0; i < distinct.size(); ++i)
-        typeRanks.insert(distinct[i], i);
-    for (std::size_t i = 0; i < count; ++i) {
-        const QString &type = listing.types.at(static_cast<qsizetype>(i));
-        if (!type.isEmpty())
-            listing.typeRank[i] = typeRanks.value(type);
-    }
+    for (std::size_t position = 0; position < count; ++position)
+        listing.nameRank[static_cast<std::size_t>(order[position])] = static_cast<int>(position);
 
     listing.items = std::move(items);
     return listing;
@@ -265,9 +290,9 @@ void FileListModel::rebuildRows()
             key.empty = !item.size.has_value();
             key.primary = item.size.value_or(0);
             break;
-        case FileListColumn::Type:
-            key.empty = m_listing.typeRank[i] < 0;
-            key.primary = m_listing.typeRank[i];
+        case FileListColumn::Ext:
+            key.empty = m_listing.extRank[i] < 0;
+            key.primary = m_listing.extRank[i];
             break;
         case FileListColumn::Modified:
             key.empty = !item.lastModifiedUtc.isValid();
@@ -313,20 +338,17 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
     const int itemIndex = itemOfRow(index.row());
     const FolderItem &item = m_listing.items[itemIndex];
     const auto column = static_cast<FileListColumn>(index.column());
+    const qsizetype baseLength = m_listing.baseLength[static_cast<std::size_t>(itemIndex)];
 
     switch (role) {
     case Qt::DisplayRole:
         switch (column) {
         case FileListColumn::Name:
-            return item.name;
+            return item.name.left(baseLength);
+        case FileListColumn::Ext:
+            return item.name.mid(baseLength + 1);
         case FileListColumn::Size:
             return item.size ? formatFileSize(*item.size, m_locale, m_texts) : QString();
-        case FileListColumn::Type: {
-            if (item.isFolder)
-                return m_texts.folderType;
-            const QString &type = m_listing.types[itemIndex];
-            return type.isEmpty() ? m_texts.fileType : type;
-        }
         case FileListColumn::Modified:
             return item.lastModifiedUtc.isValid()
                        ? m_locale.toString(item.lastModifiedUtc.toLocalTime(),
@@ -337,11 +359,11 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
     case RawValueRole:
         switch (column) {
         case FileListColumn::Name:
-            return item.name;
+            return item.name.left(baseLength);
+        case FileListColumn::Ext:
+            return item.name.mid(baseLength + 1);
         case FileListColumn::Size:
             return item.size ? QVariant(*item.size) : QVariant();
-        case FileListColumn::Type:
-            return m_listing.types[itemIndex];
         case FileListColumn::Modified:
             return item.lastModifiedUtc;
         }
@@ -357,6 +379,8 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
         if (column == FileListColumn::Size)
             return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
         break;
+    case FullNameRole:
+        return item.name;
     case IsFolderRole:
         return item.isFolder;
     case IsHiddenRole:

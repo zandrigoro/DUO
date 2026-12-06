@@ -6,12 +6,15 @@
 
 namespace duo::app {
 
-// Start folders from the command line: --left <path> and --right <path> (for testing; not
-// shown in the UI). An empty path means the default.
+// Start folders from the command line: --left <path> and --right <path>, and the view mode
+// of each pane: --left-view icons|table, --right-view icons|table (for testing and the
+// probes; not shown in the UI). An empty path means the default; the default view is a table.
 struct StartFolders
 {
     QString left;
     QString right;
+    core::ViewMode leftView = core::ViewMode::Table;
+    core::ViewMode rightView = core::ViewMode::Table;
 };
 StartFolders parseStartFolders(const QStringList &arguments);
 

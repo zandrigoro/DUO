@@ -64,12 +64,17 @@ public:
 
     // Width chosen by the user, stored in the tab's ViewState; 0 = not set (view default).
     int columnWidth(FileListColumn column) const;
+
+    // Table or icons, from the active tab's ViewState. Changes come with viewChanged().
+    ViewMode viewMode() const { return m_state.activeTabViewMode(m_side); }
+    // The view mode button: table <-> icons, stored in the tab's ViewState.
+    void toggleViewMode() { m_state.toggleActiveTabViewMode(m_side); }
     void setColumnWidth(FileListColumn column, int width);
 
 signals:
     // Status, progress or counts changed.
     void statusChanged();
-    // The shown view state changed: another tab, or its sort or column widths.
+    // The shown view state changed: another tab, or its sort, column widths or view mode.
     void viewChanged();
 
 private:

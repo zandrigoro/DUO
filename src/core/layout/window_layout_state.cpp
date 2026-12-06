@@ -126,4 +126,26 @@ void WindowLayoutState::setActiveTabView(PaneSide side, const ViewState &view)
     emit tabViewChanged(side);
 }
 
+ViewMode WindowLayoutState::activeTabViewMode(PaneSide side) const
+{
+    const Tab *tab = activeTab(side);
+    return tab ? tab->view().mode : ViewMode::Table;
+}
+
+void WindowLayoutState::setActiveTabViewMode(PaneSide side, ViewMode mode)
+{
+    const Tab *tab = activeTab(side);
+    if (!tab)
+        return;
+    ViewState view = tab->view();
+    view.mode = mode;
+    setActiveTabView(side, view); // emits nothing for the same mode
+}
+
+void WindowLayoutState::toggleActiveTabViewMode(PaneSide side)
+{
+    setActiveTabViewMode(side, activeTabViewMode(side) == ViewMode::Table ? ViewMode::Icons
+                                                                          : ViewMode::Table);
+}
+
 } // namespace duo::core
