@@ -10,6 +10,8 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 
+#include "cell_pixmap_cache.h"
+
 
 namespace duo::app {
 
@@ -32,10 +34,16 @@ QColor currentPathColor(const QPalette &palette)
                             base.blueF() + (accent.blueF() - base.blueF()) * kTint);
 }
 
+// Rows are drawn through the cell picture cache, as in the list: a window resize repaints
+// every visible row in every frame.
 class TreeDelegate : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    TreeDelegate(CellPixmapCache &cache, QObject *parent)
+        : QStyledItemDelegate(parent)
+        , m_cache(cache)
+    {
+    }
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
@@ -48,9 +56,17 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
     {
-        QStyledItemDelegate::paint(painter, option, index);
-        if (!index.data(FolderTreeModel::IsLinkRole).toBool())
-            return;
+        m_cache.paint(painter, option, index, [&](QPainter *target) {
+            QStyledItemDelegate::paint(target, option, index);
+            if (index.data(FolderTreeModel::IsLinkRole).toBool())
+                paintLinkMark(target, option, index);
+        });
+    }
+
+private:
+    void paintLinkMark(QPainter *painter, const QStyleOptionViewItem &option,
+                       const QModelIndex &index) const
+    {
         // The link mark "↪", drawn (the GDI font engine has no fallback font for it).
         QStyleOptionViewItem item = option;
         initStyleOption(&item, index);
@@ -86,6 +102,9 @@ protected:
         if (index.data(FolderTreeModel::IsPlaceholderRole).toBool())
             option->palette.setColor(QPalette::Text, option->palette.color(QPalette::PlaceholderText));
     }
+
+private:
+    CellPixmapCache &m_cache;
 };
 
 } // namespace
@@ -99,7 +118,8 @@ FolderTreeView::FolderTreeView(core::PaneTree &tree, QWidget *parent)
     m_model->setTexts({tr("Home"), tr("Desktop"), tr("Documents"), tr("Downloads"),
                        tr("…", "folder tree: a folder is being read")});
     setModel(m_model);
-    setItemDelegate(new TreeDelegate(this));
+    m_cellCache = new CellPixmapCache(*this);
+    setItemDelegate(new TreeDelegate(*m_cellCache, this));
     setHeaderHidden(true);
     setUniformRowHeights(true);
     setAnimated(false);
@@ -191,12 +211,16 @@ void FolderTreeView::keyPressEvent(QKeyEvent *event)
 void FolderTreeView::drawBranches(QPainter *painter, const QRect &rect,
                                   const QModelIndex &index) const
 {
-    // The style's own branch drawing (backgrounds). Its arrows are not used: on Windows the
-    // windows11 style draws them with a glyph of the "Segoe Fluent Icons" font, and DUO's empty
-    // placeholder font of that family (titlebar_fonts.h) makes them invisible (task 012). So
-    // the arrow is drawn here, the same on every OS: a chevron in the text colour, pointing
-    // right when collapsed and down when expanded.
-    QTreeView::drawBranches(painter, rect, index);
+    // The style's branch drawing is not used: on Windows the windows11 style draws its arrows
+    // with a glyph of the "Segoe Fluent Icons" font, and DUO's empty placeholder font of that
+    // family (titlebar_fonts.h) makes them invisible (task 012); laying out that glyph for
+    // every row also cost about 1 ms per frame during a window resize. The arrow is drawn here,
+    // the same on every OS: a chevron in the text colour, pointing right when collapsed and
+    // down when expanded. Styles that highlight the branch area of a selected row get that too.
+    if (selectionModel()->isSelected(index)
+        && style()->styleHint(QStyle::SH_ItemView_ShowDecorationSelected, nullptr, this))
+        painter->fillRect(rect, palette().brush(hasFocus() ? QPalette::Active : QPalette::Inactive,
+                                                QPalette::Highlight));
     if (!m_model->hasChildren(index))
         return;
     const int indent = indentation();
@@ -263,8 +287,11 @@ void FolderTreeView::measure()
             m_measureStack.push_back({index, depth + 1, 0}); // invalidates `step`
     }
 
+    // The column is as wide as the widest name, not stretched to the view: its width then does
+    // not change while the window is resized, and the row pictures stay valid.
     m_namesWidth = m_measureWidest;
-    setColumnWidth(0, std::max(m_namesWidth, viewport()->width()));
+    setColumnWidth(0, m_namesWidth);
+    m_cellCache->viewResized();
 
     const int scrollBar = verticalScrollBar()->isVisible() ? verticalScrollBar()->sizeHint().width() : 0;
     const int content = m_namesWidth + 2 * frameWidth() + scrollBar;
@@ -277,8 +304,7 @@ void FolderTreeView::measure()
 void FolderTreeView::resizeEvent(QResizeEvent *event)
 {
     QTreeView::resizeEvent(event);
-    if (columnWidth(0) != std::max(m_namesWidth, viewport()->width()))
-        setColumnWidth(0, std::max(m_namesWidth, viewport()->width()));
+    m_cellCache->viewResized();
 }
 
 } // namespace duo::app

@@ -10,6 +10,10 @@
 class QTimer;
 
 namespace duo::app {
+class CellPixmapCache;
+}
+
+namespace duo::app {
 
 // The folder tree of one pane over the Core FolderTreeModel. Shows Core's state (expanded
 // nodes, selected node, current path) and passes the user's actions on:
@@ -43,6 +47,7 @@ private:
     core::PaneTree &m_tree;
     core::FolderTreeModel *m_model;
     QTimer *m_measureTimer = nullptr;
+    CellPixmapCache *m_cellCache = nullptr;
     // The width measurement in progress: the nodes being walked and the widest row so far.
     struct MeasureStep
     {
