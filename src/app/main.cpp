@@ -6,6 +6,7 @@
 
 #include "font_warmup.h"
 #include "main_window.h"
+#include "start_workspace.h"
 #include "startup_probe.h"
 #include "titlebar_fonts.h"
 
@@ -36,7 +37,9 @@ int main(int argc, char* argv[])
     // background thread (font_warmup.h).
     const bool titleBarFontsExact = duo::app::registerTitleBarFonts();
 
-    duo::app::MainWindow window;
+    // The window layout state lives in Core; the window only shows it.
+    duo::core::WindowLayoutState layoutState(duo::app::createStartWorkspace());
+    duo::app::MainWindow window(layoutState);
     duo::app::installStartupProbe(window);
     std::unique_ptr<duo::app::FontWarmup> fontWarmup;
     if (!titleBarFontsExact) {

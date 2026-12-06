@@ -9,7 +9,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.7 REQUIRED COMPONENTS Core Widgets Test LinguistTools)
+# 6.8: QStyleHints::setColorScheme (Light/Dark/System theme).
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Widgets Test LinguistTools)
 qt_standard_project_setup(
     I18N_SOURCE_LANGUAGE en
     I18N_TRANSLATED_LANGUAGES uk)
