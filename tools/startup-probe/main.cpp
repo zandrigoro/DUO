@@ -119,7 +119,7 @@ int wmain(int argc, wchar_t** argv)
     if (exe.empty()) {
         std::fprintf(stderr,
                      "usage: startup-probe <path to duo.exe> [--runs N] [--work DIR] "
-                     "[--warm-only | --cold-only]\n");
+                     "[--warm-only | --cold-only] [--app-args \"ARGS\"]\n");
         return 2;
     }
     fs::create_directories(work);

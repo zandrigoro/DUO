@@ -838,9 +838,9 @@ int wmain(int argc, wchar_t** argv)
     if (!parseArgs(argc, argv, options)) {
         std::fprintf(stderr,
                      "usage: resize-probe <path to duo.exe> [--out DIR] [--runs N] [--distance PX]\n"
-                     "                    [--interval MS] [--steps 2,10,25]\n"
+                     "                    [--interval MS] [--steps 2,10,25] [--app-args \"ARGS\"]\n"
                      "       resize-probe <path to duo.exe> --maximize [--out DIR] [--starts N] [--watch MS]\n"
-                     "                    [--delay MS]\n");
+                     "                    [--delay MS] [--app-args \"ARGS\"]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
