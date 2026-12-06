@@ -1,5 +1,6 @@
 #include "list_probe.h"
 
+#include <QAccessible>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEvent>
@@ -48,6 +49,15 @@ public:
             }
         });
         m_view->viewport()->installEventFilter(this);
+        // Connected after the view: runs when the view has handled the signal.
+        connect(m_list.model(), &QAbstractItemModel::modelAboutToBeReset, this, [this] {
+            if (m_sortTimer.isValid())
+                m_aboutToResetMs = static_cast<double>(m_sortTimer.nsecsElapsed()) / 1e6;
+        });
+        connect(m_list.model(), &QAbstractItemModel::modelReset, this, [this] {
+            if (m_sortTimer.isValid())
+                m_resetMs = static_cast<double>(m_sortTimer.nsecsElapsed()) / 1e6;
+        });
         m_tick.setTimerType(Qt::PreciseTimer);
         m_tick.setInterval(16);
         connect(&m_tick, &QTimer::timeout, this, [this] { m_onTick(); });
@@ -71,6 +81,7 @@ protected:
                 log("full_list", QString::number(m_list.model()->totalCount()));
                 QTimer::singleShot(1000, this, [this] {
                     log("memory_point");
+                    log("accessibility_active", QString::number(QAccessible::isActive()));
                     QTimer::singleShot(1000, this, [this] { runSorts(0); });
                 });
             });
@@ -107,8 +118,9 @@ private:
         }
         const auto &[column, label] = kClicks[step];
         log("sort_begin", QString::fromLatin1(label));
-        QElapsedTimer timer;
+        QElapsedTimer &timer = m_sortTimer;
         timer.start();
+        m_aboutToResetMs = m_resetMs = -1;
         // What a mouse click on the header section does.
         m_view->sortByHeaderSection(static_cast<int>(column));
         const double clickMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
@@ -119,6 +131,12 @@ private:
                             .arg(totalMs, 0, 'f', 2)
                             .arg(clickMs, 0, 'f', 2)
                             .arg(totalMs - clickMs, 0, 'f', 2));
+        // Where the sort step spent its time: until the views handled "about to reset",
+        // until they handled "reset" (the model's own sort lies between the two).
+        log("sort_detail", QStringLiteral("%1 about_to_reset %2 reset_done %3")
+                               .arg(QString::fromLatin1(label))
+                               .arg(m_aboutToResetMs, 0, 'f', 2)
+                               .arg(m_resetMs, 0, 'f', 2));
         QTimer::singleShot(700, this, [this, step] { runSorts(step + 1); });
     }
 
@@ -147,6 +165,7 @@ private:
             bar->setSliderPosition(static_cast<int>(t * bar->maximum()));
         }, [this, bar] {
             bar->setSliderDown(false);
+            log("accessibility_active", QString::number(QAccessible::isActive()));
             log("done");
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
         });
@@ -204,6 +223,9 @@ private:
     FileListView *m_view;
     QFile m_file;
     bool m_listReady = false;
+    QElapsedTimer m_sortTimer;
+    double m_aboutToResetMs = -1;
+    double m_resetMs = -1;
     bool m_firstRows = false;
     bool m_fullList = false;
     QTimer m_tick;
