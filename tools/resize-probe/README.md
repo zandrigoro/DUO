@@ -16,7 +16,8 @@ Build DUO in Release (see the main README), then in the DUO folder:
 
 Options: `--out DIR` (default `resize-probe-out`), `--runs N` (default 3),
 `--steps 2,10,25` (px per mouse move), `--distance PX` (default 300), `--interval MS`
-(time between mouse moves, default 8).
+(time between mouse moves, default 8), `--app-args "ARGS"` (added to the program's command
+line, for example `--app-args "--left C:\Big"`; also in maximize mode).
 
 Output: one line per run on the console, `results.csv`, and for every run two captures:
 `*-middle.bmp` (when the edge is farthest out) and `*-worst.bmp` (the most mismatched capture).

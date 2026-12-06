@@ -12,7 +12,8 @@ Build DUO in Release (see the main README), then in the DUO folder:
 ```
 
 Options: `--runs N` (default 5), `--work DIR` (scratch folder, default `%TEMP%\duo-startup-probe`),
-`--warm-only`, `--cold-only`.
+`--warm-only`, `--cold-only`, `--app-args "ARGS"` (added to the DUO command line, for example
+`--app-args "--left C:\Big"` to start with a big folder in the left pane).
 
 ## What it does
 

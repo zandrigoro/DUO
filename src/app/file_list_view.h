@@ -1,0 +1,39 @@
+#pragma once
+
+#include <QTreeView>
+
+#include "duo/core/list/pane_list.h"
+
+namespace duo::app {
+
+// The table view of one pane's list over the Core FileListModel (Name, Size, Type, Modified).
+// A flat QTreeView: uniform row heights, no per-row widgets, no word wrap, single selection
+// of whole rows. A header click sorts through Core; column widths go to Core.
+//
+// QTreeView, not QTableView: QTableView was a little faster in the list probe (sort 13 ms
+// instead of 17 ms, scroll frames 6 ms instead of 7 ms, both far under the limits), but the
+// windows11 style draws a QTableView selection cell by cell, and QTableView moves by cells.
+// See reports/008.md.
+class FileListView : public QTreeView
+{
+    Q_OBJECT
+
+public:
+    explicit FileListView(core::PaneList &list, QWidget *parent = nullptr);
+
+    // The column widths used while the tab has none of its own.
+    int defaultColumnWidth(core::FileListColumn column) const;
+
+    // What a click on a column header does: sort by it, or reverse it (through Core).
+    void sortByHeaderSection(int section);
+
+private:
+    void applyView();
+    void restoreFocus();
+
+    core::PaneList &m_list;
+    bool m_applyingView = false;
+    bool m_restoringFocus = false;
+};
+
+} // namespace duo::app

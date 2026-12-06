@@ -1,0 +1,131 @@
+#pragma once
+
+#include "duo/core/folders/folder_item.h"
+#include "duo/core/model/view_state.h"
+
+#include <QAbstractTableModel>
+#include <QList>
+#include <QLocale>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+#include <optional>
+#include <vector>
+
+namespace duo::core {
+
+// The base columns of the table view, in display order.
+enum class FileListColumn {
+    Name = 0,
+    Size,
+    Type,
+    Modified,
+};
+inline constexpr int kFileListColumnCount = 4;
+
+// Stable ids, as stored in SortState::column and ColumnState::id.
+QString fileListColumnId(FileListColumn column);
+std::optional<FileListColumn> fileListColumnFromId(const QString &id);
+
+// A folder listing made ready for sorting. Building it is the slow part (Unicode
+// normalization and collation of every name), so it runs on a worker thread
+// (prepareListing); sorting a prepared listing afterwards only compares integers.
+struct PreparedListing
+{
+    QList<FolderItem> items;
+    std::vector<int> nameRank; // position of each item in collation order of names (all distinct)
+    std::vector<int> typeRank; // position of the extension in collation order; -1 = no extension
+    QStringList types;         // upper-case extension of each item; empty for folders / no extension
+};
+
+// The extension shown in the Type column: the part after the last dot, upper case.
+// Empty for a name without a dot, ending with a dot, or starting with its only dot (".profile").
+QString fileTypeOf(const QString &name);
+
+// Builds the sort data. Names are compared in Unicode NFC, with `locale`'s alphabet,
+// case-insensitive, numbers in natural order (file2 before file10). Thread-safe.
+// The C locale (for example LANG=C on Linux) is collated as English: Qt's collator compares
+// plain code points for it and ignores the numeric mode.
+PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale);
+
+// Words the table shows that Core must not hard-code (they are translated in the app).
+struct FileListTexts
+{
+    QStringList headers; // one per column, in FileListColumn order
+    QString folderType;  // Type column of a folder
+    QString fileType;    // Type column of a file without extension
+    // Size column for sizes under 1 KB, with the plural form of "byte" ("1 byte", "5 bytes").
+    std::function<QString(int bytes)> smallSize;
+    // Tooltip of a size cell; %1 is the exact byte count with digit grouping.
+    QString exactSizeTooltip;
+};
+
+// The Size column text: compact units of `locale` ("121 KB", "4.5 MB"; 1024-based, one
+// decimal under 10), or texts.smallSize under 1 KB.
+QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts);
+
+// The rows of one pane's list as a table: Name, Size, Type, Modified.
+// Holds the items, the sort order and the hidden filter; the view only shows it.
+//
+// Sorting: folders are always before files (both directions); then the sort column;
+// empty values (unknown size or date, no extension) are always last; ties by name ascending.
+// Sort and filter changes reset the model; the focused item is kept (focusedRow()).
+class FileListModel : public QAbstractTableModel
+{
+    Q_OBJECT
+
+public:
+    enum Role {
+        RawValueRole = Qt::UserRole + 1, // name (QString), size (qint64 or invalid), type (QString), modified (QDateTime UTC)
+        IsFolderRole,
+        IsHiddenRole,
+    };
+
+    explicit FileListModel(QObject *parent = nullptr);
+
+    // Display: sizes (compact units; exact byte count in the tooltip) and dates in this locale (default: the system locale).
+    void setDisplayLocale(const QLocale &locale) { m_locale = locale; }
+    void setTexts(FileListTexts texts);
+
+    // Replaces all rows. The focus moves to the first row.
+    void setListing(PreparedListing listing);
+    void clear();
+
+    SortState sortState() const { return m_sort; }
+    void setSort(const SortState &sort);
+
+    bool showHidden() const { return m_showHidden; }
+    void setShowHidden(bool show);
+
+    // Counts: all items, rows shown, hidden items not shown (0 while "Show hidden" is on).
+    qsizetype totalCount() const { return m_listing.items.size(); }
+    qsizetype hiddenNotShownCount() const;
+
+    // The focused row, kept across sort and filter changes while its item is shown; -1 = none.
+    int focusedRow() const;
+    void setFocusedRow(int row);
+
+    const FolderItem &itemAt(int row) const;
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    int columnCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QVariant headerData(int section, Qt::Orientation orientation,
+                        int role = Qt::DisplayRole) const override;
+
+private:
+    void rebuildRows();
+    int itemOfRow(int row) const { return m_rows[static_cast<std::size_t>(row)]; }
+
+    PreparedListing m_listing;
+    std::vector<int> m_rows; // item index of each shown row, in sort order
+    SortState m_sort;
+    bool m_showHidden = false;
+    int m_focusedItem = -1; // item index, not row
+    qsizetype m_hiddenCount = 0;
+    QLocale m_locale = QLocale::system();
+    FileListTexts m_texts;
+};
+
+} // namespace duo::core

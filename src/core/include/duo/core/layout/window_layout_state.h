@@ -36,6 +36,9 @@ enum class PaneSide {
 // the pane has no tab or the active tab does not show a folder.
 QString activeFolderPath(const PaneState &pane);
 
+// The active tab of the active tab set of a pane, or nullptr when the pane has none.
+const Tab *activeTab(const PaneState &pane);
+
 // The window layout state: workspace, chosen layout, "One pane" switch, active pane, theme.
 // The window only shows it and calls the operations below. `changed()` is emitted once after
 // every operation that really changes something and never for a call that changes nothing.
@@ -48,6 +51,8 @@ public:
 
     const Workspace &workspace() const { return m_workspace; }
     const PaneState &pane(PaneSide side) const;
+    // The active tab of the active tab set of a pane, or nullptr when there is none.
+    const Tab *activeTab(PaneSide side) const;
 
     // The chosen layout. Kept while "One pane" is on and shown again when it is turned off.
     PaneLayout layout() const { return m_layout; }
@@ -76,8 +81,14 @@ public:
     void setActivePane(PaneSide side);
     void setTheme(ThemeChoice theme);
 
+    // Replaces the view state (sort, columns, ...) of the active tab of a pane.
+    // Emits tabViewChanged(side) once when it really changes, nothing for an equal view or when
+    // the pane has no active tab. Does not emit changed(): the window layout is not affected.
+    void setActiveTabView(PaneSide side, const ViewState &view);
+
 signals:
     void changed();
+    void tabViewChanged(duo::core::PaneSide side);
 
 private:
     Workspace m_workspace;

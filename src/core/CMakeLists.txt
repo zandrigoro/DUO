@@ -36,6 +36,14 @@ add_library(duo_core STATIC
     folders/folder_source_registry.cpp
     folders/local_folder_source.cpp
 
+    # File list of a pane: model (rows, sort, hidden filter), reading, settings
+    include/duo/core/list/file_list_model.h
+    include/duo/core/list/list_settings.h
+    include/duo/core/list/pane_list.h
+    list/file_list_model.cpp
+    list/list_settings.cpp
+    list/pane_list.cpp
+
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h
     include/duo/core/platform/path_case.h
@@ -50,6 +58,7 @@ add_library(duo_core STATIC
     include/duo/core/platform/file_attributes_provider.h
     include/duo/core/platform/shell_integration.h
     include/duo/core/platform/platform_services.h
+    include/duo/core/platform/directory_lister.h
     platform/platform_os.cpp
     platform/platform_services.cpp
     platform/not_implemented_stubs.h
@@ -60,11 +69,13 @@ add_library(duo_core STATIC
 if(WIN32)
     target_sources(duo_core PRIVATE
         platform/windows/windows_file_attributes_provider.h
-        platform/windows/windows_file_attributes_provider.cpp)
+        platform/windows/windows_file_attributes_provider.cpp
+        platform/windows/windows_directory_lister.cpp)
 else()
     target_sources(duo_core PRIVATE
         platform/qt_file_attributes_provider.h
-        platform/qt_file_attributes_provider.cpp)
+        platform/qt_file_attributes_provider.cpp
+        platform/qt_directory_lister.cpp)
 endif()
 
 target_include_directories(duo_core PUBLIC include)

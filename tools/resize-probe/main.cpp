@@ -40,6 +40,7 @@ struct Options
     int starts = 5;        // --starts: fresh app starts per maximize method
     int watchMs = 1000;    // how long captures are taken after a maximize
     int delayMs = 1000;    // --delay: wait between the window appearing and the first maximize
+    std::wstring appArgs;  // --app-args: extra command line for the app (e.g. --left DIR)
 };
 
 constexpr int kWindowX = 500;
@@ -734,7 +735,7 @@ int runMaximizeMode(const Options& options)
             STARTUPINFOW si{};
             si.cb = sizeof(si);
             PROCESS_INFORMATION pi{};
-            std::wstring commandLine = L"\"" + options.exe + L"\"";
+            std::wstring commandLine = L"\"" + options.exe + L"\" " + options.appArgs;
             const std::wstring workDir = fs::path(options.exe).parent_path().wstring();
             if (!CreateProcessW(options.exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0,
                                 nullptr, workDir.empty() ? nullptr : workDir.c_str(), &si, &pi)) {
@@ -809,6 +810,8 @@ bool parseArgs(int argc, wchar_t** argv, Options& options)
             options.delayMs = std::stoi(next());
         } else if (arg == L"--watch") {
             options.watchMs = std::stoi(next());
+        } else if (arg == L"--app-args") {
+            options.appArgs = next();
         } else if (arg == L"--steps") {
             options.steps.clear();
             std::wstring list = next();
@@ -835,9 +838,9 @@ int wmain(int argc, wchar_t** argv)
     if (!parseArgs(argc, argv, options)) {
         std::fprintf(stderr,
                      "usage: resize-probe <path to duo.exe> [--out DIR] [--runs N] [--distance PX]\n"
-                     "                    [--interval MS] [--steps 2,10,25]\n"
+                     "                    [--interval MS] [--steps 2,10,25] [--app-args \"ARGS\"]\n"
                      "       resize-probe <path to duo.exe> --maximize [--out DIR] [--starts N] [--watch MS]\n"
-                     "                    [--delay MS]\n");
+                     "                    [--delay MS] [--app-args \"ARGS\"]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -852,7 +855,7 @@ int wmain(int argc, wchar_t** argv)
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    std::wstring commandLine = L"\"" + options.exe + L"\"";
+    std::wstring commandLine = L"\"" + options.exe + L"\" " + options.appArgs;
     const std::wstring workDir = fs::path(options.exe).parent_path().wstring();
     if (!CreateProcessW(options.exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
                         workDir.empty() ? nullptr : workDir.c_str(), &si, &pi)) {

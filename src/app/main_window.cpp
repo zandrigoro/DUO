@@ -22,9 +22,13 @@ constexpr int kStatusBarHeight = 22;
 
 } // namespace
 
-MainWindow::MainWindow(core::WindowLayoutState &state, QWidget *parent)
+MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
+                       core::PaneList &leftList, core::PaneList &rightList, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
+    , m_listSettings(listSettings)
+    , m_leftList(leftList)
+    , m_rightList(rightList)
 {
     setWindowTitle(tr("DUO"));
 
@@ -86,12 +90,12 @@ QWidget *MainWindow::createTopBar()
     auto *settings = new QToolButton(bar);
     settings->setText(tr("Settings"));
     settings->setPopupMode(QToolButton::InstantPopup);
-    settings->setMenu(createThemeMenu(settings));
+    settings->setMenu(createSettingsMenu(settings));
     layout->addWidget(settings);
     return bar;
 }
 
-QMenu *MainWindow::createThemeMenu(QWidget *parent)
+QMenu *MainWindow::createSettingsMenu(QWidget *parent)
 {
     // A small flat popup, not a dialog. The check marks are read from Core when it opens.
     auto *menu = new QMenu(parent);
@@ -109,7 +113,14 @@ QMenu *MainWindow::createThemeMenu(QWidget *parent)
     m_themeLight = addTheme(tr("Light"), core::ThemeChoice::Light);
     m_themeDark = addTheme(tr("Dark"), core::ThemeChoice::Dark);
 
-    connect(menu, &QMenu::aboutToShow, this, &MainWindow::syncThemeMenu);
+    menu->addSeparator();
+    m_showHidden = menu->addAction(tr("Show hidden"));
+    m_showHidden->setCheckable(true);
+    m_showHidden->setToolTip(tr("Show hidden and system objects in both panes"));
+    connect(m_showHidden, &QAction::triggered, &m_listSettings,
+            &core::ListSettings::setShowHidden);
+
+    connect(menu, &QMenu::aboutToShow, this, &MainWindow::syncSettingsMenu);
     return menu;
 }
 
@@ -130,8 +141,8 @@ QWidget *MainWindow::createPanes()
     m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
     m_panesLayout->setContentsMargins(4, 4, 4, 4);
     m_panesLayout->setSpacing(4);
-    m_left = new PaneWidget(m_state, core::PaneSide::Left, panes);
-    m_right = new PaneWidget(m_state, core::PaneSide::Right, panes);
+    m_left = new PaneWidget(m_state, m_leftList, panes);
+    m_right = new PaneWidget(m_state, m_rightList, panes);
     m_panesLayout->addWidget(m_left, 1);
     m_panesLayout->addWidget(m_right, 1);
     return panes;
@@ -192,12 +203,13 @@ void MainWindow::applyTheme()
     QGuiApplication::styleHints()->setColorScheme(scheme);
 }
 
-void MainWindow::syncThemeMenu()
+void MainWindow::syncSettingsMenu()
 {
     const core::ThemeChoice theme = m_state.theme();
     m_themeSystem->setChecked(theme == core::ThemeChoice::System);
     m_themeLight->setChecked(theme == core::ThemeChoice::Light);
     m_themeDark->setChecked(theme == core::ThemeChoice::Dark);
+    m_showHidden->setChecked(m_listSettings.showHidden());
 }
 
 } // namespace duo::app

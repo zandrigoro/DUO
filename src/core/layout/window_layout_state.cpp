@@ -4,17 +4,31 @@
 
 namespace duo::core {
 
-QString activeFolderPath(const PaneState &pane)
+namespace {
+
+Tab *mutableActiveTab(PaneState &pane)
 {
     const int setIndex = pane.activeTabSetIndex;
     if (setIndex < 0 || setIndex >= static_cast<int>(pane.tabSets.size()))
-        return {};
-    const TabSet &set = pane.tabSets[static_cast<std::size_t>(setIndex)];
+        return nullptr;
+    TabSet &set = pane.tabSets[static_cast<std::size_t>(setIndex)];
     const int tabIndex = set.activeTabIndex;
     if (tabIndex < 0 || tabIndex >= static_cast<int>(set.tabs.size()))
-        return {};
-    const FolderTarget *folder =
-        set.tabs[static_cast<std::size_t>(tabIndex)].target().as<FolderTarget>();
+        return nullptr;
+    return &set.tabs[static_cast<std::size_t>(tabIndex)];
+}
+
+} // namespace
+
+const Tab *activeTab(const PaneState &pane)
+{
+    return mutableActiveTab(const_cast<PaneState &>(pane));
+}
+
+QString activeFolderPath(const PaneState &pane)
+{
+    const Tab *tab = activeTab(pane);
+    const FolderTarget *folder = tab ? tab->target().as<FolderTarget>() : nullptr;
     return folder ? folder->path : QString();
 }
 
@@ -27,6 +41,11 @@ WindowLayoutState::WindowLayoutState(Workspace workspace, QObject *parent)
 const PaneState &WindowLayoutState::pane(PaneSide side) const
 {
     return side == PaneSide::Left ? m_workspace.left : m_workspace.right;
+}
+
+const Tab *WindowLayoutState::activeTab(PaneSide side) const
+{
+    return core::activeTab(pane(side));
 }
 
 PaneLayoutMode WindowLayoutState::shownMode() const
@@ -92,6 +111,19 @@ void WindowLayoutState::setTheme(ThemeChoice theme)
         return;
     m_theme = theme;
     emit changed();
+}
+
+} // namespace duo::core
+
+namespace duo::core {
+
+void WindowLayoutState::setActiveTabView(PaneSide side, const ViewState &view)
+{
+    Tab *tab = mutableActiveTab(side == PaneSide::Left ? m_workspace.left : m_workspace.right);
+    if (!tab || tab->view() == view)
+        return;
+    tab->setView(view);
+    emit tabViewChanged(side);
 }
 
 } // namespace duo::core

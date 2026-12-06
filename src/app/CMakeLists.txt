@@ -2,6 +2,10 @@ qt_add_executable(duo
     main.cpp
     font_warmup.h
     font_warmup.cpp
+    file_list_view.h
+    file_list_view.cpp
+    list_probe.h
+    list_probe.cpp
     main_window.h
     main_window.cpp
     pane_widget.h

@@ -4,7 +4,11 @@
 
 #include <memory>
 
+#include "duo/core/folders/folder_source_registry.h"
+#include "duo/core/list/list_settings.h"
+#include "duo/core/list/pane_list.h"
 #include "font_warmup.h"
+#include "list_probe.h"
 #include "main_window.h"
 #include "start_workspace.h"
 #include "startup_probe.h"
@@ -37,10 +41,18 @@ int main(int argc, char* argv[])
     // background thread (font_warmup.h).
     const bool titleBarFontsExact = duo::app::registerTitleBarFonts();
 
-    // The window layout state lives in Core; the window only shows it.
-    duo::core::WindowLayoutState layoutState(duo::app::createStartWorkspace());
-    duo::app::MainWindow window(layoutState);
+    // The state lives in Core; the window only shows it.
+    duo::core::WindowLayoutState layoutState(duo::app::createStartWorkspace(
+        duo::app::parseStartFolders(QCoreApplication::arguments())));
+    duo::core::ListSettings listSettings;
+    const auto folderSources = duo::core::FolderSourceRegistry::withBuiltInProviders();
+    duo::core::PaneList leftList(layoutState, duo::core::PaneSide::Left, listSettings,
+                                 folderSources);
+    duo::core::PaneList rightList(layoutState, duo::core::PaneSide::Right, listSettings,
+                                  folderSources);
+    duo::app::MainWindow window(layoutState, listSettings, leftList, rightList);
     duo::app::installStartupProbe(window);
+    duo::app::installListProbe(window, leftList);
     std::unique_ptr<duo::app::FontWarmup> fontWarmup;
     if (!titleBarFontsExact) {
         fontWarmup = std::make_unique<duo::app::FontWarmup>(window);
