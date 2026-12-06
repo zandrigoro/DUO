@@ -5,10 +5,6 @@ on:
     branches: [main]
   pull_request:
 
-env:
-  AVALONIA_TELEMETRY_OPTOUT: "1"
-  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
-
 jobs:
   build-test:
     name: ${{ matrix.os }}
@@ -16,16 +12,40 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          # Qt 6.11.3 on Windows: aqtinstall 3.3 (used by install-qt-action) cannot read
+          # the new layout of the Qt 6.12 Windows repository yet. Linux and macOS use 6.12.
+          - os: windows-latest
+            qt: "6.11.3"
+            arch: win64_msvc2022_64
+          - os: macos-latest
+            qt: "6.12.1"
+            arch: clang_64
+          - os: ubuntu-latest
+            qt: "6.12.1"
+            arch: linux_gcc_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-dotnet@v4
+      - name: Install Linux build packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          dotnet-version: 10.0.x
+          version: ${{ matrix.qt }}
+          arch: ${{ matrix.arch }}
+          cache: true
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: dotnet build DUO.slnx --nologo
+        run: cmake --build build --config Release --parallel
 
+      # -V prints every test case and the totals; --no-tests=error fails when no test ran.
       - name: Test
-        run: dotnet test DUO.slnx --no-build --nologo
+        run: ctest --test-dir build -C Release --output-on-failure -V --no-tests=error
