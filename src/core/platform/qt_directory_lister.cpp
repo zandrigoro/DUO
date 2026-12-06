@@ -4,7 +4,32 @@
 #include <QFileInfo>
 #include <QTimeZone>
 
+#include <utility>
+
 namespace duo::core::platform {
+
+namespace {
+
+// The mode's permission bits (0777 at most). Asked one by one: permissions() would also
+// ask for the current user's permissions, which costs extra system calls per file.
+quint16 unixPermissionBits(const QFileInfo &info)
+{
+    static constexpr std::pair<QFileDevice::Permission, quint16> kBits[] = {
+        {QFileDevice::ReadOwner, 0400}, {QFileDevice::WriteOwner, 0200},
+        {QFileDevice::ExeOwner, 0100},  {QFileDevice::ReadGroup, 0040},
+        {QFileDevice::WriteGroup, 0020}, {QFileDevice::ExeGroup, 0010},
+        {QFileDevice::ReadOther, 0004}, {QFileDevice::WriteOther, 0002},
+        {QFileDevice::ExeOther, 0001},
+    };
+    quint16 bits = 0;
+    for (const auto &[permission, bit] : kBits) {
+        if (info.permission(permission))
+            bits |= bit;
+    }
+    return bits;
+}
+
+} // namespace
 
 ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int batchSize,
                           const std::function<bool(qsizetype)> &onBatch)
@@ -27,6 +52,12 @@ ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int bat
         // Asked in UTC directly: lastModified().toUTC() goes through the local time zone and
         // made reading 100,000 entries about 5 times slower.
         item.lastModifiedUtc = info.lastModified(QTimeZone::UTC);
+        // From the same stat (statx on Linux): birth time where the file system keeps it,
+        // else invalid (shown empty).
+        item.createdUtc = info.birthTime(QTimeZone::UTC);
+        item.lastAccessUtc = info.lastRead(QTimeZone::UTC);
+        item.attributes.kind = ItemAttributes::Kind::Unix;
+        item.attributes.bits = unixPermissionBits(info);
         items.append(std::move(item));
 
         if (items.size() % batchSize == 0 && onBatch && onBatch(items.size()))

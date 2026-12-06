@@ -7,6 +7,7 @@
 
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/folders/local_folder_source.h"
+#include "test_support.h"
 
 using namespace duo::core;
 
@@ -100,6 +101,22 @@ private slots:
         QCOMPARE(a->size, std::optional<qint64>(5));
         QVERIFY(a->lastModifiedUtc.isValid());
         QCOMPARE(a->lastModifiedUtc.timeSpec(), Qt::UTC);
+        // The columns of task 011, read with the listing.
+        QVERIFY(a->lastAccessUtc.isValid());
+        QCOMPARE(a->lastAccessUtc.timeSpec(), Qt::UTC);
+        if (a->createdUtc.isValid()) // Linux: only where the file system keeps a birth time
+            QCOMPARE(a->createdUtc.timeSpec(), Qt::UTC);
+        else
+            QVERIFY(duo::tests::isLinux());
+        if (duo::tests::isWindows()) {
+            QCOMPARE(a->attributes.kind, ItemAttributes::Kind::Windows);
+            QVERIFY(!(a->attributes.bits & ItemAttributes::ReadOnly));
+        } else {
+            QCOMPARE(a->attributes.kind, ItemAttributes::Kind::Unix);
+            QVERIFY(a->attributes.bits & 0400); // the owner can read the file just written
+            QVERIFY(a->attributes.bits & 0200);
+            QVERIFY(a->attributes.bits <= 0777);
+        }
 
         const FolderItem *sub = findItem(result.itemList(), QStringLiteral("sub"));
         QVERIFY(sub);

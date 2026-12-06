@@ -38,9 +38,11 @@ add_library(duo_core STATIC
 
     # File list of a pane: model (rows, sort, hidden filter), reading, settings
     include/duo/core/list/file_list_model.h
+    include/duo/core/list/file_list_columns.h
     include/duo/core/list/list_settings.h
     include/duo/core/list/pane_list.h
     list/file_list_model.cpp
+    list/file_list_columns.cpp
     list/list_settings.cpp
     list/pane_list.cpp
 
