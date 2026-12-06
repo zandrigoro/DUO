@@ -8,7 +8,7 @@ Stack change 2026-12-06: Avalonia replaced by Qt 6 Widgets (C++). Items C0-C2 we
 - [x] C0 Solution skeleton on Qt: CMake, Core (Qt Core only), App (Qt Widgets), Tests, CI on three OS, translations; live resize and startup measured (task 005, done)
 - [x] C1 Core state model: workspace, tab set, tab, target; folder contract; Platform layer interfaces (port of task 002 ideas, task 006, done)
 - [x] C2 Window shell: two panes, three modes chosen by the user only, swap, themes, window layout per SPEC section 5, minimum window 780x560 (port of task 003 ideas, task 007, done)
-- [~] C3 File list: table and icon views, base columns, hidden files, virtualized list (100k rows smooth), base tree (task 008 table view, done; task 009 icon view, done; task 010 resize frame cost and live tile reflow, done; task 011 column chooser with good minimum column widths (author request 2026-12-06); tree later)
+- [~] C3 File list: table and icon views, base columns, hidden files, virtualized list (100k rows smooth), base tree (task 008 table view, done; task 009 icon view, done; task 010 resize frame cost and live tile reflow, done; task 011 column chooser, Created/Accessed/Attributes, minimum column widths, done; task 012 base folder tree)
 - [ ] C4 Navigation: back/forward/up, address bar with segments, vanished-folder recovery, "navigation always in the current tab", refresh of local folders
 - [ ] C5 Tabs: in both panes, new/close/reopen (Ctrl+Shift+T), duplicate to the other pane, scroll and "All tabs" menu; one workspace; restore after restart
 - [ ] C6 Transfer queue and file operations: copy, move, delete to trash, rename; conflicts shown in the task row; multi-level Ctrl+Z; "New" (folder, txt); "Copy as..."; base selection
@@ -27,4 +27,4 @@ FTP/SFTP, folder sync, file content compare, update check.
 Everything marked "Later" in the inventory rows.
 
 ## Open checks on the stack (do early, see docs/DECISIONS.md)
-Linux (X11, Wayland, NVIDIA), macOS, manual drag-and-drop checklist, window freeze while Explorer copies after a drop, ReadyToRun build, 150% scale, Windows 11 snap layouts with a custom title bar, taskbar progress (own code in Platform layer), accessibility roles for file list and tabs, live resize without lag on Windows (task 005 measures it). Avalonia-only items are obsolete.
+Windows 11 style marks drawn from "Segoe Fluent Icons" (check box ticks, combo and spin arrows) are invisible because of the 005-fix-2 placeholder font: decide before the first dialog with check boxes (task 011 menu draws its own tick), Linux (X11, Wayland, NVIDIA), macOS, manual drag-and-drop checklist, window freeze while Explorer copies after a drop, ReadyToRun build, 150% scale, Windows 11 snap layouts with a custom title bar, taskbar progress (own code in Platform layer), accessibility roles for file list and tabs, live resize without lag on Windows (task 005 measures it). Avalonia-only items are obsolete.
