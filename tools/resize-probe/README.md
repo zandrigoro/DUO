@@ -47,6 +47,15 @@ Output: one line per run on the console, `results.csv`, and for every run two ca
    `src/app/resize_probe.h`). For the frames while the mouse button is down, the console line
    and `results.csv` give the count, the frames over 16 ms and the longest frame. Other
    programs ignore the variable and show 0 frames.
+6. Frame parts (DUO only): each frame line also holds `part=ms` fields. DUO times every event
+   it delivers inside the frame (the event's own time, without the events it sends in turn)
+   and adds it to one part: `win_resize` and `win_paint` (the native window's resize and
+   paint: Qt's own work such as the new backing store, background fills and the copy to the
+   screen), `layout` (resize, move and layout events of widgets), `rows_l` / `rows_r` (table
+   rows of the left / right pane), `tiles_l` / `tiles_r` (icon view tiles), `header_l` /
+   `header_r` (column headers), `paint_other` (every other widget), `events_other`. After all
+   runs the tool prints mean / median / 90 % / longest of each part for the frames while the
+   mouse button was down.
 
 The speeds are produced by a program, not a hand; they are named slow / hand / fast by
 analogy only.
