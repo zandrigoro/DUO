@@ -1,6 +1,6 @@
 # 005: Qt 6 skeleton, and proof that live resize and startup are good
 
-Status: todo
+Status: done
 Roadmap item: C0 (Qt)
 Depends on: nothing (replaces the Avalonia skeleton)
 
