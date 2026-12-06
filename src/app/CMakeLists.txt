@@ -6,6 +6,8 @@ qt_add_executable(duo
     font_warmup.cpp
     file_list_view.h
     file_list_view.cpp
+    column_menu.h
+    column_menu.cpp
     icon_list_view.h
     icon_list_view.cpp
     list_icons.h

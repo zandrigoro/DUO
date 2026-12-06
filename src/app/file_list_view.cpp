@@ -1,14 +1,27 @@
 #include "file_list_view.h"
 
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDateTime>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QLocale>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
+#include <QStyleOptionHeader>
 #include <QStyledItemDelegate>
+#include <QTimer>
+#include <QToolTip>
+
+#include <algorithm>
+#include <functional>
+#include <limits>
 
 #include "cell_pixmap_cache.h"
+#include "column_menu.h"
+#include "duo/core/list/file_list_columns.h"
 #include "list_icons.h"
 
 namespace duo::app {
@@ -59,23 +72,99 @@ private:
     CellPixmapCache &m_cache;
 };
 
-// The column header with our own sort mark: Qt 6.12's windows11 style draws no sort
-// indicator, and other styles draw it in different places. A small chevron at the top
-// centre of the sorted column (as in Windows Explorer), pointing up for ascending and down
-// for descending, in the header's text colour, so it follows Light and Dark on every OS.
+// The column header.
+// - Our own sort mark: Qt 6.12's windows11 style draws no sort indicator, and other styles
+//   draw it in different places. A small chevron at the top centre of the sorted column (as
+//   in Windows Explorer), pointing up for ascending and down for descending, in the header's
+//   text colour, so it follows Light and Dark on every OS.
+// - The column button: a small self-drawn icon at the left end of the Name header, above the
+//   row icons (the style leaves room for it as for a header icon). A click on it, or a
+//   right-click anywhere on the header, asks for the column menu (onColumnMenu).
 class FileListHeader : public QHeaderView
 {
 public:
+    std::function<void(const QPoint &globalPos)> onColumnMenu;
+
     explicit FileListHeader(QWidget *parent)
         : QHeaderView(Qt::Horizontal, parent)
     {
         setSortIndicatorShown(false); // the style's own indicator, where it has one
+        QPixmap room(kButtonSize, kButtonSize);
+        room.fill(Qt::transparent);
+        m_buttonRoom = QIcon(room);
     }
 
 protected:
+    static constexpr int kButtonSize = 16;
+    static constexpr int kName = static_cast<int>(FileListColumn::Name);
+
+    void initStyleOptionForIndex(QStyleOptionHeader *option, int logicalIndex) const override
+    {
+        QHeaderView::initStyleOptionForIndex(option, logicalIndex);
+        if (logicalIndex == kName) {
+            // An empty icon: the style puts the text after it; the button is drawn there.
+            option->icon = m_buttonRoom;
+            option->iconAlignment = Qt::AlignLeft | Qt::AlignVCenter;
+        }
+    }
+
+    // Where the button is inside the Name section `sectionRect` (as the style places an icon).
+    QRect buttonRect(const QRect &sectionRect) const
+    {
+        QStyleOptionHeader option;
+        initStyleOption(&option);
+        initStyleOptionForIndex(&option, kName);
+        option.rect = sectionRect;
+        const QRect label = style()->subElementRect(QStyle::SE_HeaderLabel, &option, this);
+        return QStyle::alignedRect(layoutDirection(), Qt::AlignLeft | Qt::AlignVCenter,
+                                   QSize(kButtonSize, kButtonSize), label);
+    }
+
+    QRect buttonRect() const
+    {
+        if (isSectionHidden(kName))
+            return {};
+        return buttonRect(QRect(sectionViewportPosition(kName), 0, sectionSize(kName), height()));
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && buttonRect().contains(event->position().toPoint())) {
+            const QRect button = buttonRect();
+            if (onColumnMenu)
+                onColumnMenu(viewport()->mapToGlobal(QPoint(button.left(), height())));
+            event->accept();
+            return; // not a sort click
+        }
+        QHeaderView::mousePressEvent(event);
+    }
+
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        if (onColumnMenu)
+            onColumnMenu(event->globalPos());
+        event->accept();
+    }
+
+    bool viewportEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            const auto *help = static_cast<QHelpEvent *>(event);
+            const QRect button = buttonRect();
+            if (button.contains(help->pos())) {
+                QToolTip::showText(help->globalPos(), FileListView::tr("Columns"), viewport(),
+                                   button);
+                return true;
+            }
+        }
+        return QHeaderView::viewportEvent(event);
+    }
+
     void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override
     {
         QHeaderView::paintSection(painter, rect, logicalIndex);
+        if (logicalIndex == kName)
+            paintButton(painter, buttonRect(rect));
         if (logicalIndex != sortIndicatorSection() || rect.width() < 12)
             return;
         const qreal halfWidth = 3.5;
@@ -94,6 +183,27 @@ protected:
         painter->drawPath(chevron);
         painter->restore();
     }
+
+private:
+    // Three columns under a title bar, in the header's text colour.
+    void paintButton(QPainter *painter, const QRect &box) const
+    {
+        const QRectF frame = QRectF(box).adjusted(2.5, 3.5, -2.5, -3.5);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(palette().color(QPalette::ButtonText), 1.0));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(frame, 1.5, 1.5);
+        const qreal top = frame.top() + 2.5;
+        painter->drawLine(QPointF(frame.left(), top), QPointF(frame.right(), top));
+        for (const qreal part : {1.0 / 3.0, 2.0 / 3.0}) {
+            const qreal x = frame.left() + frame.width() * part;
+            painter->drawLine(QPointF(x, top), QPointF(x, frame.bottom()));
+        }
+        painter->restore();
+    }
+
+    QIcon m_buttonRoom;
 };
 
 } // namespace
@@ -104,7 +214,9 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
 {
     FileListModel *model = m_list.model();
     model->setTexts({{tr("Name"), tr("Ext", "column: file name extension"), tr("Size"),
-                      tr("Modified")},
+                      tr("Modified"), tr("Created", "column: creation time"),
+                      tr("Accessed", "column: last access time"),
+                      tr("Attributes", "column: file attributes or permissions")},
                      tr("%1 B", "file size under 1 KB, short unit as in KB and MB"),
                      tr("Size in bytes: %1")});
 
@@ -124,22 +236,40 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     listIcons(); // see listIcons()
     m_cellCache = new CellPixmapCache(*this);
     setItemDelegate(new FileListDelegate(*m_cellCache, this));
-    setHeader(new FileListHeader(this));
+    auto *fileHeader = new FileListHeader(this);
+    fileHeader->onColumnMenu = [this](const QPoint &globalPos) { openColumnMenu(globalPos); };
+    setHeader(fileHeader);
     setModel(model);
 
     QHeaderView *columns = header();
     columns->setStretchLastSection(false); // a stretched column would change with the window
     columns->setSectionsClickable(true);
-    columns->setSectionsMovable(false);
+    columns->setSectionsMovable(true); // dragging a header moves the column (through Core)
+    columns->setFirstSectionMovable(false); // Name stays first
     columns->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    updateMinimumWidths();
 
     // Queued: the sort resets the model; the header first finishes handling the mouse release.
     connect(columns, &QHeaderView::sectionClicked, this, &FileListView::sortByHeaderSection,
             Qt::QueuedConnection);
     connect(columns, &QHeaderView::sectionResized, this, [this](int section, int, int size) {
-        if (!m_applyingView)
-            m_list.setColumnWidth(static_cast<FileListColumn>(section), size);
+        if (m_applyingView)
+            return;
+        m_list.setColumnWidth(static_cast<FileListColumn>(section), size);
+        applyView(); // below the minimum: Core kept the minimum, the header goes back to it
     });
+    // Queued: the header first finishes the drag. Core may refuse the place (Name stays
+    // first); the header then shows Core's order again.
+    connect(
+        columns, &QHeaderView::sectionMoved, this,
+        [this](int section, int, int newVisual) {
+            if (m_applyingView)
+                return;
+            QTimer::singleShot(0, this, [this, section, newVisual] {
+                m_list.moveColumn(static_cast<FileListColumn>(section), newVisual);
+                applyView();
+            });
+        });
     connect(selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex &current) {
                 if (!m_restoringFocus)
@@ -165,11 +295,94 @@ int FileListView::defaultColumnWidth(FileListColumn column) const
     case FileListColumn::Ext:
         return metrics.horizontalAdvance(QStringLiteral("xxxxx")) + padding; // about 5 characters
     case FileListColumn::Modified:
+    case FileListColumn::Created:
+    case FileListColumn::Accessed:
         return metrics.horizontalAdvance(QLocale::system().toString(
                    QDateTime(QDate(2000, 12, 28), QTime(23, 59)), QLocale::ShortFormat))
                + padding;
+    case FileListColumn::Attributes:
+        return metrics.horizontalAdvance(QStringLiteral("rwxr-xr-x")) + padding;
     }
     return 100;
+}
+
+int FileListView::measuredMinimumWidth(FileListColumn column) const
+{
+    const QFontMetrics metrics = fontMetrics();
+    const QFontMetrics headerMetrics = header()->fontMetrics();
+    const QLocale locale = QLocale::system();
+    // Text margins of a cell and of a header section (style margins, a little room).
+    const int cellPadding = 2 * (style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, this) + 1) + 10;
+    const int headerPadding = 2 * style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header()) + 10;
+    const auto widest = [&](const QStringList &texts) {
+        int width = 0;
+        for (const QString &text : texts)
+            width = std::max(width, metrics.horizontalAdvance(text));
+        return width;
+    };
+
+    int content = 0;
+    switch (column) {
+    case FileListColumn::Name:
+        // About 12 average characters after the row icon (16 px and its gap).
+        content = metrics.averageCharWidth() * 12 + iconSize().width() + 4;
+        break;
+    case FileListColumn::Ext:
+        content = metrics.horizontalAdvance(QStringLiteral("xxxxx"));
+        break;
+    case FileListColumn::Size: {
+        // The longest compact size text of the locale: 1023 of each unit, and 9.9 of each.
+        const core::FileListTexts texts{{}, tr("%1 B", "file size under 1 KB, short unit as in KB and MB"), {}};
+        QStringList samples;
+        qint64 unit = 1;
+        for (int power = 0; power <= 4; ++power, unit *= 1024) {
+            samples << core::formatFileSize(1023 * unit, locale, texts);
+            if (power > 0)
+                samples << core::formatFileSize(unit * 99 / 10, locale, texts);
+        }
+        content = widest(samples);
+        break;
+    }
+    case FileListColumn::Modified:
+    case FileListColumn::Created:
+    case FileListColumn::Accessed:
+        content = widest({locale.toString(QDateTime(QDate(2000, 12, 28), QTime(23, 59)),
+                                          QLocale::ShortFormat),
+                          locale.toString(QDateTime(QDate(2000, 10, 30), QTime(20, 48)),
+                                          QLocale::ShortFormat)});
+        break;
+    case FileListColumn::Attributes:
+        content = widest({QStringLiteral("rwxr-xr-x"), QStringLiteral("RHSA")});
+        break;
+    }
+
+    // The header text must be readable too (in Name after the column button).
+    const QString title =
+        model()->headerData(static_cast<int>(column), Qt::Horizontal).toString();
+    int headerWidth = headerMetrics.horizontalAdvance(title) + headerPadding;
+    if (column == FileListColumn::Name)
+        headerWidth += 16 + 4;
+    return std::max(content + cellPadding, headerWidth);
+}
+
+void FileListView::updateMinimumWidths()
+{
+    int smallest = std::numeric_limits<int>::max();
+    for (int c = 0; c < core::kFileListColumnCount; ++c) {
+        const auto column = static_cast<FileListColumn>(c);
+        const int width = measuredMinimumWidth(column);
+        m_list.setColumnMinimumWidth(column, width);
+        smallest = std::min(smallest, width);
+    }
+    // The header's own limit (one for all sections): the smallest of them; Core holds each.
+    header()->setMinimumSectionSize(smallest);
+}
+
+ColumnMenu *FileListView::openColumnMenu(const QPoint &globalPos)
+{
+    auto *menu = new ColumnMenu(m_list, this);
+    menu->popup(globalPos);
+    return menu;
 }
 
 void FileListView::resizeEvent(QResizeEvent *event)
@@ -188,12 +401,21 @@ void FileListView::applyView()
 {
     m_applyingView = true;
     QHeaderView *columns = header();
-    for (int c = 0; c < core::kFileListColumnCount; ++c) {
-        const auto column = static_cast<FileListColumn>(c);
-        const int width = m_list.columnWidth(column);
-        const int wanted = width > 0 ? width : defaultColumnWidth(column);
-        if (columns->sectionSize(c) != wanted)
-            columns->resizeSection(c, wanted);
+    const QList<core::ColumnState> states = m_list.columns();
+    for (int position = 0; position < states.size(); ++position) {
+        const core::ColumnState &state = states[position];
+        const auto column = core::fileListColumnFromId(state.id);
+        if (!column)
+            continue;
+        const int section = static_cast<int>(*column);
+        if (columns->visualIndex(section) != position)
+            columns->moveSection(columns->visualIndex(section), position);
+        if (columns->isSectionHidden(section) == state.visible)
+            columns->setSectionHidden(section, !state.visible);
+        const int wanted = std::max(m_list.columnMinimumWidth(*column),
+                                    state.width > 0 ? state.width : defaultColumnWidth(*column));
+        if (state.visible && columns->sectionSize(section) != wanted)
+            columns->resizeSection(section, wanted);
     }
     const core::SortState sort = m_list.model()->sortState();
     const auto sortColumn = core::fileListColumnFromId(sort.column).value_or(FileListColumn::Name);

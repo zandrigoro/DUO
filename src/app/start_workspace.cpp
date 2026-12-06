@@ -4,14 +4,21 @@
 #include <QCoreApplication>
 #include <QDir>
 
+#include "duo/core/list/file_list_columns.h"
+
 namespace duo::app {
 
 namespace {
 
-core::PaneState paneWithFolder(const QString &path, core::ViewMode mode)
+core::PaneState paneWithFolder(const QString &path, core::ViewMode mode, bool allColumns)
 {
     core::ViewState view;
     view.mode = mode;
+    if (allColumns) {
+        view.columns = core::completeFileListColumns({});
+        for (core::ColumnState &column : view.columns)
+            column.visible = true;
+    }
     core::TabSet set;
     set.tabs.emplace_back(core::FolderTarget{path}, view);
     core::PaneState pane;
@@ -30,7 +37,8 @@ StartFolders parseStartFolders(const QStringList &arguments)
                                       QStringLiteral("mode"));
     const QCommandLineOption rightView(QStringLiteral("right-view"), QString(),
                                        QStringLiteral("mode"));
-    parser.addOptions({left, right, leftView, rightView});
+    const QCommandLineOption allColumns(QStringLiteral("all-columns"));
+    parser.addOptions({left, right, leftView, rightView, allColumns});
     // parse(), not process(): unknown options are ignored, no message box, no exit.
     parser.parse(arguments);
     const auto absolute = [](const QString &path) {
@@ -41,7 +49,7 @@ StartFolders parseStartFolders(const QStringList &arguments)
                                                               : core::ViewMode::Table;
     };
     return {absolute(parser.value(left)), absolute(parser.value(right)), mode(leftView),
-            mode(rightView)};
+            mode(rightView), parser.isSet(allColumns)};
 }
 
 core::Workspace createStartWorkspace(const StartFolders &folders)
@@ -49,9 +57,9 @@ core::Workspace createStartWorkspace(const StartFolders &folders)
     core::Workspace workspace;
     workspace.name = QCoreApplication::translate("duo::app::StartWorkspace", "Main");
     workspace.left = paneWithFolder(folders.left.isEmpty() ? QDir::homePath() : folders.left,
-                                    folders.leftView);
+                                    folders.leftView, folders.allColumns);
     workspace.right = paneWithFolder(folders.right.isEmpty() ? QDir::tempPath() : folders.right,
-                                     folders.rightView);
+                                     folders.rightView, folders.allColumns);
     return workspace;
 }
 
