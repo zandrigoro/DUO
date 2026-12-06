@@ -5,7 +5,9 @@ qt_add_executable(duo
     main_window.h
     main_window.cpp
     startup_probe.h
-    startup_probe.cpp)
+    startup_probe.cpp
+    titlebar_fonts.h
+    titlebar_fonts.cpp)
 
 set_target_properties(duo PROPERTIES
     WIN32_EXECUTABLE ON
@@ -20,6 +22,16 @@ qt_add_translations(duo
     PLURALS_TS_FILE ${PROJECT_SOURCE_DIR}/translations/duo_en.ts)
 
 if(WIN32)
+    # Thin placeholder fonts for Qt's hidden title-bar image (see titlebar_fonts.h).
+    # Made by tools/titlebar-font/make_titlebar_fonts.py.
+    qt_add_resources(duo "titlebar_fonts"
+        PREFIX "/fonts"
+        BASE resources/fonts
+        FILES
+            resources/fonts/segoe-ui-thin.ttf
+            resources/fonts/segoe-fluent-icons-thin.ttf
+            resources/fonts/segoe-mdl2-assets-thin.ttf)
+
     # Copy the Qt DLLs and plugins next to duo.exe so it starts with a double click.
     option(DUO_DEPLOY_QT "Run windeployqt after building duo.exe" ON)
     if(DUO_DEPLOY_QT)
