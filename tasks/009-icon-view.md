@@ -1,6 +1,6 @@
 # 009: Icon view and the view mode button
 
-Status: todo
+Status: done (with fix 009-fix-1, PR #18)
 Roadmap item: C3 (Qt), second part (icon view). Column chooser and the tree come in later tasks.
 Depends on: 008 (PR #15)
 
