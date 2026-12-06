@@ -1,0 +1,385 @@
+// list-probe: measures the file list of DUO with a large folder. See README.md for the method.
+
+#include <windows.h>
+#include <psapi.h>
+#include <timeapi.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+long long nowMicros()
+{
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+}
+
+bool createEmptyFile(const fs::path &path)
+{
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(file);
+    return true;
+}
+
+bool createTestFolder(const fs::path &folder, int files, int folders)
+{
+    fs::create_directories(folder);
+    for (int i = 0; i < folders; ++i) {
+        if (!CreateDirectoryW((folder / (L"folder" + std::to_wstring(i))).c_str(), nullptr))
+            return false;
+    }
+    for (int i = 0; i < files; ++i) {
+        if (!createEmptyFile(folder / (L"file" + std::to_wstring(i) + L".txt")))
+            return false;
+    }
+    return true;
+}
+
+struct FindWindowData
+{
+    DWORD pid;
+    HWND hwnd;
+};
+
+BOOL CALLBACK findWindowOfProcess(HWND hwnd, LPARAM param)
+{
+    auto *data = reinterpret_cast<FindWindowData *>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == data->pid && IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) == nullptr) {
+        data->hwnd = hwnd;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// One round trip of a message to the app's UI thread: how long the thread did not answer.
+struct Ping
+{
+    long long start = 0; // wall clock, microseconds
+    double ms = 0;
+};
+
+class Pinger
+{
+public:
+    void start(DWORD pid)
+    {
+        m_thread = std::thread([this, pid] { run(pid); });
+    }
+    void stop()
+    {
+        m_stop = true;
+        if (m_thread.joinable())
+            m_thread.join();
+    }
+    long long windowFound() const { return m_windowFound; }
+
+    // Longest round trip of the pings that overlap [from, to].
+    double longest(long long from, long long to)
+    {
+        std::lock_guard lock(m_mutex);
+        double result = 0;
+        for (const Ping &ping : m_pings) {
+            const long long end = ping.start + static_cast<long long>(ping.ms * 1000);
+            if (end >= from && ping.start <= to)
+                result = std::max(result, ping.ms);
+        }
+        return result;
+    }
+
+private:
+    void run(DWORD pid)
+    {
+        FindWindowData data{pid, nullptr};
+        while (!m_stop && !data.hwnd) {
+            EnumWindows(findWindowOfProcess, reinterpret_cast<LPARAM>(&data));
+            if (!data.hwnd)
+                Sleep(1);
+        }
+        m_windowFound = nowMicros();
+        while (!m_stop) {
+            Ping ping;
+            ping.start = nowMicros();
+            DWORD_PTR ignored = 0;
+            if (!SendMessageTimeoutW(data.hwnd, WM_NULL, 0, 0, SMTO_NORMAL, 10000, &ignored))
+                break; // window gone
+            ping.ms = static_cast<double>(nowMicros() - ping.start) / 1000.0;
+            {
+                std::lock_guard lock(m_mutex);
+                m_pings.push_back(ping);
+            }
+            Sleep(1);
+        }
+    }
+
+    std::thread m_thread;
+    std::atomic<bool> m_stop = false;
+    std::atomic<long long> m_windowFound = 0;
+    std::mutex m_mutex;
+    std::vector<Ping> m_pings;
+};
+
+struct LogEvent
+{
+    std::string name;
+    long long time = 0;
+    std::string rest;
+};
+
+std::vector<LogEvent> readLog(const fs::path &path)
+{
+    std::vector<LogEvent> events;
+    std::ifstream file(path);
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream in(line);
+        LogEvent event;
+        in >> event.name >> event.time;
+        std::getline(in, event.rest);
+        if (!event.rest.empty() && event.rest[0] == ' ')
+            event.rest.erase(0, 1);
+        events.push_back(event);
+    }
+    return events;
+}
+
+const LogEvent *findEvent(const std::vector<LogEvent> &events, const std::string &name)
+{
+    for (const LogEvent &event : events) {
+        if (event.name == name)
+            return &event;
+    }
+    return nullptr;
+}
+
+struct Memory
+{
+    double privateMb = 0;
+    double workingSetMb = 0;
+};
+
+Memory memoryOf(HANDLE process)
+{
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    Memory memory;
+    if (GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                             sizeof(counters))) {
+        memory.privateMb = static_cast<double>(counters.PrivateUsage) / (1024.0 * 1024.0);
+        memory.workingSetMb = static_cast<double>(counters.WorkingSetSize) / (1024.0 * 1024.0);
+    }
+    return memory;
+}
+
+struct Run
+{
+    long long start = 0;
+    std::vector<LogEvent> events;
+    Memory memory;
+    bool finished = false;
+    DWORD exitCode = 0;
+};
+
+// Starts DUO with --left left --right right and DUO_LIST_PROBE=log. Measures memory at the
+// "memory_point" event. With pinger: pings the UI thread during the whole run.
+Run runApp(const fs::path &exe, const fs::path &left, const fs::path &right, const fs::path &log,
+           Pinger *pinger, bool waitForEnd)
+{
+    Run run;
+    std::error_code ignored;
+    fs::remove(log, ignored);
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE", log.c_str());
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring commandLine = L"\"" + exe.wstring() + L"\" --left \"" + left.wstring()
+                               + L"\" --right \"" + right.wstring() + L"\"";
+    const std::wstring workDir = exe.parent_path().wstring();
+    run.start = nowMicros();
+    if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                        workDir.c_str(), &si, &pi)) {
+        std::fprintf(stderr, "cannot start %ls (error %lu)\n", exe.c_str(), GetLastError());
+        return run;
+    }
+    if (pinger)
+        pinger->start(pi.dwProcessId);
+
+    bool memoryTaken = false;
+    const ULONGLONG deadline = GetTickCount64() + 120000;
+    while (GetTickCount64() < deadline) {
+        if (WaitForSingleObject(pi.hProcess, 10) == WAIT_OBJECT_0) {
+            run.finished = true;
+            break;
+        }
+        if (!memoryTaken) {
+            const auto events = readLog(log);
+            if (findEvent(events, "memory_point")) {
+                run.memory = memoryOf(pi.hProcess);
+                memoryTaken = true;
+                if (!waitForEnd)
+                    break;
+            }
+        }
+    }
+    if (!run.finished)
+        TerminateProcess(pi.hProcess, 1);
+    WaitForSingleObject(pi.hProcess, 5000);
+    GetExitCodeProcess(pi.hProcess, &run.exitCode);
+    if (pinger)
+        pinger->stop();
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    run.events = readLog(log);
+    return run;
+}
+
+double msBetween(long long from, long long to)
+{
+    return static_cast<double>(to - from) / 1000.0;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t **argv)
+{
+    fs::path exe;
+    fs::path folder;
+    fs::path work = fs::temp_directory_path() / L"duo-list-probe";
+    int files = 100000;
+    int folders = 1000;
+    bool keep = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::wstring arg = argv[i];
+        if (arg == L"--folder" && i + 1 < argc) {
+            folder = fs::absolute(argv[++i]);
+        } else if (arg == L"--files" && i + 1 < argc) {
+            files = std::stoi(argv[++i]);
+        } else if (arg == L"--folders" && i + 1 < argc) {
+            folders = std::stoi(argv[++i]);
+        } else if (arg == L"--work" && i + 1 < argc) {
+            work = fs::absolute(argv[++i]);
+        } else if (arg == L"--keep") {
+            keep = true;
+        } else if (exe.empty()) {
+            exe = fs::absolute(arg);
+        }
+    }
+    if (exe.empty()) {
+        std::fprintf(stderr, "usage: list-probe <path to duo.exe> [--files N] [--folders N] "
+                             "[--work DIR] [--folder DIR] [--keep]\n");
+        return 2;
+    }
+
+    timeBeginPeriod(1);
+    fs::create_directories(work);
+    const fs::path empty = work / L"empty";
+    fs::create_directories(empty);
+    const fs::path log = work / L"duo-list.log";
+
+    // The test folder: given (kept), or made now (deleted at the end unless --keep).
+    const bool made = folder.empty();
+    if (made) {
+        folder = work / L"folder";
+        std::error_code ignored;
+        fs::remove_all(folder, ignored);
+        std::printf("creating %d files and %d folders in %ls ...\n", files, folders,
+                    folder.c_str());
+        const long long t = nowMicros();
+        if (!createTestFolder(folder, files, folders)) {
+            std::fprintf(stderr, "cannot create the test folder (error %lu)\n", GetLastError());
+            return 1;
+        }
+        std::printf("created in %.1f s\n", msBetween(t, nowMicros()) / 1000.0);
+    }
+
+    // Baseline: the same app with an empty folder in both panes (memory only).
+    const Run baseline = runApp(exe, empty, empty, log, nullptr, false);
+
+    Pinger pinger;
+    const Run run = runApp(exe, folder, empty, log, &pinger, true);
+    const auto &events = run.events;
+    const LogEvent *firstRows = findEvent(events, "first_rows");
+    const LogEvent *fullList = findEvent(events, "full_list");
+    if (!firstRows || !fullList || !findEvent(events, "done")) {
+        std::fprintf(stderr,
+                     "the app did not finish the script (first_rows %d, full_list %d, done %d, "
+                     "app ended %d, exit code %lu; see %ls)\n",
+                     firstRows != nullptr, fullList != nullptr, findEvent(events, "done") != nullptr,
+                     run.finished, run.exitCode, log.c_str());
+        return 1;
+    }
+
+    std::printf("\nobjects listed: %s\n", fullList->rest.c_str());
+    if (const LogEvent *installed = findEvent(events, "probe_installed"))
+        std::printf("    reading started before:      %.0f ms after start\n",
+                    msBetween(run.start, installed->time));
+    if (const LogEvent *ready = findEvent(events, "list_ready"))
+        std::printf("    rows read and prepared:      %.0f ms after start\n",
+                    msBetween(run.start, ready->time));
+    std::printf("(a) start to first rows visible: %.0f ms\n", msBetween(run.start, firstRows->time));
+    std::printf("(b) start to full list visible:  %.0f ms\n", msBetween(run.start, fullList->time));
+    std::printf("    window found by the probe:   %.0f ms after start\n",
+                msBetween(run.start, pinger.windowFound()));
+    std::printf("(c) longest UI-thread stall while reading (window found .. full list): %.1f ms\n",
+                pinger.longest(pinger.windowFound(), fullList->time));
+
+    std::map<std::string, long long> sortBegin;
+    for (const LogEvent &event : events) {
+        if (event.name == "sort_begin") {
+            sortBegin[event.rest] = event.time;
+        } else if (event.name == "sort_end") {
+            std::istringstream in(event.rest);
+            std::string label;
+            std::string word;
+            double ms = 0;
+            double clickMs = 0;
+            double paintMs = 0;
+            in >> label >> ms >> word >> clickMs >> word >> paintMs;
+            std::printf("    sort %-14s click to painted %6.1f ms (sort %5.1f, paint %5.1f); "
+                        "longest stall %6.1f ms\n",
+                        label.c_str(), ms, clickMs, paintMs,
+                        pinger.longest(sortBegin[label], event.time));
+        }
+    }
+
+    long long scrollBegin = 0;
+    for (const LogEvent &event : events) {
+        if (event.name == "scroll_begin") {
+            scrollBegin = event.time;
+        } else if (event.name == "scroll_end") {
+            std::printf("(d) %s; longest stall %.1f ms\n", event.rest.c_str(),
+                        pinger.longest(scrollBegin, event.time));
+        }
+    }
+
+    std::printf("(e) memory with the list open: private %.1f MB, working set %.1f MB\n",
+                run.memory.privateMb, run.memory.workingSetMb);
+    std::printf("    baseline (empty folders):    private %.1f MB, working set %.1f MB\n",
+                baseline.memory.privateMb, baseline.memory.workingSetMb);
+
+    if (made && !keep) {
+        std::error_code error;
+        fs::remove_all(folder, error);
+        std::printf("\ntest folder %s\n", error ? "NOT deleted" : "deleted");
+    }
+    timeEndPeriod(1);
+    return 0;
+}

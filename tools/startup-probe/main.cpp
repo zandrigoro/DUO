@@ -23,7 +23,7 @@ long long nowMicros()
 
 // Starts the app once and returns milliseconds from CreateProcess to the first paint,
 // or a negative value when the app did not report.
-double launchOnce(const fs::path& exe, const fs::path& stampFile)
+double launchOnce(const fs::path& exe, const fs::path& stampFile, const std::wstring& appArgs)
 {
     std::error_code ignored;
     fs::remove(stampFile, ignored);
@@ -32,7 +32,7 @@ double launchOnce(const fs::path& exe, const fs::path& stampFile)
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    std::wstring commandLine = L"\"" + exe.wstring() + L"\"";
+    std::wstring commandLine = L"\"" + exe.wstring() + L"\" " + appArgs;
     const std::wstring workDir = exe.parent_path().wstring();
     const long long start = nowMicros();
     if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
@@ -99,12 +99,15 @@ int wmain(int argc, wchar_t** argv)
     int runs = 5;
     bool warm = true;
     bool cold = true;
+    std::wstring appArgs; // extra command line for the app (e.g. --left DIR)
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
         if (arg == L"--runs" && i + 1 < argc) {
             runs = std::stoi(argv[++i]);
         } else if (arg == L"--work" && i + 1 < argc) {
             work = argv[++i];
+        } else if (arg == L"--app-args" && i + 1 < argc) {
+            appArgs = argv[++i];
         } else if (arg == L"--warm-only") {
             cold = false;
         } else if (arg == L"--cold-only") {
@@ -124,9 +127,9 @@ int wmain(int argc, wchar_t** argv)
 
     if (warm) {
         std::vector<double> times;
-        launchOnce(exe, stamp); // not counted: brings the files into the cache
+        launchOnce(exe, stamp, appArgs); // not counted: brings the files into the cache
         for (int i = 0; i < runs; ++i) {
-            times.push_back(launchOnce(exe, stamp));
+            times.push_back(launchOnce(exe, stamp, appArgs));
         }
         printSeries("warm start to first paint", times);
     }
@@ -139,7 +142,7 @@ int wmain(int argc, wchar_t** argv)
             if (!copyUnbuffered(exe.parent_path(), copy)) {
                 return 1;
             }
-            times.push_back(launchOnce(copy / exe.filename(), stamp));
+            times.push_back(launchOnce(copy / exe.filename(), stamp, appArgs));
             std::error_code ignored;
             fs::remove_all(copy, ignored);
         }
