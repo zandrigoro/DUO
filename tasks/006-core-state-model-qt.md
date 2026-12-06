@@ -1,6 +1,6 @@
 # 006: Core state model and Platform layer interfaces (C++ / Qt Core)
 
-Status: todo
+Status: done
 Roadmap item: C1 (Qt)
 Depends on: 005 (merged)
 
