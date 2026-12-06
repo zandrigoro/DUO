@@ -1,5 +1,6 @@
 #include "file_list_view.h"
 
+#include <QApplication>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QLocale>
@@ -7,6 +8,7 @@
 #include <QPainterPath>
 #include <QStyledItemDelegate>
 
+#include "cell_pixmap_cache.h"
 #include "list_icons.h"
 
 namespace duo::app {
@@ -18,10 +20,28 @@ using core::FileListModel;
 
 // Adds the generic folder or file icon to the Name column.
 // System file icons come later through the Platform layer.
+// Cells are drawn through the style as QStyledItemDelegate does, through the cell picture
+// cache (a window resize repaints all of them in every frame).
 class FileListDelegate : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    FileListDelegate(CellPixmapCache &cache, QObject *parent)
+        : QStyledItemDelegate(parent)
+        , m_cache(cache)
+    {
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        m_cache.paint(painter, option, index, [&](QPainter *target) {
+            QStyleOptionViewItem cell = option;
+            initStyleOption(&cell, index);
+            const QWidget *widget = option.widget;
+            QStyle *style = widget ? widget->style() : QApplication::style();
+            style->drawControl(QStyle::CE_ItemViewItem, &cell, target, widget);
+        });
+    }
 
 protected:
     void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
@@ -34,6 +54,9 @@ protected:
         option->features |= QStyleOptionViewItem::HasDecoration;
         option->decorationSize = QSize(16, 16);
     }
+
+private:
+    CellPixmapCache &m_cache;
 };
 
 // The column header with our own sort mark: Qt 6.12's windows11 style draws no sort
@@ -99,7 +122,8 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     setSelectionMode(QAbstractItemView::SingleSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     listIcons(); // see listIcons()
-    setItemDelegate(new FileListDelegate(this));
+    m_cellCache = new CellPixmapCache(*this);
+    setItemDelegate(new FileListDelegate(*m_cellCache, this));
     setHeader(new FileListHeader(this));
     setModel(model);
 
@@ -146,6 +170,12 @@ int FileListView::defaultColumnWidth(FileListColumn column) const
                + padding;
     }
     return 100;
+}
+
+void FileListView::resizeEvent(QResizeEvent *event)
+{
+    QTreeView::resizeEvent(event);
+    m_cellCache->viewResized();
 }
 
 void FileListView::sortByHeaderSection(int section)
