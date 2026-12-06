@@ -221,6 +221,97 @@ private slots:
         QCOMPARE(names, QStringList({"иб.txt", "ия.txt", composed, decomposed, "ка.txt"}));
     }
 
+    void sizesAreShownInCompactUnits()
+    {
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        FileListTexts texts;
+        texts.smallSize = [](int bytes) { return QStringLiteral("%1 b").arg(bytes); };
+        QCOMPARE(formatFileSize(0, english, texts), QStringLiteral("0 b"));
+        QCOMPARE(formatFileSize(1023, english, texts), QStringLiteral("1023 b"));
+        QCOMPARE(formatFileSize(1024, english, texts), QStringLiteral("1.0 kB"));
+        QCOMPARE(formatFileSize(123456, english, texts), QStringLiteral("121 kB"));
+        QCOMPARE(formatFileSize(4718592, english, texts), QStringLiteral("4.5 MB"));
+        QCOMPARE(formatFileSize(Q_INT64_C(1500000000), english, texts), QStringLiteral("1.4 GB"));
+        QCOMPARE(formatFileSize(Q_INT64_C(5000000000000), english, texts),
+                 QStringLiteral("4.5 TB"));
+        // The units and the decimal sign come from the locale.
+        const QLocale ukrainian(QLocale::Ukrainian, QLocale::Ukraine);
+        QCOMPARE(formatFileSize(4718592, ukrainian, texts),
+                 ukrainian.formattedDataSize(4718592, 1, QLocale::DataSizeTraditionalFormat));
+        QVERIFY(formatFileSize(4718592, ukrainian, texts).startsWith(QStringLiteral("4,5")));
+
+        // Sorting stays by the exact byte count (both are "121 kB").
+        const QList<FolderItem> items = {file(QStringLiteral("a"), 123457),
+                                         file(QStringLiteral("b"), 123456),
+                                         file(QStringLiteral("c"), 123458)};
+        QCOMPARE(sorted(items, FileListColumn::Size, SortDirection::Ascending),
+                 QStringList({"b", "a", "c"}));
+    }
+
+    // The parallel path (10,000 names or more) must give exactly the order of the
+    // single-thread path, in every locale, including the C locale of a Linux shell.
+    void largeAndSmallListsSortNamesTheSameWay_data()
+    {
+        QTest::addColumn<QLocale>("locale");
+        QTest::newRow("system") << QLocale::system();
+        QTest::newRow("C") << QLocale::c();
+        QTest::newRow("English") << QLocale(QLocale::English, QLocale::UnitedStates);
+        QTest::newRow("Ukrainian") << QLocale(QLocale::Ukrainian, QLocale::Ukraine);
+    }
+
+    void largeAndSmallListsSortNamesTheSameWay()
+    {
+        QFETCH(QLocale, locale);
+        // и + U+0306 (combining breve), that is "й" decomposed
+        const QString decomposedY = QString::fromUtf8("Ð¸Ì");
+        const QStringList mixed = {
+            "file10.txt", "file2.txt", "File1.txt", "file1a.txt", "file02.txt", "file 3.txt",
+            "a.txt", "A.txt", "B.txt", "b.txt", "Zeta", "zeta", "100", "9", "v1.10", "v1.9",
+            "ї.txt", "є.txt", "и.txt", "і.txt", "ж.txt", "е.txt", "ґ.txt", "г.txt", "Г.txt",
+            QStringLiteral("йа.txt"), decomposedY + QStringLiteral("а.txt"),
+            decomposedY + QStringLiteral("б.txt"), "иб.txt", "ия.txt", "Ярослав", "яблуко",
+            "Ελλάδα", "über", "Uber", "_x", "-y", ".hidden", "~tmp",
+        };
+        QList<FolderItem> small;
+        for (const QString &name : mixed)
+            small.append(file(name));
+        // The same names first (same item indexes), then enough names for the parallel path,
+        // mixed into the same ranges so that the merge of the parts matters.
+        QList<FolderItem> large = small;
+        for (int i = 0; i < 12000; ++i) {
+            const QString &base = mixed[i % mixed.size()];
+            large.append(file(QStringLiteral("%1%2").arg(base).arg(i)));
+        }
+        const auto orderOfMixed = [&](const PreparedListing &listing) {
+            QList<QPair<int, QString>> ranked;
+            for (int i = 0; i < mixed.size(); ++i)
+                ranked.append({listing.nameRank[static_cast<std::size_t>(i)], mixed[i]});
+            std::sort(ranked.begin(), ranked.end());
+            QStringList names;
+            for (const auto &entry : ranked)
+                names << entry.second;
+            return names;
+        };
+        const QStringList smallOrder = orderOfMixed(prepareListing(small, locale));
+        const PreparedListing largeListing = prepareListing(large, locale);
+        QCOMPARE(orderOfMixed(largeListing), smallOrder);
+
+        // The ranks of the large list are a permutation (all distinct).
+        std::vector<int> ranks = largeListing.nameRank;
+        std::sort(ranks.begin(), ranks.end());
+        for (std::size_t i = 0; i < ranks.size(); ++i)
+            QCOMPARE(ranks[i], static_cast<int>(i));
+
+        // Natural number order in every locale, C included.
+        const auto before = [&](const QString &a, const QString &b) {
+            return smallOrder.indexOf(a) < smallOrder.indexOf(b);
+        };
+        QVERIFY(before("File1.txt", "file2.txt"));
+        QVERIFY(before("file2.txt", "file10.txt"));
+        QVERIFY(before("9", "100"));
+        QVERIFY(before("v1.9", "v1.10"));
+    }
+
     void emptyValuesAreLast()
     {
         FolderItem unknown = file(QStringLiteral("unknown"), std::nullopt, QDateTime());
@@ -237,7 +328,11 @@ private slots:
     {
         FileListModel model;
         model.setDisplayLocale(QLocale(QLocale::German, QLocale::Germany));
-        model.setTexts({{"N", "S", "T", "M"}, QStringLiteral("Folder"), QStringLiteral("File")});
+        model.setTexts({{"N", "S", "T", "M"},
+                        QStringLiteral("Folder"),
+                        QStringLiteral("File"),
+                        {},
+                        QStringLiteral("Bytes: %1")});
         model.setListing(prepareListing({folder(QStringLiteral("dir")),
                                          file(QStringLiteral("big.tar.gz"), 1234567, kT2),
                                          file(QStringLiteral("README"), 0, kT2)},
@@ -248,7 +343,10 @@ private slots:
         QCOMPARE(text(0, FileListColumn::Size), QString());
         QCOMPARE(text(0, FileListColumn::Type), QStringLiteral("Folder"));
         QCOMPARE(text(1, FileListColumn::Name), QStringLiteral("big.tar.gz"));
-        QCOMPARE(text(1, FileListColumn::Size), QStringLiteral("1.234.567"));
+        QCOMPARE(text(1, FileListColumn::Size), QStringLiteral("1,2 MB"));
+        QCOMPARE(model.data(model.index(1, 1), Qt::ToolTipRole).toString(),
+                 QStringLiteral("Bytes: 1.234.567"));
+        QVERIFY(!model.data(model.index(0, 1), Qt::ToolTipRole).isValid()); // folder: no size
         QCOMPARE(text(1, FileListColumn::Type), QStringLiteral("GZ"));
         QCOMPARE(text(2, FileListColumn::Type), QStringLiteral("File"));
         QCOMPARE(text(1, FileListColumn::Modified),
@@ -397,13 +495,13 @@ private slots:
         QCOMPARE(views.size(), 1);
         const SortState sizeAscending{QStringLiteral("size"), SortDirection::Ascending};
         QCOMPARE(state.activeTab(PaneSide::Left)->view().sort, sizeAscending);
-        QCOMPARE(list.model()->sort().column, QStringLiteral("size"));
+        QCOMPARE(list.model()->sortState().column, QStringLiteral("size"));
 
         list.sortBy(FileListColumn::Size); // second click reverses
         QCOMPARE(tabViews.size(), 2);
         QCOMPARE(state.activeTab(PaneSide::Left)->view().sort.direction,
                  SortDirection::Descending);
-        QCOMPARE(list.model()->sort().direction, SortDirection::Descending);
+        QCOMPARE(list.model()->sortState().direction, SortDirection::Descending);
 
         list.setColumnWidth(FileListColumn::Name, 240);
         QCOMPARE(tabViews.size(), 3);
@@ -429,6 +527,7 @@ private slots:
                               kT1.addSecs(i * 37 % 86400)));
         QElapsedTimer timer;
         timer.start();
+        qInfo("system locale: %s", qPrintable(QLocale::system().name()));
         PreparedListing listing = prepareListing(items, QLocale::system());
         const qint64 prepareMs = timer.restart();
         FileListModel model;

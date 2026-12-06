@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -44,6 +45,8 @@ QString fileTypeOf(const QString &name);
 
 // Builds the sort data. Names are compared in Unicode NFC, with `locale`'s alphabet,
 // case-insensitive, numbers in natural order (file2 before file10). Thread-safe.
+// The C locale (for example LANG=C on Linux) is collated as English: Qt's collator compares
+// plain code points for it and ignores the numeric mode.
 PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale);
 
 // Words the table shows that Core must not hard-code (they are translated in the app).
@@ -52,7 +55,15 @@ struct FileListTexts
     QStringList headers; // one per column, in FileListColumn order
     QString folderType;  // Type column of a folder
     QString fileType;    // Type column of a file without extension
+    // Size column for sizes under 1 KB, with the plural form of "byte" ("1 byte", "5 bytes").
+    std::function<QString(int bytes)> smallSize;
+    // Tooltip of a size cell; %1 is the exact byte count with digit grouping.
+    QString exactSizeTooltip;
 };
+
+// The Size column text: compact units of `locale` ("121 KB", "4.5 MB"; 1024-based, one
+// decimal under 10), or texts.smallSize under 1 KB.
+QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts);
 
 // The rows of one pane's list as a table: Name, Size, Type, Modified.
 // Holds the items, the sort order and the hidden filter; the view only shows it.
@@ -73,7 +84,7 @@ public:
 
     explicit FileListModel(QObject *parent = nullptr);
 
-    // Display: sizes as byte counts and dates in this locale (default: the system locale).
+    // Display: sizes (compact units; exact byte count in the tooltip) and dates in this locale (default: the system locale).
     void setDisplayLocale(const QLocale &locale) { m_locale = locale; }
     void setTexts(FileListTexts texts);
 
@@ -81,7 +92,7 @@ public:
     void setListing(PreparedListing listing);
     void clear();
 
-    SortState sort() const { return m_sort; }
+    SortState sortState() const { return m_sort; }
     void setSort(const SortState &sort);
 
     bool showHidden() const { return m_showHidden; }

@@ -22,7 +22,9 @@ constexpr std::size_t kParallelFrom = 10000;
 
 QCollator makeCollator(const QLocale &locale)
 {
-    QCollator collator(locale);
+    // Qt's collator ignores the numeric mode and the case setting for the C locale
+    // (it compares code points), so "file10" would come before "file2".
+    QCollator collator(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale);
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     return collator;
@@ -61,6 +63,21 @@ QString fileTypeOf(const QString &name)
     if (dot <= 0 || dot == name.size() - 1)
         return {};
     return name.mid(dot + 1).toUpper();
+}
+
+QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts)
+{
+    constexpr qint64 kUnit = 1024; // DataSizeTraditionalFormat: KB, MB, ... of 1024
+    if (bytes < kUnit) {
+        return texts.smallSize ? texts.smallSize(static_cast<int>(bytes))
+                               : locale.formattedDataSize(bytes, 0,
+                                                          QLocale::DataSizeTraditionalFormat);
+    }
+    double scaled = static_cast<double>(bytes);
+    while (scaled >= kUnit)
+        scaled /= kUnit;
+    const int precision = scaled < 10 ? 1 : 0;
+    return locale.formattedDataSize(bytes, precision, QLocale::DataSizeTraditionalFormat);
 }
 
 PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale)
@@ -303,7 +320,7 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
         case FileListColumn::Name:
             return item.name;
         case FileListColumn::Size:
-            return item.size ? m_locale.toString(*item.size) : QString();
+            return item.size ? formatFileSize(*item.size, m_locale, m_texts) : QString();
         case FileListColumn::Type: {
             if (item.isFolder)
                 return m_texts.folderType;
@@ -327,6 +344,13 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
             return m_listing.types[itemIndex];
         case FileListColumn::Modified:
             return item.lastModifiedUtc;
+        }
+        break;
+    case Qt::ToolTipRole:
+        if (column == FileListColumn::Size && item.size) {
+            const QString exact = m_locale.toString(*item.size);
+            return m_texts.exactSizeTooltip.isEmpty() ? exact
+                                                      : m_texts.exactSizeTooltip.arg(exact);
         }
         break;
     case Qt::TextAlignmentRole:
