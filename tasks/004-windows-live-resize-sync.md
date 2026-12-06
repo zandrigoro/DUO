@@ -1,6 +1,6 @@
 # 004: Windows: keep content in step with the frame during live resize
 
-Status: paused (2026-12-06: author is reconsidering the UI stack because of this lag)
+Status: cancelled (2026-12-06: the author replaced Avalonia with Qt 6 Widgets; see task 005)
 Roadmap item: C2 follow-up / "Open checks on Avalonia"
 Depends on: 003 (merged, PR #3)
 
