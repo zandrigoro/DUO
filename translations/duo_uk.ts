@@ -15,32 +15,23 @@
     </message>
     <message>
         <location filename="../src/app/file_list_view.cpp" line="83"/>
-        <source>Type</source>
-        <translation>Тип</translation>
+        <source>Ext</source>
+        <comment>column: file name extension</comment>
+        <translation>Розш.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="83"/>
+        <location filename="../src/app/file_list_view.cpp" line="84"/>
         <source>Modified</source>
         <translation>Змінено</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="84"/>
-        <source>Folder</source>
-        <translation>Папка</translation>
-    </message>
-    <message>
         <location filename="../src/app/file_list_view.cpp" line="85"/>
-        <source>File</source>
-        <translation>Файл</translation>
-    </message>
-    <message>
-        <location filename="../src/app/file_list_view.cpp" line="86"/>
         <source>%1 B</source>
         <comment>file size under 1 KB, short unit as in KB and MB</comment>
         <translation>%1 Б</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="87"/>
+        <location filename="../src/app/file_list_view.cpp" line="86"/>
         <source>Size in bytes: %1</source>
         <translation>Розмір у байтах: %1</translation>
     </message>

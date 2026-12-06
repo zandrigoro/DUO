@@ -17,8 +17,8 @@ namespace duo::core {
 // The base columns of the table view, in display order.
 enum class FileListColumn {
     Name = 0,
+    Ext,
     Size,
-    Type,
     Modified,
 };
 inline constexpr int kFileListColumnCount = 4;
@@ -33,14 +33,24 @@ std::optional<FileListColumn> fileListColumnFromId(const QString &id);
 struct PreparedListing
 {
     QList<FolderItem> items;
-    std::vector<int> nameRank; // position of each item in collation order of names (all distinct)
-    std::vector<int> typeRank; // position of the extension in collation order; -1 = no extension
-    QStringList types;         // upper-case extension of each item; empty for folders / no extension
+    // Position of each item in name order (all distinct): shown name (without the
+    // extension), then the extension, then a fixed order.
+    std::vector<int> nameRank;
+    // Position of the extension in collation order (equal for "JPG" and "jpg"); -1 = none.
+    std::vector<int> extRank;
+    // Length of the shown name of each item; the extension (if any) starts after it and a dot.
+    std::vector<qsizetype> baseLength;
 };
 
-// The extension shown in the Type column: the part after the last dot, upper case.
-// Empty for a name without a dot, ending with a dot, or starting with its only dot (".profile").
-QString fileTypeOf(const QString &name);
+// A file name split as Total Commander shows it: the shown name and the last extension, as
+// written in the name (no case change, no dot). A folder has no extension; neither has a name
+// without a dot, ending with a dot ("file."), or starting with its only dot (".gitignore").
+struct SplitName
+{
+    QString base;
+    QString ext;
+};
+SplitName splitFileName(const QString &name, bool isFolder);
 
 // Builds the sort data. Names are compared in Unicode NFC, with `locale`'s alphabet,
 // case-insensitive, numbers in natural order (file2 before file10). Thread-safe.
@@ -52,8 +62,6 @@ PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale);
 struct FileListTexts
 {
     QStringList headers; // one per column, in FileListColumn order
-    QString folderType;  // Type column of a folder
-    QString fileType;    // Type column of a file without extension
     // Size column for sizes under 1 KB: %1 is the byte count, as a short unit like the
     // other sizes ("812 B"; Ukrainian "812 Б"), no plural word.
     QString smallSize;
@@ -65,11 +73,12 @@ struct FileListTexts
 // decimal under 10), or texts.smallSize under 1 KB (the count without digit grouping).
 QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts);
 
-// The rows of one pane's list as a table: Name, Size, Type, Modified.
+// The rows of one pane's list as a table: Name (without extension), Ext, Size, Modified.
 // Holds the items, the sort order and the hidden filter; the view only shows it.
 //
 // Sorting: folders are always before files (both directions); then the sort column;
 // empty values (unknown size or date, no extension) are always last; ties by name ascending.
+// Name sorts by the shown name, ties by extension; Ext ties by name.
 // Sort and filter changes reset the model; the focused item is kept (focusedRow()).
 class FileListModel : public QAbstractTableModel
 {
@@ -77,7 +86,8 @@ class FileListModel : public QAbstractTableModel
 
 public:
     enum Role {
-        RawValueRole = Qt::UserRole + 1, // name (QString), size (qint64 or invalid), type (QString), modified (QDateTime UTC)
+        RawValueRole = Qt::UserRole + 1, // name and ext (QString, as shown), size (qint64 or invalid), modified (QDateTime UTC)
+        FullNameRole,                    // the whole name with its extension (QString), any column
         IsFolderRole,
         IsHiddenRole,
     };

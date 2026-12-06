@@ -61,7 +61,9 @@ public:
         tile.displayAlignment = Qt::AlignHCenter | Qt::AlignTop;
         tile.textElideMode = Qt::ElideNone; // tileText() has elided already
         tile.viewItemPosition = QStyleOptionViewItem::OnlyOne;
-        tile.text = tileText(tile.text, tile.font, tileTextWidth(tile.fontMetrics));
+        // A tile has no Ext column: the whole name with its extension.
+        tile.text = tileText(index.data(FileListModel::FullNameRole).toString(), tile.font,
+                             tileTextWidth(tile.fontMetrics));
         const QWidget *widget = option.widget;
         QStyle *style = widget ? widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &tile, painter, widget);

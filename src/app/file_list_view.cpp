@@ -80,9 +80,8 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     , m_list(list)
 {
     FileListModel *model = m_list.model();
-    model->setTexts({{tr("Name"), tr("Size"), tr("Type"), tr("Modified")},
-                     tr("Folder"),
-                     tr("File"),
+    model->setTexts({{tr("Name"), tr("Ext", "column: file name extension"), tr("Size"),
+                      tr("Modified")},
                      tr("%1 B", "file size under 1 KB, short unit as in KB and MB"),
                      tr("Size in bytes: %1")});
 
@@ -139,8 +138,8 @@ int FileListView::defaultColumnWidth(FileListColumn column) const
         return metrics.horizontalAdvance(QLatin1Char('x')) * 28 + 16 + padding;
     case FileListColumn::Size:
         return metrics.horizontalAdvance(QLocale::system().toString(Q_INT64_C(999999999))) + padding;
-    case FileListColumn::Type:
-        return metrics.horizontalAdvance(QStringLiteral("XLSX")) + 2 * padding;
+    case FileListColumn::Ext:
+        return metrics.horizontalAdvance(QStringLiteral("xxxxx")) + padding; // about 5 characters
     case FileListColumn::Modified:
         return metrics.horizontalAdvance(QLocale::system().toString(
                    QDateTime(QDate(2000, 12, 28), QTime(23, 59)), QLocale::ShortFormat))

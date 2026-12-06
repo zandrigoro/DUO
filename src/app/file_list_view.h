@@ -6,7 +6,7 @@
 
 namespace duo::app {
 
-// The table view of one pane's list over the Core FileListModel (Name, Size, Type, Modified).
+// The table view of one pane's list over the Core FileListModel (Name, Ext, Size, Modified).
 // A flat QTreeView: uniform row heights, no per-row widgets, no word wrap, single selection
 // of whole rows. A header click sorts through Core; column widths go to Core.
 //
