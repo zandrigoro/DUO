@@ -42,3 +42,32 @@ Output: one line per run on the console, `results.csv`, and for every run two ca
 
 The speeds are produced by a program, not a hand; they are named slow / hand / fast by
 analogy only.
+
+## Maximize mode
+
+```powershell
+.\build\tools\resize-probe\Release\resize-probe.exe .\build\src\app\Release\duo.exe --maximize
+```
+
+Options: `--out DIR`, `--starts N` (fresh app starts per method, default 5), `--delay MS`
+(wait after the window appears before the first maximize, default 1000), `--watch MS`
+(captures after each maximize, default 1000).
+
+For each method (`api`: `ShowWindow(SW_MAXIMIZE)`; `dblclick`: a double click in the middle of
+the title bar) and each fresh start, it starts the program in front of the magenta backdrop,
+maximizes it, restores it and maximizes it again. During each maximize it captures the whole
+screen every ~16 ms (in practice ~30-40 ms; kept at 1/4 size) and, after `--watch` ms, takes
+the settled picture. Measured only in the **new area** (maximized client area minus the old
+frame):
+
+- **dark**: pixels with grey < 48;
+- **foreign**: pixels whose colour (5 bits per channel) does not occur in the settled picture
+  of that area and is not the magenta backdrop (the backdrop is what was there before the
+  window grew);
+- a capture is **bad** when dark or foreign is above 10 % of the new area;
+- **final look**: time of the first capture from which on fewer than 1 % of the new-area
+  pixels differ (grey difference > 8) from the settled picture. It includes the Windows
+  maximize animation.
+
+Output: one line per maximize, `maximize-results.csv`, `maximize-captures.csv` (every
+capture), and the worst capture of each maximize as `max-*-worst.bmp`.

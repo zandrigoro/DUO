@@ -36,6 +36,10 @@ struct Options
     int captureMs = 30;  // time between two screen captures
     int tolerance = 3;   // px; a capture is "mismatched" above this
     std::vector<int> steps = {2, 10, 25};
+    bool maximize = false; // --maximize: measure the first and second maximize instead
+    int starts = 5;        // --starts: fresh app starts per maximize method
+    int watchMs = 1000;    // how long captures are taken after a maximize
+    int delayMs = 1000;    // --delay: wait between the window appearing and the first maximize
 };
 
 constexpr int kWindowX = 500;
@@ -544,6 +548,244 @@ RunResult runCase(HWND hwnd, RECT restWindow, Edge edge, int step, int run, cons
     return result;
 }
 
+// ---------------------------------------------------------------- maximize mode
+
+// Captures are kept at 1/kShrink of the screen size in both directions (memory, speed).
+constexpr int kShrink = 4;
+constexpr int kMaximizeCaptureMs = 16;
+constexpr double kBadPct = 10.0; // % of the new area; a capture above this is "bad"
+
+Image shrink(const Image& image)
+{
+    Image reduced;
+    reduced.width = image.width / kShrink;
+    reduced.height = image.height / kShrink;
+    reduced.pixels.resize(static_cast<std::size_t>(reduced.width) * reduced.height);
+    for (int y = 0; y < reduced.height; ++y) {
+        for (int x = 0; x < reduced.width; ++x) {
+            reduced.pixels[static_cast<std::size_t>(y) * reduced.width + x] = image.at(x * kShrink, y * kShrink);
+        }
+    }
+    return reduced;
+}
+
+int quantize(std::uint32_t p) { return (red(p) >> 3) << 10 | (green(p) >> 3) << 5 | (blue(p) >> 3); }
+
+enum class Method { Api, DoubleClick };
+
+const char* methodName(Method m) { return m == Method::Api ? "api" : "dblclick"; }
+
+struct MaximizeResult
+{
+    int captures = 0;
+    int bad = 0;            // captures with > kBadPct dark or foreign pixels in the new area
+    double darkPct = 0;     // worst capture
+    double foreignPct = 0;  // worst capture
+    double firstBadMs = -1;
+    double lastBadMs = -1;
+    double settledDarkPct = 0;
+    double settleMs = -1; // first capture from which the new area stays like the settled window
+    Image worstImage;
+    struct Point
+    {
+        double ms;
+        double darkPct;
+        double foreignPct;
+    };
+    std::vector<Point> series; // one point per capture
+};
+
+void doubleClick(int x, int y)
+{
+    SetCursorPos(x, y);
+    pumpFor(40);
+    for (int i = 0; i < 2; ++i) {
+        mouseButton(true);
+        mouseButton(false);
+        pumpFor(30);
+    }
+}
+
+// Maximizes the window and captures the screen every ~16 ms for options.watchMs.
+// Counts captures where the area the window grows into (maximized client area minus the
+// old frame) is dark (grey < 48) or has colours that the settled window does not have.
+MaximizeResult measureMaximize(HWND hwnd, Method method, const Options& options)
+{
+    MaximizeResult result;
+    const RECT oldFrame = frameBounds(hwnd);
+    const RECT screen{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+
+    std::vector<std::pair<double, Image>> captures;
+    std::atomic<bool> running{true};
+    const auto start = Clock::now();
+    std::thread capturer([&] {
+        ScreenGrabber grabber(screen);
+        while (running.load()) {
+            const auto t = Clock::now();
+            Image reduced = shrink(grabber.grab());
+            captures.emplace_back(std::chrono::duration<double, std::milli>(t - start).count(),
+                                  std::move(reduced));
+            std::this_thread::sleep_until(t + std::chrono::milliseconds(kMaximizeCaptureMs));
+        }
+    });
+
+    pumpFor(30);
+    if (method == Method::Api) {
+        ShowWindowAsync(hwnd, SW_MAXIMIZE);
+    } else {
+        doubleClick((oldFrame.left + oldFrame.right) / 2, oldFrame.top + 14);
+    }
+    pumpFor(options.watchMs);
+    running = false;
+    capturer.join();
+    pumpFor(300);
+
+    ScreenGrabber grabber(screen);
+    const Image settled = shrink(grabber.grab());
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    POINT origin{0, 0};
+    ClientToScreen(hwnd, &origin);
+    OffsetRect(&client, origin.x, origin.y);
+
+    // Pixels of the new area, in shrunken coordinates.
+    std::vector<std::size_t> area;
+    for (int y = client.top / kShrink; y < client.bottom / kShrink && y < settled.height; ++y) {
+        for (int x = client.left / kShrink; x < client.right / kShrink && x < settled.width; ++x) {
+            const int sx = x * kShrink;
+            const int sy = y * kShrink;
+            const bool inOld = sx >= oldFrame.left && sx < oldFrame.right && sy >= oldFrame.top
+                               && sy < oldFrame.bottom;
+            if (!inOld) {
+                area.push_back(static_cast<std::size_t>(y) * settled.width + x);
+            }
+        }
+    }
+    if (area.empty()) {
+        return result;
+    }
+    std::vector<bool> known(1 << 15, false);
+    int settledDark = 0;
+    for (const std::size_t i : area) {
+        known[static_cast<std::size_t>(quantize(settled.pixels[i]))] = true;
+        settledDark += grey(settled.pixels[i]) < 48 ? 1 : 0;
+    }
+    result.settledDarkPct = 100.0 * settledDark / static_cast<double>(area.size());
+
+    double worstScore = -1;
+    bool settledSoFar = false;
+    for (auto it = captures.rbegin(); it != captures.rend(); ++it) {
+        int changed = 0;
+        for (const std::size_t i : area) {
+            const std::uint32_t a = it->second.pixels[i];
+            const std::uint32_t b = settled.pixels[i];
+            changed += std::abs(grey(a) - grey(b)) > 8 ? 1 : 0;
+        }
+        if (100.0 * changed / static_cast<double>(area.size()) > 1.0) {
+            break;
+        }
+        settledSoFar = true;
+        result.settleMs = it->first;
+    }
+    if (!settledSoFar) {
+        result.settleMs = -1;
+    }
+    for (const auto& [ms, image] : captures) {
+        int dark = 0;
+        int foreign = 0;
+        for (const std::size_t i : area) {
+            const std::uint32_t p = image.pixels[i];
+            // The magenta backdrop is what was there before the window grew: not counted.
+            dark += grey(p) < 48 ? 1 : 0;
+            foreign += known[static_cast<std::size_t>(quantize(p))] || isBackdrop(p) ? 0 : 1;
+        }
+        const double darkPct = 100.0 * dark / static_cast<double>(area.size());
+        const double foreignPct = 100.0 * foreign / static_cast<double>(area.size());
+        ++result.captures;
+        result.series.push_back({ms, darkPct, foreignPct});
+        result.darkPct = std::max(result.darkPct, darkPct);
+        result.foreignPct = std::max(result.foreignPct, foreignPct);
+        if (darkPct > kBadPct || foreignPct > kBadPct) {
+            ++result.bad;
+            if (result.firstBadMs < 0) {
+                result.firstBadMs = ms;
+            }
+            result.lastBadMs = ms;
+        }
+        if (darkPct + foreignPct > worstScore) {
+            worstScore = darkPct + foreignPct;
+            result.worstImage = image;
+        }
+    }
+    return result;
+}
+
+int runMaximizeMode(const Options& options)
+{
+    const HWND backdrop = createBackdrop();
+    std::ofstream csv(options.out / "maximize-results.csv");
+    std::ofstream seriesCsv(options.out / "maximize-captures.csv");
+    seriesCsv << "method,start,maximize,ms,dark_pct,foreign_pct\n";
+    csv << "method,start,maximize,captures,bad,worst_dark_pct,worst_foreign_pct,first_bad_ms,"
+           "last_bad_ms,settled_dark_pct,final_look_ms\n";
+    int exitCode = 0;
+    for (const Method method : {Method::Api, Method::DoubleClick}) {
+        for (int run = 1; run <= options.starts; ++run) {
+            STARTUPINFOW si{};
+            si.cb = sizeof(si);
+            PROCESS_INFORMATION pi{};
+            std::wstring commandLine = L"\"" + options.exe + L"\"";
+            const std::wstring workDir = fs::path(options.exe).parent_path().wstring();
+            if (!CreateProcessW(options.exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0,
+                                nullptr, workDir.empty() ? nullptr : workDir.c_str(), &si, &pi)) {
+                std::fprintf(stderr, "cannot start the app (error %lu)\n", GetLastError());
+                exitCode = 1;
+                break;
+            }
+            const HWND window = waitForMainWindow(pi.dwProcessId, 15000);
+            if (window) {
+                SetWindowPos(window, HWND_TOPMOST, kWindowX, kWindowY, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+                pumpFor(options.delayMs);
+                for (int pass = 1; pass <= 2; ++pass) {
+                    const MaximizeResult r = measureMaximize(window, method, options);
+                    std::printf("%-8s start %d maximize %d: %3d captures, %2d bad, worst dark %5.1f %%, "
+                                "worst foreign %5.1f %%, bad from %.0f to %.0f ms, final look from %.0f ms\n",
+                                methodName(method), run, pass, r.captures, r.bad, r.darkPct, r.foreignPct,
+                                r.firstBadMs, r.lastBadMs, r.settleMs);
+                    std::fflush(stdout);
+                    csv << methodName(method) << ',' << run << ',' << pass << ',' << r.captures << ','
+                        << r.bad << ',' << r.darkPct << ',' << r.foreignPct << ',' << r.firstBadMs << ','
+                        << r.lastBadMs << ',' << r.settledDarkPct << ',' << r.settleMs << '\n';
+                    for (const auto& point : r.series) {
+                        seriesCsv << methodName(method) << ',' << run << ',' << pass << ',' << point.ms << ','
+                                  << point.darkPct << ',' << point.foreignPct << '\n';
+                    }
+                    char name[64];
+                    std::snprintf(name, sizeof(name), "max-%s-start%d-pass%d-worst.bmp", methodName(method),
+                                  run, pass);
+                    if (!r.worstImage.pixels.empty()) {
+                        saveBmp(r.worstImage, options.out / name);
+                    }
+                    ShowWindowAsync(window, SW_RESTORE);
+                    pumpFor(1000);
+                }
+                PostMessageW(window, WM_CLOSE, 0, 0);
+            } else {
+                std::fprintf(stderr, "the app window did not appear\n");
+                exitCode = 1;
+            }
+            if (WaitForSingleObject(pi.hProcess, 5000) != WAIT_OBJECT_0) {
+                TerminateProcess(pi.hProcess, 0);
+            }
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            pumpFor(300);
+        }
+    }
+    DestroyWindow(backdrop);
+    return exitCode;
+}
+
 // ---------------------------------------------------------------- main
 
 bool parseArgs(int argc, wchar_t** argv, Options& options)
@@ -559,6 +801,14 @@ bool parseArgs(int argc, wchar_t** argv, Options& options)
             options.distance = std::stoi(next());
         } else if (arg == L"--interval") {
             options.intervalMs = std::stoi(next());
+        } else if (arg == L"--maximize") {
+            options.maximize = true;
+        } else if (arg == L"--starts") {
+            options.starts = std::stoi(next());
+        } else if (arg == L"--delay") {
+            options.delayMs = std::stoi(next());
+        } else if (arg == L"--watch") {
+            options.watchMs = std::stoi(next());
         } else if (arg == L"--steps") {
             options.steps.clear();
             std::wstring list = next();
@@ -585,12 +835,19 @@ int wmain(int argc, wchar_t** argv)
     if (!parseArgs(argc, argv, options)) {
         std::fprintf(stderr,
                      "usage: resize-probe <path to duo.exe> [--out DIR] [--runs N] [--distance PX]\n"
-                     "                    [--interval MS] [--steps 2,10,25]\n");
+                     "                    [--interval MS] [--steps 2,10,25]\n"
+                     "       resize-probe <path to duo.exe> --maximize [--out DIR] [--starts N] [--watch MS]\n"
+                     "                    [--delay MS]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     timeBeginPeriod(1);
     fs::create_directories(options.out);
+    if (options.maximize) {
+        const int code = runMaximizeMode(options);
+        timeEndPeriod(1);
+        return code;
+    }
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
