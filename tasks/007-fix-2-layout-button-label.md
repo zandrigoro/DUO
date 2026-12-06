@@ -1,6 +1,6 @@
 # 007-fix-2: Layout button shows what it will do, and leaves "One pane"
 
-Status: todo
+Status: done (PR #11)
 Roadmap item: C2 (Qt), fix for task 007 (pull request #11, not merged yet)
 Work on the **existing** branch `task/007-window-shell-qt` and push to pull request #11. First merge `origin/main` into it. Add a section "Fix 2" to `reports/007.md`.
 
