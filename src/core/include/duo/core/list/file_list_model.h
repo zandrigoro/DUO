@@ -9,7 +9,6 @@
 #include <QString>
 #include <QStringList>
 
-#include <functional>
 #include <optional>
 #include <vector>
 
@@ -55,14 +54,15 @@ struct FileListTexts
     QStringList headers; // one per column, in FileListColumn order
     QString folderType;  // Type column of a folder
     QString fileType;    // Type column of a file without extension
-    // Size column for sizes under 1 KB, with the plural form of "byte" ("1 byte", "5 bytes").
-    std::function<QString(int bytes)> smallSize;
+    // Size column for sizes under 1 KB: %1 is the byte count, as a short unit like the
+    // other sizes ("812 B"; Ukrainian "812 Б"), no plural word.
+    QString smallSize;
     // Tooltip of a size cell; %1 is the exact byte count with digit grouping.
     QString exactSizeTooltip;
 };
 
 // The Size column text: compact units of `locale` ("121 KB", "4.5 MB"; 1024-based, one
-// decimal under 10), or texts.smallSize under 1 KB.
+// decimal under 10), or texts.smallSize under 1 KB (the count without digit grouping).
 QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts);
 
 // The rows of one pane's list as a table: Name, Size, Type, Modified.

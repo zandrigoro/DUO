@@ -225,9 +225,13 @@ private slots:
     {
         const QLocale english(QLocale::English, QLocale::UnitedStates);
         FileListTexts texts;
-        texts.smallSize = [](int bytes) { return QStringLiteral("%1 b").arg(bytes); };
-        QCOMPARE(formatFileSize(0, english, texts), QStringLiteral("0 b"));
-        QCOMPARE(formatFileSize(1023, english, texts), QStringLiteral("1023 b"));
+        // Under 1 KB: the short unit like the other sizes ("812 B" / "812 Б"), no plural word.
+        texts.smallSize = QStringLiteral("%1 B");
+        QCOMPARE(formatFileSize(0, english, texts), QStringLiteral("0 B"));
+        QCOMPARE(formatFileSize(812, english, texts), QStringLiteral("812 B"));
+        QCOMPARE(formatFileSize(1023, english, texts), QStringLiteral("1023 B"));
+        texts.smallSize = QStringLiteral("%1 Б");
+        QCOMPARE(formatFileSize(812, english, texts), QStringLiteral("812 Б"));
         QCOMPARE(formatFileSize(1024, english, texts), QStringLiteral("1.0 kB"));
         QCOMPARE(formatFileSize(123456, english, texts), QStringLiteral("121 kB"));
         QCOMPARE(formatFileSize(4718592, english, texts), QStringLiteral("4.5 MB"));
@@ -514,6 +518,38 @@ private slots:
 
         // The right pane's tab is untouched.
         QCOMPARE(state.activeTab(PaneSide::Right)->view(), ViewState{});
+    }
+
+    // The view mode button: one click switches table <-> icons; sort and rows stay the same.
+    void viewModeGoesIntoTheViewStateOnce()
+    {
+        FolderSourceRegistry registry; // nothing is read
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        PaneList left(state, PaneSide::Left, settings, registry);
+        PaneList right(state, PaneSide::Right, settings, registry);
+        left.sortBy(FileListColumn::Size);
+        QSignalSpy leftViews(&left, &PaneList::viewChanged);
+        QSignalSpy rightViews(&right, &PaneList::viewChanged);
+
+        QCOMPARE(left.viewMode(), ViewMode::Table);
+        left.toggleViewMode();
+        QCOMPARE(left.viewMode(), ViewMode::Icons);
+        QCOMPARE(state.activeTab(PaneSide::Left)->view().mode, ViewMode::Icons);
+        QCOMPARE(leftViews.size(), 1);
+        QCOMPARE(rightViews.size(), 0); // the other pane does not change
+        QCOMPARE(right.viewMode(), ViewMode::Table);
+        QCOMPARE(left.model()->sortState().column, QStringLiteral("size")); // sort kept
+
+        left.toggleViewMode();
+        QCOMPARE(left.viewMode(), ViewMode::Table);
+        QCOMPARE(leftViews.size(), 2);
+
+        // Swapping the panes: each list shows the mode of the tab it now has.
+        left.toggleViewMode();
+        state.swapPanes();
+        QCOMPARE(left.viewMode(), ViewMode::Table);
+        QCOMPARE(right.viewMode(), ViewMode::Icons);
     }
 
     void sortOf100000RowsIsFast()

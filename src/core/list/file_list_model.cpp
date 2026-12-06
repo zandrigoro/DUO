@@ -69,9 +69,9 @@ QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts 
 {
     constexpr qint64 kUnit = 1024; // DataSizeTraditionalFormat: KB, MB, ... of 1024
     if (bytes < kUnit) {
-        return texts.smallSize ? texts.smallSize(static_cast<int>(bytes))
-                               : locale.formattedDataSize(bytes, 0,
-                                                          QLocale::DataSizeTraditionalFormat);
+        return texts.smallSize.isEmpty()
+                   ? locale.formattedDataSize(bytes, 0, QLocale::DataSizeTraditionalFormat)
+                   : texts.smallSize.arg(bytes);
     }
     double scaled = static_cast<double>(bytes);
     while (scaled >= kUnit)
