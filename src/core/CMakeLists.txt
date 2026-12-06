@@ -3,6 +3,10 @@ add_library(duo_core STATIC
     include/duo/core/window_metrics.h
     window_metrics.cpp
 
+    # Window layout state: pane mode, active pane, theme (the window only shows it)
+    include/duo/core/layout/window_layout_state.h
+    layout/window_layout_state.cpp
+
     # Model: workspace -> pane -> tab set -> tab -> target
     include/duo/core/model/target.h
     include/duo/core/model/target_availability.h
