@@ -2,89 +2,132 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="uk" sourcelanguage="en">
 <context>
+    <name>duo::app::FileListView</name>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <source>Name</source>
+        <translation>Ім&apos;я</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <source>Size</source>
+        <translation>Розмір</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <source>Type</source>
+        <translation>Тип</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <source>Modified</source>
+        <translation>Змінено</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="52"/>
+        <source>Folder</source>
+        <translation>Папка</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="53"/>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+</context>
+<context>
     <name>duo::app::MainWindow</name>
     <message>
-        <location filename="../src/app/main_window.cpp" line="29"/>
+        <location filename="../src/app/main_window.cpp" line="33"/>
         <source>DUO</source>
         <translation>DUO</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="57"/>
+        <location filename="../src/app/main_window.cpp" line="61"/>
         <source>Menu</source>
         <translation>Меню</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="64"/>
+        <location filename="../src/app/main_window.cpp" line="68"/>
         <source>Switch between side by side and one above the other</source>
         <translation>Перемкнути: поруч або одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="74"/>
+        <location filename="../src/app/main_window.cpp" line="78"/>
         <source>Show only the active pane</source>
         <translation>Показати лише активну панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="159"/>
+        <location filename="../src/app/main_window.cpp" line="170"/>
         <source>Side by side</source>
         <translation>Поруч</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="79"/>
+        <location filename="../src/app/main_window.cpp" line="83"/>
         <source>Swap</source>
         <translation>Обмін</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="58"/>
+        <location filename="../src/app/main_window.cpp" line="62"/>
         <source>Search commands</source>
         <translation>Пошук команд</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="80"/>
+        <location filename="../src/app/main_window.cpp" line="84"/>
         <source>Exchange the content of the two panes</source>
         <translation>Поміняти вміст двох панелей місцями</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="87"/>
+        <location filename="../src/app/main_window.cpp" line="91"/>
         <source>Settings</source>
         <translation>Налаштування</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="108"/>
+        <location filename="../src/app/main_window.cpp" line="112"/>
         <source>As in the system</source>
         <translation>Як у системі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="109"/>
+        <location filename="../src/app/main_window.cpp" line="113"/>
         <source>Light</source>
         <translation>Світла</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="110"/>
+        <location filename="../src/app/main_window.cpp" line="114"/>
         <source>Dark</source>
         <translation>Темна</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="122"/>
+        <location filename="../src/app/main_window.cpp" line="117"/>
+        <source>Show hidden</source>
+        <translation>Показувати приховані</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="119"/>
+        <source>Show hidden and system objects in both panes</source>
+        <translation>Показувати приховані та системні об&apos;єкти в обох панелях</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="133"/>
         <source>Action bar (acts on the active pane)</source>
         <translation>Панель дій (діє на активну панель)</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="159"/>
+        <location filename="../src/app/main_window.cpp" line="170"/>
         <source>One above the other</source>
         <translation>Одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="72"/>
+        <location filename="../src/app/main_window.cpp" line="76"/>
         <source>One pane</source>
         <translation>Одна панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="145"/>
+        <location filename="../src/app/main_window.cpp" line="156"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="146"/>
+        <location filename="../src/app/main_window.cpp" line="157"/>
         <source>Transfers</source>
         <translation>Передачі</translation>
     </message>
@@ -92,55 +135,113 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="69"/>
+        <location filename="../src/app/pane_widget.cpp" line="90"/>
         <source>Left pane</source>
         <translation>Ліва панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="69"/>
+        <location filename="../src/app/pane_widget.cpp" line="90"/>
         <source>Right pane</source>
         <translation>Права панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="76"/>
+        <location filename="../src/app/pane_widget.cpp" line="97"/>
         <source>(no folder)</source>
         <translation>(немає папки)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="78"/>
+        <location filename="../src/app/pane_widget.cpp" line="99"/>
         <source>%1: Places | Mine</source>
         <translation>%1: Місця | Мої</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="79"/>
+        <location filename="../src/app/pane_widget.cpp" line="100"/>
         <source>%1: Tabs: %2</source>
         <translation>%1: Вкладки: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="80"/>
+        <location filename="../src/app/pane_widget.cpp" line="101"/>
         <source>%1: Navigation: %2</source>
         <translation>%1: Навігація: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="81"/>
+        <location filename="../src/app/pane_widget.cpp" line="102"/>
         <source>%1: Tree</source>
         <translation>%1: Дерево</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="82"/>
-        <source>%1: List</source>
-        <translation>%1: Список</translation>
+        <location filename="../src/app/pane_widget.cpp" line="114"/>
+        <source>No folder</source>
+        <translation>Немає папки</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="117"/>
+        <source>Reading... %n object(s)</source>
+        <translation>
+            <numerusform>Читання... %n об&apos;єкт</numerusform>
+            <numerusform>Читання... %n об&apos;єкти</numerusform>
+            <numerusform>Читання... %n об&apos;єктів</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="120"/>
+        <source>%n object(s)</source>
+        <translation>
+            <numerusform>%n об&apos;єкт</numerusform>
+            <numerusform>%n об&apos;єкти</numerusform>
+            <numerusform>%n об&apos;єктів</numerusform>
+        </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="83"/>
-        <source>%1: Pane status bar</source>
-        <translation>%1: Рядок стану панелі</translation>
+        <location filename="../src/app/pane_widget.cpp" line="123"/>
+        <source>%1, %2</source>
+        <comment>objects, hidden</comment>
+        <translation>%1, %2</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="123"/>
+        <source>%n hidden</source>
+        <translation>
+            <numerusform>%n прихований</numerusform>
+            <numerusform>%n приховані</numerusform>
+            <numerusform>%n прихованих</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="127"/>
+        <source>Unavailable</source>
+        <translation>Недоступно</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="136"/>
+        <source>This folder does not exist.</source>
+        <translation>Цієї папки не існує.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="139"/>
+        <source>Access to this folder is denied.</source>
+        <translation>Доступ до цієї папки заборонено.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="142"/>
+        <source>The device is not ready.</source>
+        <translation>Пристрій не готовий.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="145"/>
+        <source>This location is offline.</source>
+        <translation>Це розташування поза мережею.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="148"/>
+        <source>This folder cannot be read.</source>
+        <translation>Цю папку неможливо прочитати.</translation>
     </message>
 </context>
 <context>
     <name>duo::app::StartWorkspace</name>
     <message>
-        <location filename="../src/app/start_workspace.cpp" line="24"/>
+        <location filename="../src/app/start_workspace.cpp" line="40"/>
         <source>Main</source>
         <translation>Основний</translation>
     </message>

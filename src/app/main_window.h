@@ -5,6 +5,8 @@
 #include <optional>
 
 #include "duo/core/layout/window_layout_state.h"
+#include "duo/core/list/list_settings.h"
+#include "duo/core/list/pane_list.h"
 
 class QAction;
 class QBoxLayout;
@@ -22,21 +24,30 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(core::WindowLayoutState &state, QWidget *parent = nullptr);
+    MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
+               core::PaneList &leftList, core::PaneList &rightList, QWidget *parent = nullptr);
+
+    PaneWidget *pane(core::PaneSide side) const
+    {
+        return side == core::PaneSide::Left ? m_left : m_right;
+    }
 
 private:
     QWidget *createTopBar();
     QWidget *createActionBar();
     QWidget *createPanes();
-    QMenu *createThemeMenu(QWidget *parent);
+    QMenu *createSettingsMenu(QWidget *parent);
     void createStatusBar();
 
     // Shows the current Core state.
     void refresh();
     void applyTheme();
-    void syncThemeMenu();
+    void syncSettingsMenu();
 
     core::WindowLayoutState &m_state;
+    core::ListSettings &m_listSettings;
+    core::PaneList &m_leftList;
+    core::PaneList &m_rightList;
     QPushButton *m_workspaceButton = nullptr;
     QPushButton *m_layoutButton = nullptr;
     QPushButton *m_onePaneButton = nullptr;
@@ -46,6 +57,7 @@ private:
     QAction *m_themeSystem = nullptr;
     QAction *m_themeLight = nullptr;
     QAction *m_themeDark = nullptr;
+    QAction *m_showHidden = nullptr;
     // The theme last handed to Qt, so Qt is only told about real changes.
     // Not a copy of the choice: that lives in Core.
     std::optional<core::ThemeChoice> m_appliedTheme;

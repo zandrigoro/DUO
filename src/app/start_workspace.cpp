@@ -1,5 +1,6 @@
 #include "start_workspace.h"
 
+#include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
 
@@ -18,12 +19,27 @@ core::PaneState paneWithFolder(const QString &path)
 
 } // namespace
 
-core::Workspace createStartWorkspace()
+StartFolders parseStartFolders(const QStringList &arguments)
+{
+    QCommandLineParser parser;
+    const QCommandLineOption left(QStringLiteral("left"), QString(), QStringLiteral("path"));
+    const QCommandLineOption right(QStringLiteral("right"), QString(), QStringLiteral("path"));
+    parser.addOption(left);
+    parser.addOption(right);
+    // parse(), not process(): unknown options are ignored, no message box, no exit.
+    parser.parse(arguments);
+    const auto absolute = [](const QString &path) {
+        return path.isEmpty() ? QString() : QDir::cleanPath(QDir().absoluteFilePath(path));
+    };
+    return {absolute(parser.value(left)), absolute(parser.value(right))};
+}
+
+core::Workspace createStartWorkspace(const StartFolders &folders)
 {
     core::Workspace workspace;
     workspace.name = QCoreApplication::translate("duo::app::StartWorkspace", "Main");
-    workspace.left = paneWithFolder(QDir::homePath());
-    workspace.right = paneWithFolder(QDir::tempPath());
+    workspace.left = paneWithFolder(folders.left.isEmpty() ? QDir::homePath() : folders.left);
+    workspace.right = paneWithFolder(folders.right.isEmpty() ? QDir::tempPath() : folders.right);
     return workspace;
 }
 

@@ -2,12 +2,15 @@
 
 #include <QDir>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include "duo/core/window_metrics.h"
+#include "file_list_view.h"
 
 namespace duo::app {
 
@@ -17,10 +20,11 @@ constexpr int kBorder = 2; // room for the active accent border
 
 } // namespace
 
-PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneSide side, QWidget *parent)
+PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWidget *parent)
     : QWidget(parent)
     , m_state(state)
-    , m_side(side)
+    , m_list(list)
+    , m_side(list.side())
 {
     setBackgroundRole(QPalette::Base);
     setAutoFillBackground(true);
@@ -37,11 +41,28 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneSide side, QWid
     auto *body = new QHBoxLayout;
     body->setSpacing(4);
     m_tree = addPart(body, 1);
-    m_list = addPart(body, 2);
+
+    // The list: the table, or a plain text in its place when the folder is unavailable.
+    m_listArea = new QStackedWidget(this);
+    m_listView = new FileListView(m_list, m_listArea);
+    m_listMessage = new QLabel(m_listArea);
+    m_listMessage->setAlignment(Qt::AlignCenter);
+    m_listMessage->setWordWrap(true);
+    m_listMessage->setMargin(12);
+    m_listMessage->setMinimumWidth(1);
+    m_listArea->addWidget(m_listView);
+    m_listArea->addWidget(m_listMessage);
+    body->addWidget(m_listArea, 4);
     layout->addLayout(body, 1);
 
     m_status = addPart(layout);
 
+    // A click into the list (or keyboard focus there) makes this the active pane.
+    m_listView->viewport()->installEventFilter(this);
+    m_listView->header()->viewport()->installEventFilter(this);
+    m_listView->installEventFilter(this);
+
+    connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
     refresh();
 }
 
@@ -79,9 +100,67 @@ void PaneWidget::refresh()
     m_tabs->setText(tr("%1: Tabs: %2").arg(side, folder));
     m_navigation->setText(tr("%1: Navigation: %2").arg(side, folder));
     m_tree->setText(tr("%1: Tree").arg(side));
-    m_list->setText(tr("%1: List").arg(side));
-    m_status->setText(tr("%1: Pane status bar").arg(side));
+    refreshList();
     update(); // the active border
+}
+
+void PaneWidget::refreshList()
+{
+    using Status = core::PaneList::Status;
+    const core::FileListModel *model = m_list.model();
+    QString status;
+    switch (m_list.status()) {
+    case Status::NoFolder:
+        status = tr("No folder");
+        break;
+    case Status::Reading:
+        status = tr("Reading... %n object(s)", nullptr, static_cast<int>(m_list.readProgress()));
+        break;
+    case Status::Ready: {
+        status = tr("%n object(s)", nullptr, model->rowCount());
+        const auto hidden = static_cast<int>(model->hiddenNotShownCount());
+        if (hidden > 0)
+            status = tr("%1, %2", "objects, hidden").arg(status, tr("%n hidden", nullptr, hidden));
+        break;
+    }
+    case Status::Unavailable:
+        status = tr("Unavailable");
+        break;
+    }
+    m_status->setText(status);
+
+    if (m_list.status() == Status::Unavailable) {
+        QString reason;
+        switch (m_list.unavailableReason().value_or(core::UnavailableReason::IoError)) {
+        case core::UnavailableReason::NotFound:
+            reason = tr("This folder does not exist.");
+            break;
+        case core::UnavailableReason::AccessDenied:
+            reason = tr("Access to this folder is denied.");
+            break;
+        case core::UnavailableReason::DeviceNotReady:
+            reason = tr("The device is not ready.");
+            break;
+        case core::UnavailableReason::Offline:
+            reason = tr("This location is offline.");
+            break;
+        case core::UnavailableReason::IoError:
+            reason = tr("This folder cannot be read.");
+            break;
+        }
+        m_listMessage->setText(reason + QLatin1Char('\n')
+                               + QDir::toNativeSeparators(m_list.folderPath()));
+        m_listArea->setCurrentWidget(m_listMessage);
+    } else {
+        m_listArea->setCurrentWidget(m_listView);
+    }
+}
+
+bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)
+        m_state.setActivePane(m_side);
+    return QWidget::eventFilter(watched, event);
 }
 
 void PaneWidget::mousePressEvent(QMouseEvent *event)
