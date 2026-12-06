@@ -1,6 +1,6 @@
 # 008-fix-1: CI on macOS and Linux, sort arrow, size format
 
-Status: todo
+Status: done (PR #15)
 Roadmap item: C3 (Qt), fix for task 008 (pull request #15, not merged yet)
 Work on the **existing** branch `task/008-file-list-table` and push to pull request #15. First merge `origin/main` into it. Add a section "Fix 1" to `reports/008.md`.
 

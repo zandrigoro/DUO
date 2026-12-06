@@ -1,6 +1,6 @@
 # 008: File list, table view of a local folder
 
-Status: todo
+Status: done (with fix 008-fix-1, PR #15)
 Roadmap item: C3 (Qt), first part (table view). Icon view, column chooser and the tree come in later tasks.
 Depends on: 007 (PR #11)
 
