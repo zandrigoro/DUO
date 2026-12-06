@@ -1,6 +1,6 @@
 # 010: Cheaper resize frames, then live tile reflow
 
-Status: todo
+Status: done (PR #21)
 Roadmap item: C3 (Qt), follow-up of task 009 (live resize must stay perfect as the window gets real content)
 Depends on: 009 (PR #18)
 
