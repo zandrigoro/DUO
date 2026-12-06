@@ -14,6 +14,8 @@ qt_add_executable(duo
     main_window.cpp
     pane_widget.h
     pane_widget.cpp
+    resize_probe.h
+    resize_probe.cpp
     start_workspace.h
     start_workspace.cpp
     startup_probe.h

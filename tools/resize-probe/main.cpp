@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -400,7 +401,46 @@ struct RunResult
     int restGap = 0;
     int releaseGap = 0;
     double dragMs = 0;
+    // Resize frames the app reported while the mouse button was down (DUO only, see
+    // framesPath): count, frames over 16 ms, longest frame.
+    int frames = 0;
+    int framesOver16 = 0;
+    double longestFrameMs = 0;
 };
+
+// DUO appends one line per resize frame to this file (DUO_RESIZE_PROBE, set for the app
+// started by this tool): "frame <wall us> <width> <frame ms> <resize ms> <paint ms>".
+fs::path framesPath(const fs::path& out) { return out / "frames.txt"; }
+
+std::uintmax_t fileSizeOf(const fs::path& path)
+{
+    std::error_code error;
+    const std::uintmax_t size = fs::file_size(path, error);
+    return error ? 0 : size;
+}
+
+// Reads the frame lines written between two file sizes.
+void readFrames(const fs::path& path, std::uintmax_t begin, std::uintmax_t end, RunResult& result)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file || end <= begin) {
+        return;
+    }
+    file.seekg(static_cast<std::streamoff>(begin));
+    std::string line;
+    while (static_cast<std::uintmax_t>(file.tellg()) < end && std::getline(file, line)) {
+        std::istringstream fields(line);
+        std::string word;
+        long long wall = 0;
+        int width = 0;
+        double frameMs = 0;
+        if (fields >> word >> wall >> width >> frameMs && word == "frame") {
+            ++result.frames;
+            result.framesOver16 += frameMs > 16.0 ? 1 : 0;
+            result.longestFrameMs = std::max(result.longestFrameMs, frameMs);
+        }
+    }
+}
 
 struct CaptureShared
 {
@@ -489,6 +529,7 @@ RunResult runCase(HWND hwnd, RECT restWindow, Edge edge, int step, int run, cons
     const int direction = edge == Edge::Right ? 1 : -1;
     SetCursorPos(x, midY);
     pumpFor(60);
+    const std::uintmax_t framesBegin = fileSizeOf(framesPath(options.out));
     mouseButton(true);
     pumpFor(120);
     const int moves = options.distance / step;
@@ -507,6 +548,7 @@ RunResult runCase(HWND hwnd, RECT restWindow, Edge edge, int step, int run, cons
     result.dragMs = std::chrono::duration<double, std::milli>(Clock::now() - dragStart).count();
     mouseButton(false);
     pumpFor(60);
+    readFrames(framesPath(options.out), framesBegin, fileSizeOf(framesPath(options.out)), result);
     shared.running = false;
     capturer.join();
     pumpFor(400);
@@ -852,6 +894,11 @@ int wmain(int argc, wchar_t** argv)
         return code;
     }
 
+    // The app inherits this variable: DUO then reports its resize frame times (other
+    // programs ignore it).
+    fs::remove(framesPath(options.out));
+    SetEnvironmentVariableW(L"DUO_RESIZE_PROBE", fs::absolute(framesPath(options.out)).c_str());
+
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
@@ -882,7 +929,8 @@ int wmain(int argc, wchar_t** argv)
 
     std::ofstream csv(options.out / "results.csv");
     csv << "edge,step_px,run,captures,mismatched,mismatched_pct,worst_px,other_edge_worst_px,"
-           "see_through_captures,widest_strip_px,garbled,rest_gap,release_gap,drag_ms,speed_px_s\n";
+           "see_through_captures,widest_strip_px,garbled,rest_gap,release_gap,drag_ms,speed_px_s,"
+           "frames,frames_over_16ms,longest_frame_ms\n";
     std::vector<RunResult> results;
     for (const Edge edge : {Edge::Right, Edge::Left}) {
         for (const int step : options.steps) {
@@ -892,15 +940,17 @@ int wmain(int argc, wchar_t** argv)
                 const double speed = r.dragMs > 0 ? 2.0 * options.distance / (r.dragMs / 1000.0) : 0.0;
                 std::printf("%-5s %2d px run %d: %3d captures, %3d mismatched (%5.1f %%), worst %3d px, "
                             "other edge worst %3d px, see-through %d (widest %d px), garbled %d, "
-                            "gap rest/release %d/%d, %.0f px/s\n",
+                            "gap rest/release %d/%d, %.0f px/s; frames %d, over 16 ms %d, "
+                            "longest %.1f ms\n",
                             edgeName(r.edge), r.step, r.run, r.captures, r.mismatched, pct, r.worst,
                             r.otherWorst, r.seeThrough, r.widestStrip, r.garbled, r.restGap, r.releaseGap,
-                            speed);
+                            speed, r.frames, r.framesOver16, r.longestFrameMs);
                 std::fflush(stdout);
                 csv << edgeName(r.edge) << ',' << r.step << ',' << r.run << ',' << r.captures << ','
                     << r.mismatched << ',' << pct << ',' << r.worst << ',' << r.otherWorst << ','
                     << r.seeThrough << ',' << r.widestStrip << ',' << r.garbled << ',' << r.restGap << ','
-                    << r.releaseGap << ',' << r.dragMs << ',' << speed << '\n';
+                    << r.releaseGap << ',' << r.dragMs << ',' << speed << ',' << r.frames << ','
+                    << r.framesOver16 << ',' << r.longestFrameMs << '\n';
                 results.push_back(r);
             }
         }

@@ -40,6 +40,13 @@ Output: one line per run on the console, `results.csv`, and for every run two ca
 4. After release it measures the gaps again. A capture is **mismatched** when either gap
    differs by more than 3 px from its value after release, or when the top row cannot be
    found at all ("garbled": smeared or ghost content).
+5. Frame times (DUO only): the tool starts the app with the environment variable
+   `DUO_RESIZE_PROBE` set to `<out>/frames.txt`. DUO then appends one line per resize frame:
+   `frame <wall us> <width> <frame ms> <resize ms> <paint ms>`, where the frame runs from the
+   start of handling a resize of the window to the end of handling the paint after it (see
+   `src/app/resize_probe.h`). For the frames while the mouse button is down, the console line
+   and `results.csv` give the count, the frames over 16 ms and the longest frame. Other
+   programs ignore the variable and show 0 frames.
 
 The speeds are produced by a program, not a hand; they are named slow / hand / fast by
 analogy only.
