@@ -1,6 +1,6 @@
 # 007-fix-1: Separate "One pane" button
 
-Status: todo
+Status: done (PR #11)
 Roadmap item: C2 (Qt), fix for task 007 (pull request #11, not merged yet)
 Work on the **existing** branch `task/007-window-shell-qt` and push to pull request #11. First merge `origin/main` into it (it brings this task and the updated SPEC/DECISIONS). Add a section "Fix 1" to `reports/007.md`.
 

@@ -1,6 +1,6 @@
 # 007: Window shell on Qt: two panes, three modes, swap, themes
 
-Status: done (fix 007-fix-1 pending)
+Status: done (with fixes 007-fix-1 and 007-fix-2, PR #11)
 Roadmap item: C2 (Qt)
 Depends on: 006 (PR #9)
 
