@@ -21,13 +21,17 @@ During and after a sideways resize the title bar, the content and the window edg
 2. Find the cause by experiment, not by guessing. Candidates to test, one at a time: Avalonia Windows rendering mode (`Win32PlatformOptions`: render mode, composition mode, compositor on/off), layout of the root element (a fixed or unconstrained width somewhere, `HorizontalAlignment`, a `Grid`/`DockPanel` that is wider than its parent, a `ScrollViewer` or a `MinWidth` on a child), the way the window reports its size to the view model (`LayoutPolicy` input), anything that sets `Width` explicitly.
 3. Apply the smallest fix that makes the behaviour correct. Describe in the report: the cause, what you tried (including what did **not** help), and why the fix works.
 4. If the cause is a known limitation of Avalonia on Windows (late redraw during live resize) that cannot be removed, say so with evidence and propose the least bad workaround (for example a different rendering mode if it is not slower, or a background that hides the gap). Do not spend more than a reasonable effort: an honest 'cannot be fixed, here is the evidence' is an acceptable result.
-5. Check that the other behaviours from task 003 still work (modes, swap, themes, minimum size 780x560, automatic one-pane below ~760 px height).
+5. Check that the other behaviours from task 003 still work (modes, swap, themes, minimum size 780x560).
 
 ## Problem 2: only the left pane is visible in a non-maximized window
 Observed: maximized, the mode button works (side by side, stacked, one all show correctly). In a normal (not maximized) window only the left pane is ever visible, whatever mode is chosen. Screenshot: the button says "Stacked (one pane: window too low)" but only the left pane is shown.
 Cause (a flaw in the task text written by the manager, plus the default size): the default window height set by the worker is 700 px, and the automatic rule "window lower than ~760 px shows one pane" applies to every mode. So the default window is always "too low".
-Decision (manager, to be recorded in `docs/DECISIONS.md`): the height rule applies **only to the stacked mode**. Stacked needs height for two panes, so if the window is lower than ~760 px **and the chosen mode is stacked**, show one pane (as before, the chosen mode returns when the window grows). **Side by side is never changed automatically** by height: at minimum width 780 px both panes still fit (2 x 380 px). Also set the default window size to 1100x800 (it must be at least 760 px high). Update `LayoutPolicy`, its tests and the text in `docs/SPEC.md` section 5 point 3 (one line).
-Acceptance: in a normal-size window with the default size, side by side shows both panes; stacked shows both panes when the window is at least 760 px high and one pane (with the explaining label) when lower; one shows one. Tests cover: side by side at height 560 stays side by side; stacked at 700 gives one; stacked at 800 gives stacked.
+Decision (**author**, recorded in `docs/DECISIONS.md` 2026-12-06 "No automatic pane mode switch by window size"; it replaces an earlier manager proposal "only for stacked"): **remove the automatic switch completely.** The shown pane mode is always the mode the user chose, at any window size. Also set the default window size to 1100x800. `docs/SPEC.md` section 5 point 3 is already updated.
+Scope for problem 2:
+- `src/Core/Layout`: remove `OnePaneBelowHeight`, `EffectiveMode`, `IsOnePaneForced`, `WindowHeight` and `SetWindowHeight` if nothing else needs them; the shown mode is `ChosenMode`. Keep `MinWindowWidth`, `MinWindowHeight`, `MinPaneWidth`, `Next`.
+- `src/App`: the mode button shows only the chosen mode. Remove the `ModeForcedOneFormat` string from both `.resx` files (key lists stay identical). Window size reporting stays only if problem 1 or 3 needs it.
+- Tests: remove the threshold tests; add a test that the shown mode equals the chosen mode for every mode. Keep cycle, swap and theme tests. Replace the screenshot `low-window-forced-one.png` with a low window (e.g. 1100x600) in side-by-side mode showing two panes.
+Acceptance: grep for 760 and `OnePaneBelowHeight` in `src` finds nothing; a window of 780x560 in side by side shows both panes, in stacked shows both panes, in one shows one; CI green.
 
 ## Problem 3: the mouse cursor is far from the window border when resizing
 Observed: when the author wants to resize by the left or right edge, the resize cursor appears **far outside** the visible window frame; on the left side the distance is very large. Top and bottom edges are fine. No screenshot (the cursor disappears when taking one). The screen is a 2560x1080 ultra-wide monitor, Windows 11, system scaling unknown: **record the scaling value in the report**.
@@ -51,7 +55,7 @@ dotnet run --project src/App
 ```
 
 ## Manual checks for the author
-0. Problems 2 and 3: in a normal window press the mode button through side by side, stacked, one (both panes must show in the first two when the window is tall enough). Move the mouse toward the left and right edges: the resize cursor must appear right at the edge.
+0. Problems 2 and 3: in a normal window press the mode button through side by side, stacked, one (both panes must show in the first two at any window height). Move the mouse toward the left and right edges: the resize cursor must appear right at the edge.
 1. Drag the right edge of the window slowly, then fast, left and right. Then the left edge. Then a corner.
 2. Look at the title bar, the content and the window edge at the same time.
 3. Report: ok / still wrong (which of the two cases above).

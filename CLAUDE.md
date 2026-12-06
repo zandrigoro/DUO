@@ -3,7 +3,8 @@
 ## What this project is
 DUO is a cross-platform (Windows / macOS / Linux), open-source, two-pane file manager, written from scratch.
 Three pillars: **convenience, speed, simplicity**.
-Stack (final, decided by the author): **C# / .NET with Avalonia 12.x**. Do not propose other stacks.
+Stack (decided by the author 2026-12-06, replaces Avalonia): **C++20 with Qt 6 Widgets (Qt 6.12 LTS), CMake**. Do not propose other stacks.
+The earlier C#/Avalonia code (tasks 001-003, in git history and PR #3) is reference only: port ideas, not code.
 Feature source of truth: `docs/SPEC.md` (frame) and the author's feature inventory (sections 1-14), quoted in each task when needed.
 The old C#/WPF code is reference only and is never ported.
 
@@ -20,12 +21,12 @@ You are the **worker**: you do exactly one task per session.
 
 ## Language
 - Code, identifiers, comments, commit messages, README, reports: **English**.
-- UI strings: only in resource files (never hard-coded), so they can be translated. English is the source language; Ukrainian is the first full localization.
+- UI strings: only through Qt translation (`tr()` + `.ts` files), never shown untranslated. English is the source language; Ukrainian is the first full localization.
 - Messages to the author (only when you are really blocked): **Ukrainian**, simple words. The author is a beginner.
 
 ## Architecture rules (from SPEC section 4)
 - State lives in `Core`, separate from any window. The window only shows that state.
-- `Core` must not reference Avalonia or any UI library.
+- `Core` must not reference any UI library: it may use Qt Core only (no Qt Gui, no Qt Widgets).
 - Everything OS-specific goes behind interfaces in the Platform layer (`Core/Platform`), with one implementation per OS. No direct system calls elsewhere.
 - Transfer queue is a separate service; one command catalog for all menus, hotkeys and the palette.
 - Paths and names: no hard-coded slashes; case sensitivity depends on the disk; compare names in normalized Unicode.
@@ -34,7 +35,7 @@ You are the **worker**: you do exactly one task per session.
 
 ## Working rules
 - Prefer the simplest solution. Do not add features that are not in the task or in SPEC.
-- Do not enable anything without the user knowing (telemetry, network calls, auto-update). Avalonia build telemetry is off: set `AVALONIA_TELEMETRY_OPTOUT=1`.
+- Do not enable anything without the user knowing (telemetry, network calls, auto-update).
 - Ask before destructive actions outside the repository folder.
 - Small commits with clear English messages. Never commit build output, secrets or large generated data.
 - Tests come with the code. Behaviour from the inventory becomes a test.
