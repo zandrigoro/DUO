@@ -1,6 +1,6 @@
 # 009-fix-1: Name without extension and an "Ext" column, live tile reflow
 
-Status: todo
+Status: done (PR #18)
 Roadmap item: C3 (Qt), fix for task 009 (pull request #18, not merged yet)
 Work on the **existing** branch `task/009-icon-view` and push to pull request #18. First merge `origin/main` into it. Add a section "Fix 1" to `reports/009.md`.
 
