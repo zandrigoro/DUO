@@ -111,6 +111,74 @@ private slots:
         QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
     }
 
+    // Layout button, table row 1: side by side, one pane off.
+    void layoutButtonFromSideBySide()
+    {
+        WindowLayoutState state(makeWorkspace());
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::Stacked);
+        QSignalSpy spy(&state, &WindowLayoutState::changed);
+        state.pressLayoutButton();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(state.onePane(), false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::SideBySide);
+    }
+
+    // Layout button, table row 2: stacked, one pane off.
+    void layoutButtonFromStacked()
+    {
+        WindowLayoutState state(makeWorkspace());
+        state.toggleLayout(); // stacked
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::SideBySide);
+        QSignalSpy spy(&state, &WindowLayoutState::changed);
+        state.pressLayoutButton();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(state.onePane(), false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::SideBySide);
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::Stacked);
+    }
+
+    // Layout button, table row 3: one pane on, remembered side by side.
+    void layoutButtonLeavesOnePaneToSideBySide()
+    {
+        WindowLayoutState state(makeWorkspace());
+        state.setOnePane(true);
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::SideBySide);
+        QSignalSpy spy(&state, &WindowLayoutState::changed);
+        state.pressLayoutButton();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(state.onePane(), false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::SideBySide);
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::Stacked);
+    }
+
+    // Layout button, table row 4: one pane on, remembered stacked.
+    void layoutButtonLeavesOnePaneToStacked()
+    {
+        WindowLayoutState state(makeWorkspace());
+        state.toggleLayout(); // stacked
+        state.setOnePane(true);
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::Stacked);
+        QSignalSpy spy(&state, &WindowLayoutState::changed);
+        state.pressLayoutButton();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(state.onePane(), false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
+        QCOMPARE(state.layoutButtonTarget(), PaneLayout::SideBySide);
+    }
+
+    // The "One pane" toggle is unchanged: off -> on -> off returns the remembered layout,
+    // also after the layout was changed by the layout button.
+    void onePaneToggleAfterLayoutButtonReturnsRememberedLayout()
+    {
+        WindowLayoutState state(makeWorkspace());
+        state.pressLayoutButton(); // stacked
+        state.toggleOnePane();
+        QCOMPARE(state.shownMode(), PaneLayoutMode::One);
+        state.toggleOnePane();
+        QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
+    }
+
     void onePaneNotifiesOnceAndNotOnNoOp()
     {
         WindowLayoutState state(makeWorkspace());

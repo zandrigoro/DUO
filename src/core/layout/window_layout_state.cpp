@@ -56,6 +56,21 @@ void WindowLayoutState::toggleOnePane()
     setOnePane(!m_onePane);
 }
 
+void WindowLayoutState::pressLayoutButton()
+{
+    if (m_onePane)
+        setOnePane(false);
+    else
+        toggleLayout();
+}
+
+PaneLayout WindowLayoutState::layoutButtonTarget() const
+{
+    if (m_onePane)
+        return m_layout;
+    return m_layout == PaneLayout::SideBySide ? PaneLayout::Stacked : PaneLayout::SideBySide;
+}
+
 void WindowLayoutState::swapPanes()
 {
     // Always a real change: the panes exchange places even when their content looks alike.

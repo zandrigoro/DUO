@@ -63,7 +63,7 @@ QWidget *MainWindow::createTopBar()
     m_layoutButton = new QPushButton(bar);
     m_layoutButton->setToolTip(tr("Switch between side by side and one above the other"));
     connect(m_layoutButton, &QPushButton::clicked, &m_state,
-            &core::WindowLayoutState::toggleLayout);
+            &core::WindowLayoutState::pressLayoutButton);
     layout->addWidget(m_layoutButton);
 
     // Checkable: looks pressed while on. The checked state is set from Core in refresh().
@@ -154,8 +154,9 @@ void MainWindow::refresh()
 {
     m_workspaceButton->setText(m_state.workspace().name);
 
-    const bool sideBySide = m_state.layout() == core::PaneLayout::SideBySide;
-    m_layoutButton->setText(sideBySide ? tr("Side by side") : tr("One above the other"));
+    // The button shows what pressing it gives, not the current layout.
+    const bool toSideBySide = m_state.layoutButtonTarget() == core::PaneLayout::SideBySide;
+    m_layoutButton->setText(toSideBySide ? tr("Side by side") : tr("One above the other"));
     m_onePaneButton->setChecked(m_state.onePane());
 
     const core::PaneLayoutMode mode = m_state.shownMode();

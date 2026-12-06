@@ -62,6 +62,13 @@ public:
     void setOnePane(bool on);
     void toggleOnePane();
 
+    // The top bar layout button (SPEC section 5 item 1, decision 2026-12-06 "Layout button").
+    // With "One pane" off it switches the layout; with "One pane" on it turns one pane off and
+    // shows the remembered layout. One `changed()` per press.
+    void pressLayoutButton();
+    // The layout a press of the layout button gives; the button shows it as its text.
+    PaneLayout layoutButtonTarget() const;
+
     // Exchanges the content of the two panes (tab sets and their view state).
     // The active pane stays at the same position (left stays left).
     void swapPanes();

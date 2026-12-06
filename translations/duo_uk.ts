@@ -24,7 +24,7 @@
         <translation>Показати лише активну панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="158"/>
+        <location filename="../src/app/main_window.cpp" line="159"/>
         <source>Side by side</source>
         <translation>Поруч</translation>
     </message>
@@ -69,7 +69,7 @@
         <translation>Панель дій (діє на активну панель)</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="158"/>
+        <location filename="../src/app/main_window.cpp" line="159"/>
         <source>One above the other</source>
         <translation>Одна над одною</translation>
     </message>
