@@ -135,6 +135,20 @@ private slots:
             << QStringList{{}, {}, {}, QStringLiteral("System (C:)"), QStringLiteral("Data (D:)"),
                            QStringLiteral("E:")};
 
+        // The same result on every host: drive forms "X:", "X:\" and "x:/", and backslashes.
+        QTest::newRow("windows-drive-forms")
+            << PlatformOs::Windows
+            << KnownFolders{QStringLiteral("C:\\Users\\Ann\\"), {}, {}, {}}
+            << QList<VolumeInfo>{volume(QStringLiteral("e:/")),
+                                 volume(QStringLiteral("D:\\"), QStringLiteral("Data")),
+                                 volume(QStringLiteral("C:")),
+                                 volume(QStringLiteral("C:\\Mount\\Disk\\"))}
+            << QStringList{}
+            << QStringList{QStringLiteral("C:/Users/Ann"), QStringLiteral("C:/"),
+                           QStringLiteral("D:/"), QStringLiteral("E:/")}
+            << QStringList{{}, QStringLiteral("C:"), QStringLiteral("Data (D:)"),
+                           QStringLiteral("E:")};
+
         QTest::newRow("linux")
             << PlatformOs::Linux
             << KnownFolders{QStringLiteral("/home/ann"), QStringLiteral("/home/ann/Desktop"),
@@ -179,7 +193,7 @@ private slots:
             labels << root.label;
         QCOMPARE(labels, expectedLabels);
         QCOMPARE(roots.first().kind, TreeRootKind::Home);
-        if (os == PlatformOs::Windows) {
+        if (os == PlatformOs::Windows && !known.desktop.isEmpty()) {
             QCOMPARE(roots[1].kind, TreeRootKind::Desktop);
             QCOMPARE(roots[2].kind, TreeRootKind::Documents);
         }

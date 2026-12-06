@@ -5,6 +5,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QFontMetricsF>
 #include <QPainterPath>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -130,6 +131,7 @@ FolderTreeView::FolderTreeView(core::PaneTree &tree, QWidget *parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     header()->setStretchLastSection(false);
     header()->setSectionResizeMode(QHeaderView::Fixed);
+    updateIndentation();
 
     m_measureTimer = new QTimer(this);
     m_measureTimer->setSingleShot(true);
@@ -227,7 +229,7 @@ void FolderTreeView::drawBranches(QPainter *painter, const QRect &rect,
         return;
     const int indent = indentation();
     const QRectF cell(rect.right() - indent + 1, rect.top(), indent, rect.height());
-    const qreal half = std::min<qreal>(3.5, cell.width() / 4.0);
+    const qreal half = std::min<qreal>(3.5, cell.width() / 3.0);
     const QPointF c = cell.center();
     QPainterPath chevron;
     if (isExpanded(index)) {
@@ -246,6 +248,23 @@ void FolderTreeView::drawBranches(QPainter *painter, const QRect &rect,
     painter->setPen(QPen(color, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter->drawPath(chevron);
     painter->restore();
+}
+
+void FolderTreeView::updateIndentation()
+{
+    // Compact (author request, task 012-fix-1): one level is the drawn arrow plus a small gap,
+    // about 12 px at 100 % scale with the default font. It follows the font size; the screen
+    // scale is applied by Qt to these logical pixels.
+    setIndentation(std::max(10, qRound(QFontMetricsF(font()).height() * 0.75)));
+}
+
+void FolderTreeView::changeEvent(QEvent *event)
+{
+    QTreeView::changeEvent(event);
+    if (event->type() == QEvent::FontChange && m_measureTimer) {
+        updateIndentation();
+        scheduleMeasure();
+    }
 }
 
 void FolderTreeView::scheduleMeasure()

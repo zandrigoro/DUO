@@ -37,9 +37,11 @@ signals:
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override;
 
 private:
+    void updateIndentation();
     void showSelection();
     void reveal(const QModelIndex &index);
     void scheduleMeasure();

@@ -11,18 +11,29 @@ namespace duo::core {
 
 namespace {
 
-QString cleanRoot(const QString &path)
+// "X:" or "X:/" (any letter case; backslashes already turned into '/').
+bool isDriveRoot(const QString &path)
 {
-    return QDir::cleanPath(QDir::fromNativeSeparators(path));
+    return (path.size() == 2 || (path.size() == 3 && path[2] == QLatin1Char('/')))
+           && path[0].isLetter() && path[1] == QLatin1Char(':');
 }
 
-// "C:" for "C:/".
-QString driveName(const QString &rootPath)
+// The same result for a given `os` on every host: QDir's separator and drive handling follow
+// the host OS (on Linux QDir::cleanPath("C:/") is "C:" and a backslash is a name character),
+// so the Windows rules are applied here explicitly. A drive root becomes "X:/" with an upper
+// case letter.
+QString cleanRoot(const QString &path, platform::PlatformOs os)
 {
-    QString name = rootPath; // cleaned: '/' separators
-    while (name.size() > 2 && name.endsWith(QLatin1Char('/')))
-        name.chop(1);
-    return QDir::toNativeSeparators(name);
+    if (os != platform::PlatformOs::Windows)
+        return QDir::cleanPath(path);
+    QString clean = path;
+    clean.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (isDriveRoot(clean))
+        return clean.left(1).toUpper() + QStringLiteral(":/");
+    clean = QDir::cleanPath(clean); // "/" separators only: the same on every host
+    if (clean.size() >= 2 && clean[1] == QLatin1Char(':'))
+        clean[0] = clean[0].toUpper();
+    return clean;
 }
 
 bool isUserVolume(const QString &path)
@@ -46,7 +57,7 @@ QList<TreeRoot> folderTreeRoots(platform::PlatformOs os, const platform::KnownFo
     QList<TreeRoot> roots;
     const auto addKnown = [&](TreeRootKind kind, const QString &path) {
         if (!path.isEmpty() && folderExists(path))
-            roots.append(TreeRoot{kind, cleanRoot(path), {}});
+            roots.append(TreeRoot{kind, cleanRoot(path, os), {}});
     };
     addKnown(TreeRootKind::Home, known.home);
     if (os == platform::PlatformOs::Windows) {
@@ -58,11 +69,11 @@ QList<TreeRoot> folderTreeRoots(platform::PlatformOs os, const platform::KnownFo
     if (os == platform::PlatformOs::Windows) {
         QList<TreeRoot> drives;
         for (const platform::VolumeInfo &volume : volumes) {
-            const QString path = cleanRoot(volume.rootPath);
+            const QString path = cleanRoot(volume.rootPath, os);
             // Drive letters only ("C:/"); volumes mounted into a folder are reached through it.
-            if (path.size() != 3 || !path[0].isLetter() || path[1] != QLatin1Char(':'))
+            if (!isDriveRoot(path))
                 continue;
-            const QString drive = driveName(path);
+            const QString drive = path.left(2); // "C:"
             const QString label = volume.label.isEmpty()
                                       ? drive
                                       : QStringLiteral("%1 (%2)").arg(volume.label, drive);
@@ -78,7 +89,7 @@ QList<TreeRoot> folderTreeRoots(platform::PlatformOs os, const platform::KnownFo
     roots.append(TreeRoot{TreeRootKind::Volume, QStringLiteral("/"), QStringLiteral("/")});
     QList<TreeRoot> mounted;
     for (const platform::VolumeInfo &volume : volumes) {
-        const QString path = cleanRoot(volume.rootPath);
+        const QString path = cleanRoot(volume.rootPath, os);
         if (!isUserVolume(path))
             continue;
         const QString label = volume.label.isEmpty() ? QFileInfo(path).fileName() : volume.label;
