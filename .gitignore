@@ -1,24 +1,19 @@
 # Build output
-bin/
-obj/
-[Dd]ebug/
-[Rr]elease/
-artifacts/
-*.nupkg
+build/
+build-*/
+out/
+CMakeUserPresets.json
 
-# Tests
-TestResults/
-coverage*.xml
-*.trx
+# Output of the measurement tools
+resize-probe-out/
 
 # IDEs and editors
 .vs/
 .vscode/
 .idea/
+.qtcreator/
 *.user
-*.suo
 *.swp
-*.DotSettings.user
 
 # OS files
 .DS_Store
