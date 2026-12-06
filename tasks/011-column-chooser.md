@@ -1,6 +1,6 @@
 # 011: Column chooser, file-system columns, minimum column widths
 
-Status: todo
+Status: done (PR #24, accepted 2026-12-06)
 Roadmap item: C3 (Qt), third part (columns). The tree comes in a later task.
 Depends on: 010 (PR #21)
 
