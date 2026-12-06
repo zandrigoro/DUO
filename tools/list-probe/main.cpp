@@ -197,10 +197,10 @@ struct Run
     DWORD exitCode = 0;
 };
 
-// Starts DUO with --left left --right right and DUO_LIST_PROBE=log. Measures memory at the
-// "memory_point" event. With pinger: pings the UI thread during the whole run.
+// Starts DUO with --left left --right right (and extraArgs) and DUO_LIST_PROBE=log. Measures
+// memory at the "memory_point" event. With pinger: pings the UI thread during the whole run.
 Run runApp(const fs::path &exe, const fs::path &left, const fs::path &right, const fs::path &log,
-           Pinger *pinger, bool waitForEnd)
+           Pinger *pinger, bool waitForEnd, const std::wstring &extraArgs = {})
 {
     Run run;
     std::error_code ignored;
@@ -211,7 +211,7 @@ Run runApp(const fs::path &exe, const fs::path &left, const fs::path &right, con
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     std::wstring commandLine = L"\"" + exe.wstring() + L"\" --left \"" + left.wstring()
-                               + L"\" --right \"" + right.wstring() + L"\"";
+                               + L"\" --right \"" + right.wstring() + L"\"" + extraArgs;
     const std::wstring workDir = exe.parent_path().wstring();
     run.start = nowMicros();
     if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
@@ -256,6 +256,81 @@ double msBetween(long long from, long long to)
     return static_cast<double>(to - from) / 1000.0;
 }
 
+// Stalls are looked for from the start of a step until this long after its end, so that work
+// Qt does later (a delayed layout, a queued update) is counted too.
+constexpr long long kSettleMicros = 500000;
+
+// Prints the results of one main run. Returns false when the app did not finish its script.
+bool printRun(const char *title, const Run &run, Pinger &pinger, const fs::path &log)
+{
+    const auto &events = run.events;
+    const LogEvent *firstRows = findEvent(events, "first_rows");
+    const LogEvent *fullList = findEvent(events, "full_list");
+    if (!firstRows || !fullList || !findEvent(events, "done")) {
+        std::fprintf(stderr,
+                     "%s: the app did not finish the script (first_rows %d, full_list %d, "
+                     "done %d, app ended %d, exit code %lu; see %ls)\n",
+                     title, firstRows != nullptr, fullList != nullptr,
+                     findEvent(events, "done") != nullptr, run.finished, run.exitCode,
+                     log.c_str());
+        return false;
+    }
+
+    const LogEvent *mode = findEvent(events, "view_mode");
+    std::printf("\n=== %s (left pane starts as: %s) ===\n", title,
+                mode ? mode->rest.c_str() : "?");
+    std::printf("objects listed: %s\n", fullList->rest.c_str());
+    if (const LogEvent *installed = findEvent(events, "probe_installed"))
+        std::printf("    reading started before:      %.0f ms after start\n",
+                    msBetween(run.start, installed->time));
+    if (const LogEvent *ready = findEvent(events, "list_ready"))
+        std::printf("    rows read and prepared:      %.0f ms after start\n",
+                    msBetween(run.start, ready->time));
+    std::printf("(a) start to first rows visible: %.0f ms\n", msBetween(run.start, firstRows->time));
+    std::printf("(b) start to full list visible:  %.0f ms\n", msBetween(run.start, fullList->time));
+    std::printf("    window found by the probe:   %.0f ms after start\n",
+                msBetween(run.start, pinger.windowFound()));
+    std::printf("(c) longest UI-thread stall while reading (window found .. full list): %.1f ms\n",
+                pinger.longest(pinger.windowFound(), fullList->time));
+
+    // Sorts and view mode switches: click to painted, and the longest stall from the click
+    // until kSettleMicros after the paint.
+    std::map<std::string, long long> begins;
+    for (const LogEvent &event : events) {
+        if (event.name == "sort_begin" || event.name == "switch_begin") {
+            begins[event.rest] = event.time;
+        } else if (event.name == "sort_end" || event.name == "switch_end") {
+            std::istringstream in(event.rest);
+            std::string label;
+            std::string word;
+            double ms = 0;
+            double clickMs = 0;
+            double paintMs = 0;
+            in >> label >> ms >> word >> clickMs >> word >> paintMs;
+            const bool sort = event.name == "sort_end";
+            std::printf("    %s %-14s click to painted %6.1f ms (%s %5.1f, paint %5.1f); "
+                        "longest stall %6.1f ms\n",
+                        sort ? "sort  " : "switch", label.c_str(), ms, sort ? "sort " : "click",
+                        clickMs, paintMs,
+                        pinger.longest(begins[label], event.time + kSettleMicros));
+        }
+    }
+
+    long long scrollBegin = 0;
+    for (const LogEvent &event : events) {
+        if (event.name == "scroll_begin") {
+            scrollBegin = event.time;
+        } else if (event.name == "scroll_end") {
+            std::printf("(d) %s; longest stall %.1f ms\n", event.rest.c_str(),
+                        pinger.longest(scrollBegin, event.time));
+        }
+    }
+
+    std::printf("(e) memory with the list open: private %.1f MB, working set %.1f MB\n",
+                run.memory.privateMb, run.memory.workingSetMb);
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t **argv)
@@ -266,6 +341,7 @@ int wmain(int argc, wchar_t **argv)
     int files = 100000;
     int folders = 1000;
     bool keep = false;
+    std::wstring only; // "table", "icons" or empty (both)
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
         if (arg == L"--folder" && i + 1 < argc) {
@@ -276,6 +352,8 @@ int wmain(int argc, wchar_t **argv)
             folders = std::stoi(argv[++i]);
         } else if (arg == L"--work" && i + 1 < argc) {
             work = fs::absolute(argv[++i]);
+        } else if (arg == L"--only" && i + 1 < argc) {
+            only = argv[++i];
         } else if (arg == L"--keep") {
             keep = true;
         } else if (exe.empty()) {
@@ -284,7 +362,7 @@ int wmain(int argc, wchar_t **argv)
     }
     if (exe.empty()) {
         std::fprintf(stderr, "usage: list-probe <path to duo.exe> [--files N] [--folders N] "
-                             "[--work DIR] [--folder DIR] [--keep]\n");
+                             "[--work DIR] [--folder DIR] [--keep] [--only table|icons]\n");
         return 2;
     }
 
@@ -312,67 +390,19 @@ int wmain(int argc, wchar_t **argv)
 
     // Baseline: the same app with an empty folder in both panes (memory only).
     const Run baseline = runApp(exe, empty, empty, log, nullptr, false);
-
-    Pinger pinger;
-    const Run run = runApp(exe, folder, empty, log, &pinger, true);
-    const auto &events = run.events;
-    const LogEvent *firstRows = findEvent(events, "first_rows");
-    const LogEvent *fullList = findEvent(events, "full_list");
-    if (!firstRows || !fullList || !findEvent(events, "done")) {
-        std::fprintf(stderr,
-                     "the app did not finish the script (first_rows %d, full_list %d, done %d, "
-                     "app ended %d, exit code %lu; see %ls)\n",
-                     firstRows != nullptr, fullList != nullptr, findEvent(events, "done") != nullptr,
-                     run.finished, run.exitCode, log.c_str());
-        return 1;
+    // Main runs: the left pane starts as a table, then as icons (--left-view icons).
+    bool ok = true;
+    if (only != L"icons") {
+        Pinger pinger;
+        const Run run = runApp(exe, folder, empty, log, &pinger, true);
+        ok = printRun("table view", run, pinger, log) && ok;
     }
-
-    std::printf("\nobjects listed: %s\n", fullList->rest.c_str());
-    if (const LogEvent *installed = findEvent(events, "probe_installed"))
-        std::printf("    reading started before:      %.0f ms after start\n",
-                    msBetween(run.start, installed->time));
-    if (const LogEvent *ready = findEvent(events, "list_ready"))
-        std::printf("    rows read and prepared:      %.0f ms after start\n",
-                    msBetween(run.start, ready->time));
-    std::printf("(a) start to first rows visible: %.0f ms\n", msBetween(run.start, firstRows->time));
-    std::printf("(b) start to full list visible:  %.0f ms\n", msBetween(run.start, fullList->time));
-    std::printf("    window found by the probe:   %.0f ms after start\n",
-                msBetween(run.start, pinger.windowFound()));
-    std::printf("(c) longest UI-thread stall while reading (window found .. full list): %.1f ms\n",
-                pinger.longest(pinger.windowFound(), fullList->time));
-
-    std::map<std::string, long long> sortBegin;
-    for (const LogEvent &event : events) {
-        if (event.name == "sort_begin") {
-            sortBegin[event.rest] = event.time;
-        } else if (event.name == "sort_end") {
-            std::istringstream in(event.rest);
-            std::string label;
-            std::string word;
-            double ms = 0;
-            double clickMs = 0;
-            double paintMs = 0;
-            in >> label >> ms >> word >> clickMs >> word >> paintMs;
-            std::printf("    sort %-14s click to painted %6.1f ms (sort %5.1f, paint %5.1f); "
-                        "longest stall %6.1f ms\n",
-                        label.c_str(), ms, clickMs, paintMs,
-                        pinger.longest(sortBegin[label], event.time));
-        }
+    if (only != L"table") {
+        Pinger pinger;
+        const Run run = runApp(exe, folder, empty, log, &pinger, true, L" --left-view icons");
+        ok = printRun("icon view", run, pinger, log) && ok;
     }
-
-    long long scrollBegin = 0;
-    for (const LogEvent &event : events) {
-        if (event.name == "scroll_begin") {
-            scrollBegin = event.time;
-        } else if (event.name == "scroll_end") {
-            std::printf("(d) %s; longest stall %.1f ms\n", event.rest.c_str(),
-                        pinger.longest(scrollBegin, event.time));
-        }
-    }
-
-    std::printf("(e) memory with the list open: private %.1f MB, working set %.1f MB\n",
-                run.memory.privateMb, run.memory.workingSetMb);
-    std::printf("    baseline (empty folders):    private %.1f MB, working set %.1f MB\n",
+    std::printf("\nbaseline (empty folders): private %.1f MB, working set %.1f MB\n",
                 baseline.memory.privateMb, baseline.memory.workingSetMb);
 
     if (made && !keep) {
@@ -381,5 +411,5 @@ int wmain(int argc, wchar_t **argv)
         std::printf("\ntest folder %s\n", error ? "NOT deleted" : "deleted");
     }
     timeEndPeriod(1);
-    return 0;
+    return ok ? 0 : 1;
 }

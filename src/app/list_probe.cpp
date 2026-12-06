@@ -17,8 +17,10 @@
 #include <vector>
 
 #include "file_list_view.h"
+#include "icon_list_view.h"
 #include "main_window.h"
 #include "pane_widget.h"
+#include "view_mode_button.h"
 
 namespace duo::app {
 
@@ -36,20 +38,23 @@ public:
     ListProbe(MainWindow &window, core::PaneList &list, QString path)
         : QObject(&window)
         , m_list(list)
-        , m_view(window.pane(core::PaneSide::Left)->listView())
+        , m_pane(window.pane(core::PaneSide::Left))
         , m_file(std::move(path))
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
             qWarning("list probe: cannot write %s", qPrintable(m_file.fileName()));
         log("probe_installed"); // the reads have started just before (PaneList constructors)
+        log("view_mode", m_list.viewMode() == core::ViewMode::Icons ? QStringLiteral("icons")
+                                                                    : QStringLiteral("table"));
         connect(&m_list, &core::PaneList::statusChanged, this, [this] {
             if (!m_listReady && m_list.status() == core::PaneList::Status::Ready) {
                 m_listReady = true;
                 log("list_ready"); // the prepared rows arrived on the UI thread
             }
         });
-        m_view->viewport()->installEventFilter(this);
-        // Connected after the view: runs when the view has handled the signal.
+        m_pane->listView()->viewport()->installEventFilter(this);
+        m_pane->iconView()->viewport()->installEventFilter(this);
+        // Connected after the views: runs when the view has handled the signal.
         connect(m_list.model(), &QAbstractItemModel::modelAboutToBeReset, this, [this] {
             if (m_sortTimer.isValid())
                 m_aboutToResetMs = static_cast<double>(m_sortTimer.nsecsElapsed()) / 1e6;
@@ -99,8 +104,12 @@ private:
         m_file.flush();
     }
 
+    // The view now shown (table or icons).
+    QAbstractItemView *view() const { return m_pane->currentView(); }
+
     // Header clicks: Name (ascending at start) -> descending -> ascending; Size ascending ->
-    // descending; Modified ascending -> descending.
+    // descending; Modified ascending -> descending. In icon view (no header) the same sorts
+    // go to Core directly, as a sort menu would do.
     void runSorts(int step)
     {
         static const std::pair<core::FileListColumn, const char *> kClicks[] = {
@@ -112,8 +121,7 @@ private:
             {core::FileListColumn::Modified, "modified-desc"},
         };
         if (step >= static_cast<int>(std::size(kClicks))) {
-            m_view->scrollToTop();
-            QTimer::singleShot(500, this, [this] { startPageDown(); });
+            QTimer::singleShot(500, this, [this] { runSwitches(0); });
             return;
         }
         const auto &[column, label] = kClicks[step];
@@ -121,10 +129,12 @@ private:
         QElapsedTimer &timer = m_sortTimer;
         timer.start();
         m_aboutToResetMs = m_resetMs = -1;
-        // What a mouse click on the header section does.
-        m_view->sortByHeaderSection(static_cast<int>(column));
+        if (m_list.viewMode() == core::ViewMode::Table)
+            m_pane->listView()->sortByHeaderSection(static_cast<int>(column)); // a header click
+        else
+            m_list.sortBy(column);
         const double clickMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
-        m_view->viewport()->repaint();
+        view()->viewport()->repaint();
         const double totalMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
         log("sort_end", QStringLiteral("%1 %2 click %3 paint %4")
                             .arg(QString::fromLatin1(label))
@@ -140,23 +150,50 @@ private:
         QTimer::singleShot(700, this, [this, step] { runSorts(step + 1); });
     }
 
+    // Two presses of the view mode button: to the other mode and back, 700 ms apart, each timed
+    // from the click to the repainted list of the new mode.
+    void runSwitches(int step)
+    {
+        if (step >= 2) {
+            view()->scrollToTop();
+            QTimer::singleShot(500, this, [this] { startPageDown(); });
+            return;
+        }
+        const QString label = m_list.viewMode() == core::ViewMode::Table
+                                  ? QStringLiteral("table-to-icons")
+                                  : QStringLiteral("icons-to-table");
+        log("switch_begin", label);
+        QElapsedTimer timer;
+        timer.start();
+        m_pane->viewModeButton()->click();
+        const double clickMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        view()->viewport()->repaint();
+        const double totalMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        log("switch_end", QStringLiteral("%1 %2 click %3 paint %4")
+                              .arg(label)
+                              .arg(totalMs, 0, 'f', 2)
+                              .arg(clickMs, 0, 'f', 2)
+                              .arg(totalMs - clickMs, 0, 'f', 2));
+        QTimer::singleShot(700, this, [this, step] { runSwitches(step + 1); });
+    }
+
     // One Page Down every 16 ms for 5 s ("holding Page Down"). A frame = handling the key and
     // painting the list, measured on the UI thread.
     void startPageDown()
     {
-        m_view->setFocus();
+        view()->setFocus();
         startFrames("pagedown", [this] {
             QKeyEvent press(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier);
-            QCoreApplication::sendEvent(m_view, &press);
+            QCoreApplication::sendEvent(view(), &press);
             QKeyEvent release(QEvent::KeyRelease, Qt::Key_PageDown, Qt::NoModifier);
-            QCoreApplication::sendEvent(m_view, &release);
+            QCoreApplication::sendEvent(view(), &release);
         }, [this] { QTimer::singleShot(500, this, [this] { startDrag(); }); });
     }
 
     // The scrollbar handle dragged from top to bottom in 5 s (one move every 16 ms).
     void startDrag()
     {
-        QScrollBar *bar = m_view->verticalScrollBar();
+        QScrollBar *bar = view()->verticalScrollBar();
         bar->setValue(0);
         bar->setSliderDown(true);
         m_dragStart.start();
@@ -187,10 +224,23 @@ private:
             QElapsedTimer frame;
             frame.start();
             step();
-            m_view->viewport()->repaint();
+            view()->viewport()->repaint();
             m_frames.push_back(static_cast<double>(frame.nsecsElapsed()) / 1e6);
         };
         m_tick.start();
+    }
+
+    // The row at the bottom left of the list (in icon view the corner can be in the space
+    // between tiles: then a few pixels higher).
+    int lastVisibleRow() const
+    {
+        const QRect area = view()->viewport()->rect();
+        for (int y = area.bottom(); y > area.bottom() - 200 && y > area.top(); y -= 4) {
+            const QModelIndex index = view()->indexAt(QPoint(area.left() + 8, y));
+            if (index.isValid())
+                return index.row();
+        }
+        return -1;
     }
 
     void logFrames()
@@ -216,11 +266,11 @@ private:
                 .arg(over(33.0))
                 .arg(median, 0, 'f', 2)
                 .arg(longest, 0, 'f', 2)
-                .arg(m_view->indexAt(m_view->viewport()->rect().bottomLeft()).row()));
+                .arg(lastVisibleRow()));
     }
 
     core::PaneList &m_list;
-    FileListView *m_view;
+    PaneWidget *m_pane;
     QFile m_file;
     bool m_listReady = false;
     QElapsedTimer m_sortTimer;
