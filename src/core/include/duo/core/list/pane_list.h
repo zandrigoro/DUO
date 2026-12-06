@@ -12,6 +12,8 @@
 #include <QObject>
 #include <QUuid>
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -25,7 +27,8 @@ struct PreparedRead
 };
 
 // The list of one pane: follows the pane's active tab, reads its folder in the background and
-// fills the FileListModel. Sort and column widths are kept in the tab's ViewState (in memory).
+// fills the FileListModel. Sort and columns (shown, order, widths) are kept in the tab's
+// ViewState (in memory).
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
 {
@@ -62,19 +65,36 @@ public:
     // when it is already the sort column. Stored in the tab's ViewState.
     void sortBy(FileListColumn column);
 
+    // The active tab's columns: all of them, in its order, with visibility and width (see
+    // completeFileListColumns). Name is always first and shown.
+    QList<ColumnState> columns() const;
+    bool isColumnVisible(FileListColumn column) const;
+    // Shows or hides a column. Name cannot be hidden (ignored).
+    void setColumnVisible(FileListColumn column, bool visible);
+    // Moves a column to `position` in columns(). Name stays first: moving Name is ignored and
+    // a position before 1 means 1.
+    void moveColumn(FileListColumn column, int position);
+
     // Width chosen by the user, stored in the tab's ViewState; 0 = not set (view default).
     int columnWidth(FileListColumn column) const;
+    // Sets the width, never below the column's minimum width.
+    void setColumnWidth(FileListColumn column, int width);
+
+    // The narrowest a column may be, in pixels (the app measures it from the font and the
+    // locale; 0 = no minimum). A rule for this pane's views; not stored in the tab.
+    int columnMinimumWidth(FileListColumn column) const;
+    void setColumnMinimumWidth(FileListColumn column, int width);
 
     // Table or icons, from the active tab's ViewState. Changes come with viewChanged().
     ViewMode viewMode() const { return m_state.activeTabViewMode(m_side); }
     // The view mode button: table <-> icons, stored in the tab's ViewState.
     void toggleViewMode() { m_state.toggleActiveTabViewMode(m_side); }
-    void setColumnWidth(FileListColumn column, int width);
 
 signals:
     // Status, progress or counts changed.
     void statusChanged();
-    // The shown view state changed: another tab, or its sort, column widths or view mode.
+    // The shown view state changed: another tab, or its sort, columns or view mode.
+    // Once per real change; never for a change that changes nothing.
     void viewChanged();
 
 private:
@@ -85,6 +105,8 @@ private:
     void onReadProgress(int value);
     void onPrepared();
     ViewState currentView() const;
+    // Applies `change` to the complete column list; stores it only if that changes something.
+    void changeColumns(const std::function<void(QList<ColumnState> &)> &change);
 
     WindowLayoutState &m_state;
     PaneSide m_side;
@@ -92,6 +114,7 @@ private:
     const FolderSourceRegistry &m_registry;
     FileListModel m_model;
     QLocale m_collationLocale = QLocale::system();
+    std::array<int, kFileListColumnCount> m_minimumWidths{};
 
     // What is loaded: the tab and its target when the read started.
     std::optional<QUuid> m_tabId;

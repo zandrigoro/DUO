@@ -14,8 +14,8 @@ namespace duo::core {
 
 namespace {
 
-constexpr std::array<const char *, kFileListColumnCount> kColumnIds = {"name", "ext", "size",
-                                                                         "modified"};
+constexpr std::array<const char *, kFileListColumnCount> kColumnIds = {
+    "name", "ext", "size", "modified", "created", "accessed", "attributes"};
 
 // From this many items on, names are prepared on several threads.
 constexpr std::size_t kParallelFrom = 10000;
@@ -88,6 +88,34 @@ QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts 
         scaled /= kUnit;
     const int precision = scaled < 10 ? 1 : 0;
     return locale.formattedDataSize(bytes, precision, QLocale::DataSizeTraditionalFormat);
+}
+
+QString formatAttributes(const ItemAttributes &attributes)
+{
+    switch (attributes.kind) {
+    case ItemAttributes::Kind::Unknown:
+        break;
+    case ItemAttributes::Kind::Windows: {
+        static constexpr std::pair<quint16, char> kLetters[] = {
+            {ItemAttributes::ReadOnly, 'R'},
+            {ItemAttributes::Hidden, 'H'},
+            {ItemAttributes::System, 'S'},
+            {ItemAttributes::Archive, 'A'},
+        };
+        QString text;
+        for (const auto &[bit, letter] : kLetters)
+            text += QLatin1Char((attributes.bits & bit) ? letter : '-');
+        return text;
+    }
+    case ItemAttributes::Kind::Unix: {
+        static constexpr char kLetters[] = "rwxrwxrwx";
+        QString text;
+        for (int i = 0; i < 9; ++i)
+            text += QLatin1Char((attributes.bits & (0400 >> i)) ? kLetters[i] : '-');
+        return text;
+    }
+    }
+    return {};
 }
 
 PreparedListing prepareListing(QList<FolderItem> items, const QLocale &locale)
@@ -295,8 +323,20 @@ void FileListModel::rebuildRows()
             key.primary = m_listing.extRank[i];
             break;
         case FileListColumn::Modified:
-            key.empty = !item.lastModifiedUtc.isValid();
-            key.primary = key.empty ? 0 : item.lastModifiedUtc.toMSecsSinceEpoch();
+        case FileListColumn::Created:
+        case FileListColumn::Accessed: {
+            const QDateTime &time = column == FileListColumn::Modified ? item.lastModifiedUtc
+                                    : column == FileListColumn::Created ? item.createdUtc
+                                                                        : item.lastAccessUtc;
+            key.empty = !time.isValid();
+            key.primary = key.empty ? 0 : time.toMSecsSinceEpoch();
+            break;
+        }
+        case FileListColumn::Attributes:
+            // The kind first (all items of one folder normally have the same), then the bits,
+            // which order like the shown text.
+            key.empty = item.attributes.kind == ItemAttributes::Kind::Unknown;
+            key.primary = (static_cast<qint64>(item.attributes.kind) << 16) | item.attributes.bits;
             break;
         }
         if (item.isHidden)
@@ -350,10 +390,13 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
         case FileListColumn::Size:
             return item.size ? formatFileSize(*item.size, m_locale, m_texts) : QString();
         case FileListColumn::Modified:
-            return item.lastModifiedUtc.isValid()
-                       ? m_locale.toString(item.lastModifiedUtc.toLocalTime(),
-                                           QLocale::ShortFormat)
-                       : QString();
+            return formatTime(item.lastModifiedUtc);
+        case FileListColumn::Created:
+            return formatTime(item.createdUtc);
+        case FileListColumn::Accessed:
+            return formatTime(item.lastAccessUtc);
+        case FileListColumn::Attributes:
+            return formatAttributes(item.attributes);
         }
         break;
     case RawValueRole:
@@ -366,6 +409,12 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
             return item.size ? QVariant(*item.size) : QVariant();
         case FileListColumn::Modified:
             return item.lastModifiedUtc;
+        case FileListColumn::Created:
+            return item.createdUtc;
+        case FileListColumn::Accessed:
+            return item.lastAccessUtc;
+        case FileListColumn::Attributes:
+            return formatAttributes(item.attributes);
         }
         break;
     case Qt::ToolTipRole:
@@ -389,6 +438,11 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
         break;
     }
     return {};
+}
+
+QString FileListModel::formatTime(const QDateTime &utc) const
+{
+    return utc.isValid() ? m_locale.toString(utc.toLocalTime(), QLocale::ShortFormat) : QString();
 }
 
 QVariant FileListModel::headerData(int section, Qt::Orientation orientation, int role) const

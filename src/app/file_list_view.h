@@ -7,10 +7,12 @@
 namespace duo::app {
 
 class CellPixmapCache;
+class ColumnMenu;
 
-// The table view of one pane's list over the Core FileListModel (Name, Ext, Size, Modified).
-// A flat QTreeView: uniform row heights, no per-row widgets, no word wrap, single selection
-// of whole rows. A header click sorts through Core; column widths go to Core.
+// The table view of one pane's list over the Core FileListModel. A flat QTreeView: uniform
+// row heights, no per-row widgets, no word wrap, single selection of whole rows. It shows the
+// columns of the active tab (which, in which order, how wide) from Core; a header click sorts
+// through Core; resizing and moving columns and the column menu go to Core.
 //
 // QTreeView, not QTableView: QTableView was a little faster in the list probe (sort 13 ms
 // instead of 17 ms, scroll frames 6 ms instead of 7 ms, both far under the limits), but the
@@ -25,6 +27,13 @@ public:
 
     // The column widths used while the tab has none of its own.
     int defaultColumnWidth(core::FileListColumn column) const;
+    // The narrowest each column may be: measured from the font, the locale and the header
+    // texts; given to Core (PaneList::setColumnMinimumWidth), which enforces it.
+    int measuredMinimumWidth(core::FileListColumn column) const;
+
+    // Opens the column menu at `globalPos` (the header's column button, a right-click on
+    // the header). Returns the menu (it deletes itself when closed).
+    ColumnMenu *openColumnMenu(const QPoint &globalPos);
 
     // What a click on a column header does: sort by it, or reverse it (through Core).
     void sortByHeaderSection(int section);
@@ -38,6 +47,7 @@ protected:
 
 private:
     void applyView();
+    void updateMinimumWidths();
 
     core::PaneList &m_list;
     CellPixmapCache *m_cellCache = nullptr; // see CellPixmapCache

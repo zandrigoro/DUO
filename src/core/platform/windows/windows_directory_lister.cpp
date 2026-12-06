@@ -96,6 +96,14 @@ ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int bat
         if (!item.isFolder)
             item.size = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
         item.lastModifiedUtc = fromFileTime(data.ftLastWriteTime);
+        item.createdUtc = fromFileTime(data.ftCreationTime);
+        item.lastAccessUtc = fromFileTime(data.ftLastAccessTime);
+        item.attributes.kind = ItemAttributes::Kind::Windows;
+        item.attributes.bits = static_cast<quint16>(
+            ((attributes & FILE_ATTRIBUTE_READONLY) ? ItemAttributes::ReadOnly : 0)
+            | ((attributes & FILE_ATTRIBUTE_HIDDEN) ? ItemAttributes::Hidden : 0)
+            | ((attributes & FILE_ATTRIBUTE_SYSTEM) ? ItemAttributes::System : 0)
+            | ((attributes & FILE_ATTRIBUTE_ARCHIVE) ? ItemAttributes::Archive : 0));
         items.append(std::move(item));
 
         if (items.size() % batchSize == 0 && onBatch && onBatch(items.size())) {

@@ -2,36 +2,68 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="uk" sourcelanguage="en">
 <context>
+    <name>duo::app::ColumnMenu</name>
+    <message>
+        <location filename="../src/app/column_menu.cpp" line="34"/>
+        <source>Find a column</source>
+        <translation>Знайти стовпець</translation>
+    </message>
+</context>
+<context>
     <name>duo::app::FileListView</name>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="83"/>
+        <location filename="../src/app/file_list_view.cpp" line="155"/>
+        <source>Columns</source>
+        <translation>Стовпці</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="216"/>
         <source>Name</source>
         <translation>Ім&apos;я</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="83"/>
+        <location filename="../src/app/file_list_view.cpp" line="216"/>
         <source>Size</source>
         <translation>Розмір</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="83"/>
+        <location filename="../src/app/file_list_view.cpp" line="216"/>
         <source>Ext</source>
         <comment>column: file name extension</comment>
         <translation>Розш.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="84"/>
+        <location filename="../src/app/file_list_view.cpp" line="217"/>
         <source>Modified</source>
         <translation>Змінено</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="85"/>
+        <location filename="../src/app/file_list_view.cpp" line="217"/>
+        <source>Created</source>
+        <comment>column: creation time</comment>
+        <translation>Створено</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="218"/>
+        <source>Accessed</source>
+        <comment>column: last access time</comment>
+        <translation>Доступ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="219"/>
+        <source>Attributes</source>
+        <comment>column: file attributes or permissions</comment>
+        <translation>Атрибути</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="220"/>
+        <location filename="../src/app/file_list_view.cpp" line="335"/>
         <source>%1 B</source>
         <comment>file size under 1 KB, short unit as in KB and MB</comment>
         <translation>%1 Б</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="86"/>
+        <location filename="../src/app/file_list_view.cpp" line="221"/>
         <source>Size in bytes: %1</source>
         <translation>Розмір у байтах: %1</translation>
     </message>
@@ -137,47 +169,47 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="116"/>
+        <location filename="../src/app/pane_widget.cpp" line="118"/>
         <source>Left pane</source>
         <translation>Ліва панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="116"/>
+        <location filename="../src/app/pane_widget.cpp" line="118"/>
         <source>Right pane</source>
         <translation>Права панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="123"/>
+        <location filename="../src/app/pane_widget.cpp" line="125"/>
         <source>(no folder)</source>
         <translation>(немає папки)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="125"/>
+        <location filename="../src/app/pane_widget.cpp" line="127"/>
         <source>%1: Places | Mine</source>
         <translation>%1: Місця | Мої</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="126"/>
+        <location filename="../src/app/pane_widget.cpp" line="128"/>
         <source>%1: Tabs: %2</source>
         <translation>%1: Вкладки: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="127"/>
+        <location filename="../src/app/pane_widget.cpp" line="129"/>
         <source>%1: Navigation: %2</source>
         <translation>%1: Навігація: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="128"/>
+        <location filename="../src/app/pane_widget.cpp" line="130"/>
         <source>%1: Tree</source>
         <translation>%1: Дерево</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="140"/>
+        <location filename="../src/app/pane_widget.cpp" line="142"/>
         <source>No folder</source>
         <translation>Немає папки</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="143"/>
+        <location filename="../src/app/pane_widget.cpp" line="145"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Читання... %n об&apos;єкт</numerusform>
@@ -186,7 +218,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="146"/>
+        <location filename="../src/app/pane_widget.cpp" line="148"/>
         <source>%n object(s)</source>
         <translation>
             <numerusform>%n об&apos;єкт</numerusform>
@@ -195,13 +227,13 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="149"/>
+        <location filename="../src/app/pane_widget.cpp" line="151"/>
         <source>%1, %2</source>
         <comment>objects, hidden</comment>
         <translation>%1, %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="149"/>
+        <location filename="../src/app/pane_widget.cpp" line="151"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n прихований</numerusform>
@@ -210,32 +242,32 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="153"/>
+        <location filename="../src/app/pane_widget.cpp" line="155"/>
         <source>Unavailable</source>
         <translation>Недоступно</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="162"/>
+        <location filename="../src/app/pane_widget.cpp" line="164"/>
         <source>This folder does not exist.</source>
         <translation>Цієї папки не існує.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="165"/>
+        <location filename="../src/app/pane_widget.cpp" line="167"/>
         <source>Access to this folder is denied.</source>
         <translation>Доступ до цієї папки заборонено.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="168"/>
+        <location filename="../src/app/pane_widget.cpp" line="170"/>
         <source>The device is not ready.</source>
         <translation>Пристрій не готовий.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="171"/>
+        <location filename="../src/app/pane_widget.cpp" line="173"/>
         <source>This location is offline.</source>
         <translation>Це розташування поза мережею.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="174"/>
+        <location filename="../src/app/pane_widget.cpp" line="176"/>
         <source>This folder cannot be read.</source>
         <translation>Цю папку неможливо прочитати.</translation>
     </message>
@@ -243,7 +275,7 @@
 <context>
     <name>duo::app::StartWorkspace</name>
     <message>
-        <location filename="../src/app/start_workspace.cpp" line="50"/>
+        <location filename="../src/app/start_workspace.cpp" line="58"/>
         <source>Main</source>
         <translation>Основний</translation>
     </message>

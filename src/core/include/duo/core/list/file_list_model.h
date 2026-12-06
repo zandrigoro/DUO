@@ -14,14 +14,18 @@
 
 namespace duo::core {
 
-// The base columns of the table view, in display order.
+// The columns of the table view (the model's column numbers). Which of them are shown, in
+// which order and how wide, is the tab's ViewState::columns (see file_list_columns.h).
 enum class FileListColumn {
     Name = 0,
     Ext,
     Size,
     Modified,
+    Created,
+    Accessed,
+    Attributes,
 };
-inline constexpr int kFileListColumnCount = 4;
+inline constexpr int kFileListColumnCount = 7;
 
 // Stable ids, as stored in SortState::column and ColumnState::id.
 QString fileListColumnId(FileListColumn column);
@@ -73,11 +77,19 @@ struct FileListTexts
 // decimal under 10), or texts.smallSize under 1 KB (the count without digit grouping).
 QString formatFileSize(qint64 bytes, const QLocale &locale, const FileListTexts &texts);
 
-// The rows of one pane's list as a table: Name (without extension), Ext, Size, Modified.
+// The Attributes column text. Windows: the letters R H S A (read-only, hidden, system, archive)
+// in this fixed order, "-" for a missing one ("-H-A"). Linux and macOS: the permissions as
+// "rwxr-xr-x". Empty when unknown. Sorting by this text in code-point order is the same as
+// sorting by ItemAttributes::bits.
+QString formatAttributes(const ItemAttributes &attributes);
+
+// The rows of one pane's list as a table: Name (without extension), Ext, Size, Modified,
+// Created, Accessed, Attributes (the view hides the columns the tab does not show).
 // Holds the items, the sort order and the hidden filter; the view only shows it.
 //
 // Sorting: folders are always before files (both directions); then the sort column;
-// empty values (unknown size or date, no extension) are always last; ties by name ascending.
+// empty values (unknown size, date or attributes, no extension) are always last; ties by name
+// ascending. Attributes sort by their shown text.
 // Name sorts by the shown name, ties by extension; Ext ties by name.
 // Sort and filter changes reset the model; the focused item is kept (focusedRow()).
 class FileListModel : public QAbstractTableModel
@@ -86,7 +98,7 @@ class FileListModel : public QAbstractTableModel
 
 public:
     enum Role {
-        RawValueRole = Qt::UserRole + 1, // name and ext (QString, as shown), size (qint64 or invalid), modified (QDateTime UTC)
+        RawValueRole = Qt::UserRole + 1, // name, ext, attributes (QString, as shown), size (qint64 or invalid), dates (QDateTime UTC)
         FullNameRole,                    // the whole name with its extension (QString), any column
         IsFolderRole,
         IsHiddenRole,
@@ -126,6 +138,7 @@ public:
 
 private:
     void rebuildRows();
+    QString formatTime(const QDateTime &utc) const;
     int itemOfRow(int row) const { return m_rows[static_cast<std::size_t>(row)]; }
 
     PreparedListing m_listing;

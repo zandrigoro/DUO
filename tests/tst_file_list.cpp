@@ -6,11 +6,14 @@
 #include <QTest>
 #include <QTimeZone>
 
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <vector>
 
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/layout/window_layout_state.h"
+#include "duo/core/list/file_list_columns.h"
 #include "duo/core/list/file_list_model.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
@@ -42,6 +45,44 @@ FolderItem folder(const QString &name, QDateTime modified = kT1)
     item.isFolder = true;
     item.lastModifiedUtc = modified;
     return item;
+}
+
+// A file with every file-system column set (created and accessed derived from `modified`).
+FolderItem fullFile(const QString &name, qint64 size, QDateTime modified, ItemAttributes attributes)
+{
+    FolderItem item = file(name, size, modified);
+    item.createdUtc = modified.addDays(-30);
+    item.lastAccessUtc = modified.addDays(2);
+    item.attributes = attributes;
+    return item;
+}
+
+ItemAttributes windowsAttributes(quint16 bits)
+{
+    return {ItemAttributes::Kind::Windows, bits};
+}
+
+ItemAttributes unixAttributes(quint16 bits)
+{
+    return {ItemAttributes::Kind::Unix, bits};
+}
+
+QStringList visibleIds(const QList<ColumnState> &columns)
+{
+    QStringList ids;
+    for (const ColumnState &column : columns) {
+        if (column.visible)
+            ids << column.id;
+    }
+    return ids;
+}
+
+QStringList allIds(const QList<ColumnState> &columns)
+{
+    QStringList ids;
+    for (const ColumnState &column : columns)
+        ids << column.id;
+    return ids;
 }
 
 QStringList namesOf(const FileListModel &model)
@@ -661,6 +702,280 @@ private slots:
         state.swapPanes();
         QCOMPARE(left.viewMode(), ViewMode::Table);
         QCOMPARE(right.viewMode(), ViewMode::Icons);
+    }
+
+    // Created, Accessed, Attributes: unknown values are last in both directions.
+    void newColumnsEmptyValuesAreLast()
+    {
+        FolderItem unknown = file(QStringLiteral("unknown"), 1, kT1);
+        const QList<FolderItem> items = {
+            unknown, fullFile(QStringLiteral("x.txt"), 5, kT1, unixAttributes(0644)),
+            fullFile(QStringLiteral("y.txt"), 7, kT2, unixAttributes(0755))};
+        for (const auto column : {FileListColumn::Created, FileListColumn::Accessed,
+                                  FileListColumn::Attributes}) {
+            for (const auto direction : {SortDirection::Ascending, SortDirection::Descending})
+                QCOMPARE(sorted(items, column, direction).last(), QStringLiteral("unknown"));
+        }
+        QCOMPARE(sorted(items, FileListColumn::Created, SortDirection::Ascending),
+                 (QStringList{"x.txt", "y.txt", "unknown"}));
+        QCOMPARE(sorted(items, FileListColumn::Accessed, SortDirection::Descending),
+                 (QStringList{"y.txt", "x.txt", "unknown"}));
+    }
+
+    void createdAndAccessedAreShownLikeModified()
+    {
+        FileListModel model;
+        model.setDisplayLocale(QLocale(QLocale::German, QLocale::Germany));
+        model.setListing(prepareListing({fullFile(QStringLiteral("a.txt"), 1, kT2, {})},
+                                        QLocale(QLocale::English)));
+        const QLocale german(QLocale::German, QLocale::Germany);
+        const auto text = [&](FileListColumn column) {
+            return model.data(model.index(0, static_cast<int>(column))).toString();
+        };
+        QCOMPARE(text(FileListColumn::Created),
+                 german.toString(kT2.addDays(-30).toLocalTime(), QLocale::ShortFormat));
+        QCOMPARE(text(FileListColumn::Accessed),
+                 german.toString(kT2.addDays(2).toLocalTime(), QLocale::ShortFormat));
+        QCOMPARE(model.data(model.index(0, static_cast<int>(FileListColumn::Created)),
+                            FileListModel::RawValueRole)
+                     .toDateTime(),
+                 kT2.addDays(-30));
+        QCOMPARE(text(FileListColumn::Attributes), QString()); // unknown
+    }
+
+    // Fake data of each OS family; the text does not depend on the OS the test runs on.
+    void attributesText_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<int>("bits");
+        QTest::addColumn<QString>("text");
+        const int windows = int(ItemAttributes::Kind::Windows);
+        const int unix = int(ItemAttributes::Kind::Unix);
+        QTest::newRow("windows none") << windows << 0 << "----";
+        QTest::newRow("windows hidden archive")
+            << windows << int(ItemAttributes::Hidden | ItemAttributes::Archive) << "-H-A";
+        QTest::newRow("windows read-only")
+            << windows << int(ItemAttributes::ReadOnly) << "R---";
+        QTest::newRow("windows all")
+            << windows
+            << int(ItemAttributes::ReadOnly | ItemAttributes::Hidden | ItemAttributes::System
+                   | ItemAttributes::Archive)
+            << "RHSA";
+        QTest::newRow("unix 755") << unix << 0755 << "rwxr-xr-x";
+        QTest::newRow("unix 640") << unix << 0640 << "rw-r-----";
+        QTest::newRow("unix 0") << unix << 0 << "---------";
+        QTest::newRow("unix 777") << unix << 0777 << "rwxrwxrwx";
+        QTest::newRow("unknown") << int(ItemAttributes::Kind::Unknown) << 0 << "";
+    }
+
+    void attributesText()
+    {
+        QFETCH(int, kind);
+        QFETCH(int, bits);
+        QFETCH(QString, text);
+        QCOMPARE(formatAttributes({static_cast<ItemAttributes::Kind>(kind),
+                                   static_cast<quint16>(bits)}),
+                 text);
+    }
+
+    // Sorting by Attributes is sorting by the shown text.
+    void attributesSortByTheShownText()
+    {
+        for (const auto kind : {ItemAttributes::Kind::Windows, ItemAttributes::Kind::Unix}) {
+            const int count = kind == ItemAttributes::Kind::Windows ? 16 : 512;
+            QList<FolderItem> items;
+            QStringList texts;
+            for (int bits = 0; bits < count; ++bits) {
+                // Shuffled order in, names that do not follow the bits.
+                const int value = (bits * 7 + 3) % count;
+                const ItemAttributes attributes{kind, static_cast<quint16>(value)};
+                items.append(fullFile(QStringLiteral("f%1").arg(bits), 1, kT1, attributes));
+                texts << formatAttributes(attributes);
+            }
+            std::sort(texts.begin(), texts.end()); // code-point order
+            const auto shown = [&](SortDirection direction) {
+                FileListModel model;
+                model.setShowHidden(true);
+                model.setSort(SortState{fileListColumnId(FileListColumn::Attributes), direction});
+                model.setListing(prepareListing(items, QLocale(QLocale::English)));
+                QStringList result;
+                for (int row = 0; row < model.rowCount(); ++row) {
+                    result << model.data(model.index(row, int(FileListColumn::Attributes)))
+                                  .toString();
+                }
+                return result;
+            };
+            QCOMPARE(shown(SortDirection::Ascending), texts);
+            std::reverse(texts.begin(), texts.end());
+            QCOMPARE(shown(SortDirection::Descending), texts);
+        }
+    }
+
+    void defaultColumnsAndCompleteLayout()
+    {
+        const QList<ColumnState> defaults = completeFileListColumns({});
+        QCOMPARE(allIds(defaults), (QStringList{"name", "ext", "size", "modified", "created",
+                                                "accessed", "attributes"}));
+        QCOMPARE(visibleIds(defaults), (QStringList{"name", "ext", "size", "modified"}));
+
+        // Stored order kept, Name forced first and shown, unknown and repeated ids dropped,
+        // missing columns added at the end.
+        const QList<ColumnState> stored = {{"size", 80, true},       {"bogus", 10, true},
+                                           {"name", 200, false},     {"attributes", 0, true},
+                                           {"size", 99, false}};
+        const QList<ColumnState> complete = completeFileListColumns(stored);
+        QCOMPARE(allIds(complete), (QStringList{"name", "size", "attributes", "ext", "modified",
+                                                "created", "accessed"}));
+        QCOMPARE(complete[0], (ColumnState{"name", 200, true}));
+        QCOMPARE(complete[1], (ColumnState{"size", 80, true}));
+        QCOMPARE(completeFileListColumns(complete), complete); // stable
+    }
+
+    // Show, hide, move and width: one notification per real change, none for a no-op.
+    void columnChangesGoIntoTheViewStateOnce()
+    {
+        FolderSourceRegistry registry; // nothing is read
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        PaneList list(state, PaneSide::Left, settings, registry);
+        QSignalSpy tabViews(&state, &WindowLayoutState::tabViewChanged);
+        QSignalSpy views(&list, &PaneList::viewChanged);
+
+        list.setColumnVisible(FileListColumn::Created, true);
+        QCOMPARE(views.size(), 1);
+        QCOMPARE(tabViews.size(), 1);
+        QVERIFY(list.isColumnVisible(FileListColumn::Created));
+        QCOMPARE(visibleIds(state.activeTab(PaneSide::Left)->view().columns),
+                 (QStringList{"name", "ext", "size", "modified", "created"}));
+        list.setColumnVisible(FileListColumn::Created, true); // no-op
+        QCOMPARE(views.size(), 1);
+        list.setColumnVisible(FileListColumn::Size, true); // already shown by default: no-op
+        QCOMPARE(views.size(), 1);
+
+        list.moveColumn(FileListColumn::Created, 1);
+        QCOMPARE(views.size(), 2);
+        QCOMPARE(allIds(list.columns()).mid(0, 3), (QStringList{"name", "created", "ext"}));
+        list.moveColumn(FileListColumn::Created, 1); // no-op
+        QCOMPARE(views.size(), 2);
+
+        list.setColumnWidth(FileListColumn::Created, 150);
+        QCOMPARE(views.size(), 3);
+        QCOMPARE(list.columnWidth(FileListColumn::Created), 150);
+        list.setColumnWidth(FileListColumn::Created, 150); // no-op
+        QCOMPARE(views.size(), 3);
+
+        list.setColumnVisible(FileListColumn::Created, false);
+        QCOMPARE(views.size(), 4);
+        QVERIFY(!list.isColumnVisible(FileListColumn::Created));
+        QCOMPARE(list.columnWidth(FileListColumn::Created), 150); // kept while hidden
+        QCOMPARE(tabViews.size(), 4);
+
+        // The other pane is untouched.
+        QCOMPARE(state.activeTab(PaneSide::Right)->view(), ViewState{});
+    }
+
+    void nameIsAlwaysShownAndFirst()
+    {
+        FolderSourceRegistry registry;
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        PaneList list(state, PaneSide::Left, settings, registry);
+        QSignalSpy views(&list, &PaneList::viewChanged);
+
+        list.setColumnVisible(FileListColumn::Name, false);
+        list.moveColumn(FileListColumn::Name, 3);
+        QCOMPARE(views.size(), 0);
+        QVERIFY(list.isColumnVisible(FileListColumn::Name));
+
+        // Another column moved before Name lands right after it.
+        list.moveColumn(FileListColumn::Modified, 0);
+        QCOMPARE(views.size(), 1);
+        QCOMPARE(allIds(list.columns()).mid(0, 2), (QStringList{"name", "modified"}));
+        list.moveColumn(FileListColumn::Modified, -5); // the same place: no-op
+        QCOMPARE(views.size(), 1);
+        list.moveColumn(FileListColumn::Modified, 100); // past the end: last
+        QCOMPARE(allIds(list.columns()).last(), QStringLiteral("modified"));
+
+        // Every column but Name can be hidden, the last one too.
+        for (int c = 1; c < kFileListColumnCount; ++c)
+            list.setColumnVisible(static_cast<FileListColumn>(c), false);
+        QCOMPARE(visibleIds(list.columns()), QStringList{"name"});
+        QCOMPARE(allIds(list.columns()).first(), QStringLiteral("name"));
+    }
+
+    void minimumWidthIsEnforced()
+    {
+        FolderSourceRegistry registry;
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        PaneList list(state, PaneSide::Left, settings, registry);
+        list.setColumnMinimumWidth(FileListColumn::Size, 64);
+        QCOMPARE(list.columnMinimumWidth(FileListColumn::Size), 64);
+        QCOMPARE(list.columnMinimumWidth(FileListColumn::Ext), 0);
+
+        QSignalSpy views(&list, &PaneList::viewChanged);
+        list.setColumnWidth(FileListColumn::Size, 10);
+        QCOMPARE(list.columnWidth(FileListColumn::Size), 64);
+        QCOMPARE(views.size(), 1);
+        list.setColumnWidth(FileListColumn::Size, 30); // still the minimum: no-op
+        QCOMPARE(views.size(), 1);
+        list.setColumnWidth(FileListColumn::Size, 90);
+        QCOMPARE(list.columnWidth(FileListColumn::Size), 90);
+        QCOMPARE(views.size(), 2);
+    }
+
+    // The 101,000-row preparation with every column filled is within 20 % of the same
+    // listing with only the columns of task 008 filled (the new values are plain data).
+    void prepareWithAllColumnsIsAsFast()
+    {
+        QList<FolderItem> basic;
+        QList<FolderItem> full;
+        basic.reserve(101000);
+        full.reserve(101000);
+        for (int i = 0; i < 1000; ++i) {
+            basic.append(folder(QStringLiteral("folder%1").arg(i)));
+            FolderItem withAll = basic.last();
+            withAll.createdUtc = kT1;
+            withAll.lastAccessUtc = kT2;
+            withAll.attributes = unixAttributes(0755);
+            full.append(withAll);
+        }
+        for (int i = 0; i < 100000; ++i) {
+            const QDateTime modified = kT1.addSecs(i * 37 % 86400);
+            basic.append(file(QStringLiteral("file%1.txt").arg(i), (i * 7919) % 100003, modified));
+            full.append(fullFile(QStringLiteral("file%1.txt").arg(i), (i * 7919) % 100003,
+                                 modified, windowsAttributes(quint16(i % 16))));
+        }
+        // Best of three each, alternating, so that one slow moment does not decide.
+        qint64 basicMs = std::numeric_limits<qint64>::max();
+        qint64 fullMs = std::numeric_limits<qint64>::max();
+        QElapsedTimer timer;
+        for (int round = 0; round < 3; ++round) {
+            timer.start();
+            PreparedListing a = prepareListing(basic, QLocale::system());
+            basicMs = qMin(basicMs, timer.elapsed());
+            timer.start();
+            PreparedListing b = prepareListing(full, QLocale::system());
+            fullMs = qMin(fullMs, timer.elapsed());
+        }
+        FileListModel model;
+        model.setListing(prepareListing(full, QLocale::system()));
+        qint64 worstSort = 0;
+        for (const auto column : {FileListColumn::Created, FileListColumn::Accessed,
+                                  FileListColumn::Attributes}) {
+            for (const auto direction : {SortDirection::Descending, SortDirection::Ascending}) {
+                timer.restart();
+                model.setSort(SortState{fileListColumnId(column), direction});
+                worstSort = qMax(worstSort, timer.elapsed());
+            }
+        }
+        qInfo("prepare 101,000 rows: columns of 008 %lld ms, all columns %lld ms; longest sort "
+              "by a new column %lld ms",
+              basicMs, fullMs, worstSort);
+        // 20 %, plus 5 ms for the timer's resolution on fast machines.
+        QVERIFY2(fullMs <= basicMs * 12 / 10 + 5,
+                 qPrintable(QStringLiteral("%1 vs %2").arg(fullMs).arg(basicMs)));
+        QVERIFY2(worstSort < 200, qPrintable(QString::number(worstSort)));
     }
 
     void sortOf100000RowsIsFast()

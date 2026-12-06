@@ -341,6 +341,7 @@ int wmain(int argc, wchar_t **argv)
     int files = 100000;
     int folders = 1000;
     bool keep = false;
+    bool allColumns = false; // the table run shows every column
     std::wstring only; // "table", "icons" or empty (both)
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
@@ -354,6 +355,8 @@ int wmain(int argc, wchar_t **argv)
             work = fs::absolute(argv[++i]);
         } else if (arg == L"--only" && i + 1 < argc) {
             only = argv[++i];
+        } else if (arg == L"--all-columns") {
+            allColumns = true;
         } else if (arg == L"--keep") {
             keep = true;
         } else if (exe.empty()) {
@@ -362,7 +365,8 @@ int wmain(int argc, wchar_t **argv)
     }
     if (exe.empty()) {
         std::fprintf(stderr, "usage: list-probe <path to duo.exe> [--files N] [--folders N] "
-                             "[--work DIR] [--folder DIR] [--keep] [--only table|icons]\n");
+                             "[--work DIR] [--folder DIR] [--keep] [--only table|icons] "
+                             "[--all-columns]\n");
         return 2;
     }
 
@@ -394,8 +398,10 @@ int wmain(int argc, wchar_t **argv)
     bool ok = true;
     if (only != L"icons") {
         Pinger pinger;
-        const Run run = runApp(exe, folder, empty, log, &pinger, true);
-        ok = printRun("table view", run, pinger, log) && ok;
+        const Run run = runApp(exe, folder, empty, log, &pinger, true,
+                               allColumns ? L" --all-columns" : L"");
+        ok = printRun(allColumns ? "table view, all columns" : "table view", run, pinger, log)
+             && ok;
     }
     if (only != L"table") {
         Pinger pinger;

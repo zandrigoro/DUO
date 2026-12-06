@@ -19,6 +19,8 @@ Options: `--files N` (default 100000) and `--folders N` (default 1000): size of 
 `--work DIR` (default `%TEMP%\duo-list-probe`); `--folder DIR`: use an existing folder instead
 of creating one (it is never deleted); `--keep`: do not delete the created folder at the end;
 `--only table` or `--only icons`: run only that main run.
+`--all-columns`: the table run starts DUO with `--all-columns` (every table column shown,
+task 011).
 
 ## What it does
 

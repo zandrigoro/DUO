@@ -1,5 +1,7 @@
 #include "duo/core/list/pane_list.h"
 
+#include "duo/core/list/file_list_columns.h"
+
 #include "duo/core/targets/target_comparer.h"
 
 #include <QThreadPool>
@@ -171,26 +173,73 @@ void PaneList::sortBy(FileListColumn column)
     m_state.setActiveTabView(m_side, view);
 }
 
+QList<ColumnState> PaneList::columns() const
+{
+    return completeFileListColumns(currentView().columns);
+}
+
+bool PaneList::isColumnVisible(FileListColumn column) const
+{
+    const QList<ColumnState> all = columns();
+    return all[fileListColumnPosition(all, column)].visible;
+}
+
+void PaneList::changeColumns(const std::function<void(QList<ColumnState> &)> &change)
+{
+    if (!m_state.activeTab(m_side))
+        return;
+    ViewState view = currentView();
+    const QList<ColumnState> before = completeFileListColumns(view.columns);
+    QList<ColumnState> after = before;
+    change(after);
+    after = completeFileListColumns(after);
+    if (after == before)
+        return; // nothing really changes: no notification
+    view.columns = after;
+    m_state.setActiveTabView(m_side, view);
+}
+
+void PaneList::setColumnVisible(FileListColumn column, bool visible)
+{
+    if (column == FileListColumn::Name)
+        return;
+    changeColumns([&](QList<ColumnState> &all) {
+        all[fileListColumnPosition(all, column)].visible = visible;
+    });
+}
+
+void PaneList::moveColumn(FileListColumn column, int position)
+{
+    if (column == FileListColumn::Name)
+        return;
+    changeColumns([&](QList<ColumnState> &all) {
+        const int from = fileListColumnPosition(all, column);
+        all.move(from, std::clamp(position, 1, static_cast<int>(all.size()) - 1));
+    });
+}
+
 int PaneList::columnWidth(FileListColumn column) const
 {
-    const QString id = fileListColumnId(column);
-    for (const ColumnState &state : currentView().columns) {
-        if (state.id == id)
-            return state.width;
-    }
-    return 0;
+    const QList<ColumnState> all = columns();
+    return all[fileListColumnPosition(all, column)].width;
 }
 
 void PaneList::setColumnWidth(FileListColumn column, int width)
 {
-    ViewState view = currentView();
-    const QString id = fileListColumnId(column);
-    auto it = std::find_if(view.columns.begin(), view.columns.end(),
-                           [&](const ColumnState &state) { return state.id == id; });
-    if (it == view.columns.end())
-        it = view.columns.insert(view.columns.end(), ColumnState{id, 0, true});
-    it->width = width;
-    m_state.setActiveTabView(m_side, view); // emits nothing when the width is the same
+    changeColumns([&](QList<ColumnState> &all) {
+        all[fileListColumnPosition(all, column)].width =
+            std::max(width, columnMinimumWidth(column));
+    });
+}
+
+int PaneList::columnMinimumWidth(FileListColumn column) const
+{
+    return m_minimumWidths[static_cast<std::size_t>(column)];
+}
+
+void PaneList::setColumnMinimumWidth(FileListColumn column, int width)
+{
+    m_minimumWidths[static_cast<std::size_t>(column)] = std::max(0, width);
 }
 
 } // namespace duo::core
