@@ -4,6 +4,10 @@ qt_add_executable(duo
     font_warmup.cpp
     main_window.h
     main_window.cpp
+    pane_widget.h
+    pane_widget.cpp
+    start_workspace.h
+    start_workspace.cpp
     startup_probe.h
     startup_probe.cpp
     titlebar_fonts.h

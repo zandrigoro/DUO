@@ -1,30 +1,35 @@
 #include "main_window.h"
 
+#include <QActionGroup>
+#include <QBoxLayout>
 #include <QFrame>
-#include <QHBoxLayout>
+#include <QGuiApplication>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QStatusBar>
-#include <QVBoxLayout>
+#include <QStyleHints>
+#include <QToolButton>
 
 #include "duo/core/window_metrics.h"
+#include "pane_widget.h"
 
 namespace duo::app {
 
 namespace {
 
 constexpr int kStatusBarHeight = 22;
-constexpr int kPaneRows = 6;
 
 } // namespace
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(core::WindowLayoutState &state, QWidget *parent)
     : QMainWindow(parent)
+    , m_state(state)
 {
     setWindowTitle(tr("DUO"));
 
-    auto* central = new QWidget(this);
-    auto* layout = new QVBoxLayout(central);
+    auto *central = new QWidget(this);
+    auto *layout = new QVBoxLayout(central);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(createTopBar());
@@ -36,83 +41,163 @@ MainWindow::MainWindow(QWidget* parent)
 
     setMinimumSize(core::minimumWindowSize());
     resize(core::defaultWindowSize());
+
+    connect(&m_state, &core::WindowLayoutState::changed, this, &MainWindow::refresh);
+    refresh();
 }
 
-QWidget* MainWindow::createTopBar()
+QWidget *MainWindow::createTopBar()
 {
-    auto* bar = new QWidget(this);
-    auto* layout = new QHBoxLayout(bar);
+    auto *bar = new QWidget(this);
+    auto *layout = new QHBoxLayout(bar);
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(4);
 
-    const QString leftGroup[] = {tr("Menu"), tr("Command search"), tr("Workspace"),
-                                 tr("Side by side"), tr("Swap")};
-    for (const QString& text : leftGroup) {
-        layout->addWidget(new QPushButton(text, bar));
-    }
+    // Menu and command search have no content yet (later tasks).
+    layout->addWidget(new QPushButton(tr("Menu"), bar));
+    layout->addWidget(new QPushButton(tr("Search commands"), bar));
+
+    m_workspaceButton = new QPushButton(bar);
+    layout->addWidget(m_workspaceButton);
+
+    m_layoutButton = new QPushButton(bar);
+    m_layoutButton->setToolTip(tr("Switch between side by side and one above the other"));
+    connect(m_layoutButton, &QPushButton::clicked, &m_state,
+            &core::WindowLayoutState::pressLayoutButton);
+    layout->addWidget(m_layoutButton);
+
+    // Checkable: looks pressed while on. The checked state is set from Core in refresh().
+    // `toggled`, not `clicked`: accessibility Toggle changes the check without a click.
+    // When refresh() sets the check from Core, setOnePane() gets the same value: a no-op.
+    m_onePaneButton = new QPushButton(tr("One pane"), bar);
+    m_onePaneButton->setCheckable(true);
+    m_onePaneButton->setToolTip(tr("Show only the active pane"));
+    connect(m_onePaneButton, &QPushButton::toggled, &m_state,
+            &core::WindowLayoutState::setOnePane);
+    layout->addWidget(m_onePaneButton);
+
+    auto *swap = new QPushButton(tr("Swap"), bar);
+    swap->setToolTip(tr("Exchange the content of the two panes"));
+    connect(swap, &QPushButton::clicked, &m_state, &core::WindowLayoutState::swapPanes);
+    layout->addWidget(swap);
+
     layout->addStretch(1);
-    layout->addWidget(new QPushButton(tr("Settings"), bar));
+
+    auto *settings = new QToolButton(bar);
+    settings->setText(tr("Settings"));
+    settings->setPopupMode(QToolButton::InstantPopup);
+    settings->setMenu(createThemeMenu(settings));
+    layout->addWidget(settings);
     return bar;
 }
 
-QWidget* MainWindow::createActionBar()
+QMenu *MainWindow::createThemeMenu(QWidget *parent)
 {
-    auto* bar = new QFrame(this);
+    // A small flat popup, not a dialog. The check marks are read from Core when it opens.
+    auto *menu = new QMenu(parent);
+    auto *group = new QActionGroup(menu);
+    group->setExclusive(true);
+
+    const auto addTheme = [&](const QString &text, core::ThemeChoice theme) {
+        QAction *action = menu->addAction(text);
+        action->setCheckable(true);
+        group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, theme] { m_state.setTheme(theme); });
+        return action;
+    };
+    m_themeSystem = addTheme(tr("As in the system"), core::ThemeChoice::System);
+    m_themeLight = addTheme(tr("Light"), core::ThemeChoice::Light);
+    m_themeDark = addTheme(tr("Dark"), core::ThemeChoice::Dark);
+
+    connect(menu, &QMenu::aboutToShow, this, &MainWindow::syncThemeMenu);
+    return menu;
+}
+
+QWidget *MainWindow::createActionBar()
+{
+    auto *bar = new QFrame(this);
     bar->setFrameShape(QFrame::StyledPanel);
-    auto* layout = new QHBoxLayout(bar);
+    auto *layout = new QHBoxLayout(bar);
     layout->setContentsMargins(8, 4, 8, 4);
-    layout->addWidget(new QLabel(tr("Action bar"), bar));
+    layout->addWidget(new QLabel(tr("Action bar (acts on the active pane)"), bar));
     layout->addStretch(1);
     return bar;
 }
 
-QWidget* MainWindow::createPanes()
+QWidget *MainWindow::createPanes()
 {
-    auto* panes = new QWidget(this);
-    auto* layout = new QHBoxLayout(panes);
-    layout->setContentsMargins(4, 4, 4, 4);
-    layout->setSpacing(4);
-    layout->addWidget(createPane(tr("Left pane")), 1);
-    layout->addWidget(createPane(tr("Right pane")), 1);
+    auto *panes = new QWidget(this);
+    m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
+    m_panesLayout->setContentsMargins(4, 4, 4, 4);
+    m_panesLayout->setSpacing(4);
+    m_left = new PaneWidget(m_state, core::PaneSide::Left, panes);
+    m_right = new PaneWidget(m_state, core::PaneSide::Right, panes);
+    m_panesLayout->addWidget(m_left, 1);
+    m_panesLayout->addWidget(m_right, 1);
     return panes;
-}
-
-QWidget* MainWindow::createPane(const QString& title)
-{
-    auto* pane = new QFrame(this);
-    pane->setFrameShape(QFrame::StyledPanel);
-    pane->setBackgroundRole(QPalette::Base);
-    pane->setAutoFillBackground(true);
-    pane->setMinimumWidth(core::minimumPaneWidth());
-
-    auto* layout = new QVBoxLayout(pane);
-    layout->setContentsMargins(8, 6, 8, 6);
-    layout->setSpacing(6);
-
-    auto* header = new QLabel(title, pane);
-    QFont headerFont = header->font();
-    headerFont.setBold(true);
-    header->setFont(headerFont);
-    layout->addWidget(header);
-
-    for (int row = 1; row <= kPaneRows; ++row) {
-        layout->addWidget(new QLabel(tr("Row %1").arg(row), pane));
-    }
-    layout->addStretch(1);
-    return pane;
 }
 
 void MainWindow::createStatusBar()
 {
-    QStatusBar* bar = statusBar();
+    QStatusBar *bar = statusBar();
     bar->setSizeGripEnabled(false);
     bar->setFixedHeight(kStatusBarHeight);
-    auto* message = new QLabel(tr("Ready"), bar);
-    auto* transfers = new QLabel(tr("Transfers"), bar);
+    auto *message = new QLabel(tr("Ready"), bar);
+    auto *transfers = new QLabel(tr("Transfers"), bar);
     message->setContentsMargins(6, 0, 6, 0);
     transfers->setContentsMargins(6, 0, 6, 0);
     bar->addWidget(message, 1);
     bar->addPermanentWidget(transfers);
+}
+
+void MainWindow::refresh()
+{
+    m_workspaceButton->setText(m_state.workspace().name);
+
+    // The button shows what pressing it gives, not the current layout.
+    const bool toSideBySide = m_state.layoutButtonTarget() == core::PaneLayout::SideBySide;
+    m_layoutButton->setText(toSideBySide ? tr("Side by side") : tr("One above the other"));
+    m_onePaneButton->setChecked(m_state.onePane());
+
+    const core::PaneLayoutMode mode = m_state.shownMode();
+    if (mode == core::PaneLayoutMode::SideBySide)
+        m_panesLayout->setDirection(QBoxLayout::LeftToRight);
+    else if (mode == core::PaneLayoutMode::Stacked)
+        m_panesLayout->setDirection(QBoxLayout::TopToBottom);
+    const bool one = mode == core::PaneLayoutMode::One;
+    const bool leftActive = m_state.activePane() == core::PaneSide::Left;
+    m_left->setVisible(!one || leftActive);
+    m_right->setVisible(!one || !leftActive);
+
+    m_left->refresh();
+    m_right->refresh();
+    applyTheme();
+}
+
+void MainWindow::applyTheme()
+{
+    const core::ThemeChoice theme = m_state.theme();
+    // At start with "System" Qt already follows the system: nothing to do.
+    if (m_appliedTheme == theme || (!m_appliedTheme && theme == core::ThemeChoice::System)) {
+        m_appliedTheme = theme;
+        return;
+    }
+    m_appliedTheme = theme;
+
+    Qt::ColorScheme scheme = Qt::ColorScheme::Unknown; // Unknown = follow the system
+    if (theme == core::ThemeChoice::Light)
+        scheme = Qt::ColorScheme::Light;
+    else if (theme == core::ThemeChoice::Dark)
+        scheme = Qt::ColorScheme::Dark;
+    QGuiApplication::styleHints()->setColorScheme(scheme);
+}
+
+void MainWindow::syncThemeMenu()
+{
+    const core::ThemeChoice theme = m_state.theme();
+    m_themeSystem->setChecked(theme == core::ThemeChoice::System);
+    m_themeLight->setChecked(theme == core::ThemeChoice::Light);
+    m_themeDark->setChecked(theme == core::ThemeChoice::Dark);
 }
 
 } // namespace duo::app
