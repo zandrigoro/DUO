@@ -1,17 +1,21 @@
 #include "pane_widget.h"
 
 #include <QDir>
+#include <algorithm>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
+#include "folder_tree_view.h"
 #include "icon_list_view.h"
+#include "tree_button.h"
 #include "view_mode_button.h"
 
 namespace duo::app {
@@ -19,13 +23,16 @@ namespace duo::app {
 namespace {
 
 constexpr int kBorder = 2; // room for the active accent border
+constexpr int kTreeMinimumWidth = 120; // the automatic width is never smaller
 
 } // namespace
 
-PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWidget *parent)
+PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
+                       core::PaneTree &tree, QWidget *parent)
     : QWidget(parent)
     , m_state(state)
     , m_list(list)
+    , m_tree(tree)
     , m_side(list.side())
 {
     setObjectName(m_side == core::PaneSide::Left ? QStringLiteral("paneLeft")
@@ -40,15 +47,28 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWi
 
     m_places = addPart(layout);
     m_tabs = addPart(layout);
-    m_navigation = addPart(layout);
 
-    auto *body = new QHBoxLayout;
-    body->setSpacing(4);
-    m_tree = addPart(body, 1);
+    // The navigation row: the tree toggle, then a placeholder for the rest (C4).
+    auto *navigationRow = new QHBoxLayout;
+    navigationRow->setSpacing(2);
+    m_treeButton = new TreeButton(this);
+    navigationRow->addWidget(m_treeButton);
+    m_navigation = addPart(navigationRow, 1);
+    layout->addLayout(navigationRow);
+    connect(m_treeButton, &QToolButton::clicked, this, [this] {
+        m_state.setActivePane(m_side);
+        m_tree.toggleVisible();
+    });
+
+    // The body: the tree (when shown) and the list, the border between them can be dragged.
+    m_body = new QSplitter(Qt::Horizontal, this);
+    m_body->setChildrenCollapsible(false);
+    m_treeView = new FolderTreeView(m_tree, m_body);
+    m_treeView->setMinimumWidth(60);
 
     // The list: the table or the icons (two views on the one model), or a plain text in its
     // place when the folder is unavailable.
-    m_listArea = new QStackedWidget(this);
+    m_listArea = new QStackedWidget(m_body);
     m_listView = new FileListView(m_list, m_listArea);
     m_iconView = new IconListView(m_list, m_listArea);
     m_listMessage = new QLabel(m_listArea);
@@ -59,8 +79,14 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWi
     m_listArea->addWidget(m_listView);
     m_listArea->addWidget(m_iconView);
     m_listArea->addWidget(m_listMessage);
-    body->addWidget(m_listArea, 4);
-    layout->addLayout(body, 1);
+    m_body->addWidget(m_treeView);
+    m_body->addWidget(m_listArea);
+    m_body->setStretchFactor(0, 0);
+    m_body->setStretchFactor(1, 1);
+    layout->addWidget(m_body, 1);
+    connect(m_body, &QSplitter::splitterMoved, this, [this] {
+        m_tree.setWidth(m_body->sizes().value(0));
+    });
 
     // The pane status bar: the counts on the left (they may be cut when the pane is narrow),
     // the view mode button at the right edge (never hidden).
@@ -81,9 +107,16 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWi
     m_listView->installEventFilter(this);
     m_iconView->viewport()->installEventFilter(this);
     m_iconView->installEventFilter(this);
+    m_treeView->viewport()->installEventFilter(this);
+    m_treeView->installEventFilter(this);
 
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::viewChanged, this, &PaneWidget::refreshList);
+    connect(&m_tree, &core::PaneTree::stateChanged, this, &PaneWidget::refreshTree);
+    connect(m_treeView, &FolderTreeView::contentWidthChanged, this, [this] {
+        if (m_tree.width() == 0)
+            applyTreeWidth();
+    });
     refresh();
 }
 
@@ -127,9 +160,51 @@ void PaneWidget::refresh()
     m_places->setText(tr("%1: Places | Mine").arg(side));
     m_tabs->setText(tr("%1: Tabs: %2").arg(side, folder));
     m_navigation->setText(tr("%1: Navigation: %2").arg(side, folder));
-    m_tree->setText(tr("%1: Tree").arg(side));
+    refreshTree();
     refreshList();
     update(); // the active border
+}
+
+void PaneWidget::refreshTree()
+{
+    const bool shown = m_tree.isVisible();
+    m_treeButton->setTreeShown(shown);
+    if (m_treeView->isVisibleTo(this) != shown) {
+        const bool hadFocus = m_treeView->hasFocus();
+        m_treeView->setVisible(shown);
+        if (hadFocus && !shown)
+            currentView()->setFocus();
+    }
+    if (shown)
+        applyTreeWidth();
+}
+
+void PaneWidget::applyTreeWidth()
+{
+    if (!m_tree.isVisible())
+        return;
+    const int handle = m_body->handleWidth();
+    const int total = m_body->width() - handle;
+    if (total <= 0)
+        return;
+    int width = m_tree.width();
+    if (width <= 0) {
+        width = std::clamp(m_treeView->contentWidth(), kTreeMinimumWidth,
+                           std::max(kTreeMinimumWidth, m_body->width() / 3));
+    }
+    const QList<int> sizes = m_body->sizes();
+    if (sizes.value(0) == width)
+        return;
+    m_body->setSizes({width, std::max(1, total - width)});
+}
+
+void PaneWidget::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    // The automatic width depends on the pane's width (a third at most). A width set by the
+    // user stays: the list takes the change (stretch).
+    if (m_tree.width() == 0)
+        applyTreeWidth();
 }
 
 void PaneWidget::refreshList()

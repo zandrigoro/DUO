@@ -6,6 +6,8 @@ qt_add_executable(duo
     font_warmup.cpp
     file_list_view.h
     file_list_view.cpp
+    folder_tree_view.h
+    folder_tree_view.cpp
     column_menu.h
     column_menu.cpp
     icon_list_view.h
@@ -26,6 +28,8 @@ qt_add_executable(duo
     startup_probe.cpp
     titlebar_fonts.h
     titlebar_fonts.cpp
+    tree_button.h
+    tree_button.cpp
     view_mode_button.h
     view_mode_button.cpp)
 

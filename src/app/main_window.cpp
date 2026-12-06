@@ -23,12 +23,15 @@ constexpr int kStatusBarHeight = 22;
 } // namespace
 
 MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
-                       core::PaneList &leftList, core::PaneList &rightList, QWidget *parent)
+                       core::PaneList &leftList, core::PaneList &rightList,
+                       core::PaneTree &leftTree, core::PaneTree &rightTree, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
     , m_leftList(leftList)
     , m_rightList(rightList)
+    , m_leftTree(leftTree)
+    , m_rightTree(rightTree)
 {
     setWindowTitle(tr("DUO"));
 
@@ -141,8 +144,8 @@ QWidget *MainWindow::createPanes()
     m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
     m_panesLayout->setContentsMargins(4, 4, 4, 4);
     m_panesLayout->setSpacing(4);
-    m_left = new PaneWidget(m_state, m_leftList, panes);
-    m_right = new PaneWidget(m_state, m_rightList, panes);
+    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, panes);
+    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, panes);
     m_panesLayout->addWidget(m_left, 1);
     m_panesLayout->addWidget(m_right, 1);
     return panes;

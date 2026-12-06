@@ -4,7 +4,7 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="145"/>
+        <location filename="../src/app/pane_widget.cpp" line="220"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Reading... %n object</numerusform>
@@ -12,7 +12,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="148"/>
+        <location filename="../src/app/pane_widget.cpp" line="223"/>
         <source>%n object(s)</source>
         <translation>
             <numerusform>%n object</numerusform>
@@ -20,7 +20,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="151"/>
+        <location filename="../src/app/pane_widget.cpp" line="226"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n hidden</numerusform>

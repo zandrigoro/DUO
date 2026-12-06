@@ -7,6 +7,7 @@
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/tree/pane_tree.h"
 #include "font_warmup.h"
 #include "list_probe.h"
 #include "main_window.h"
@@ -52,7 +53,12 @@ int main(int argc, char* argv[])
                                  folderSources);
     duo::core::PaneList rightList(layoutState, duo::core::PaneSide::Right, listSettings,
                                   folderSources);
-    duo::app::MainWindow window(layoutState, listSettings, leftList, rightList);
+    duo::core::PaneTree leftTree(layoutState, duo::core::PaneSide::Left, listSettings,
+                                 folderSources);
+    duo::core::PaneTree rightTree(layoutState, duo::core::PaneSide::Right, listSettings,
+                                  folderSources);
+    duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
+                                rightTree);
     duo::app::installStartupProbe(window);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
