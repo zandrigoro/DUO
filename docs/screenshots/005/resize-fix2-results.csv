@@ -1,0 +1,7 @@
+edge,step_px,run,captures,mismatched,mismatched_pct,worst_px,other_edge_worst_px,see_through_captures,widest_strip_px,garbled,rest_gap,release_gap,drag_ms,speed_px_s
+right,10,1,26,0,0,0,0,0,0,0,8,8,558.473,1074.36
+right,10,2,26,0,0,0,0,0,0,0,8,8,553.264,1084.47
+right,10,3,26,0,0,0,0,0,0,0,8,8,565.468,1061.07
+left,10,1,26,0,0,0,0,0,0,0,8,8,565.196,1061.58
+left,10,2,26,0,0,0,0,0,0,0,8,8,564.69,1062.53
+left,10,3,26,0,0,0,0,0,0,0,8,8,563.34,1065.08

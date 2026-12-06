@@ -2,9 +2,12 @@
 #include <QLocale>
 #include <QTranslator>
 
+#include <memory>
+
 #include "font_warmup.h"
 #include "main_window.h"
 #include "startup_probe.h"
+#include "titlebar_fonts.h"
 
 int main(int argc, char* argv[])
 {
@@ -28,10 +31,17 @@ int main(int argc, char* argv[])
         QCoreApplication::installTranslator(&translator);
     }
 
+    // Windows: keeps a one-time scan of all installed fonts out of the first maximize
+    // (see titlebar_fonts.h). Fallback when that is not possible: do the scan early in a
+    // background thread (font_warmup.h).
+    const bool titleBarFontsExact = duo::app::registerTitleBarFonts();
+
     duo::app::MainWindow window;
     duo::app::installStartupProbe(window);
-    // Windows: moves a one-time font scan off the first maximize (see font_warmup.h).
-    duo::app::FontWarmup fontWarmup(window);
+    std::unique_ptr<duo::app::FontWarmup> fontWarmup;
+    if (!titleBarFontsExact) {
+        fontWarmup = std::make_unique<duo::app::FontWarmup>(window);
+    }
     window.show();
     return QApplication::exec();
 }
