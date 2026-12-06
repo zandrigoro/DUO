@@ -1,0 +1,454 @@
+#include <QElapsedTimer>
+#include <QFile>
+#include <QPromise>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimeZone>
+
+#include <memory>
+#include <vector>
+
+#include "duo/core/folders/folder_source_registry.h"
+#include "duo/core/layout/window_layout_state.h"
+#include "duo/core/list/file_list_model.h"
+#include "duo/core/list/list_settings.h"
+#include "duo/core/list/pane_list.h"
+#include "test_support.h"
+
+using namespace duo::core;
+
+namespace {
+
+const QDateTime kT1(QDate(2024, 1, 1), QTime(10, 0), QTimeZone::UTC);
+const QDateTime kT2(QDate(2024, 6, 1), QTime(10, 0), QTimeZone::UTC);
+const QDateTime kT3(QDate(2025, 1, 1), QTime(10, 0), QTimeZone::UTC);
+
+FolderItem file(const QString &name, std::optional<qint64> size = 0, QDateTime modified = kT1,
+                bool hidden = false)
+{
+    FolderItem item;
+    item.name = name;
+    item.size = size;
+    item.lastModifiedUtc = modified;
+    item.isHidden = hidden;
+    return item;
+}
+
+FolderItem folder(const QString &name, QDateTime modified = kT1)
+{
+    FolderItem item;
+    item.name = name;
+    item.isFolder = true;
+    item.lastModifiedUtc = modified;
+    return item;
+}
+
+QStringList namesOf(const FileListModel &model)
+{
+    QStringList names;
+    for (int row = 0; row < model.rowCount(); ++row)
+        names << model.itemAt(row).name;
+    return names;
+}
+
+QStringList sorted(const QList<FolderItem> &items, FileListColumn column, SortDirection direction,
+                   const QLocale &locale = QLocale(QLocale::English))
+{
+    FileListModel model;
+    model.setShowHidden(true);
+    model.setSort(SortState{fileListColumnId(column), direction});
+    model.setListing(prepareListing(items, locale));
+    return namesOf(model);
+}
+
+bool writeFile(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly);
+}
+
+Workspace workspaceWith(const QString &leftPath, const QString &rightPath)
+{
+    const auto pane = [](const QString &path) {
+        TabSet set;
+        set.tabs.emplace_back(FolderTarget{path});
+        PaneState state;
+        state.tabSets.push_back(std::move(set));
+        return state;
+    };
+    Workspace workspace;
+    workspace.left = pane(leftPath);
+    workspace.right = pane(rightPath);
+    return workspace;
+}
+
+// A folder source whose read never ends on its own: the test sees whether it was canceled.
+class PendingSource final : public FolderSource
+{
+public:
+    PendingSource(Target target, std::vector<std::shared_ptr<QPromise<FolderReadResult>>> &log)
+        : m_target(std::move(target)), m_log(log)
+    {
+    }
+    const Target &target() const override { return m_target; }
+    FolderCapabilities capabilities() const override { return {}; }
+    QFuture<FolderReadResult> read() override
+    {
+        auto promise = std::make_shared<QPromise<FolderReadResult>>();
+        promise->start();
+        m_log.push_back(promise);
+        return promise->future();
+    }
+    QFuture<FolderReadResult> refresh() override { return read(); }
+
+private:
+    Target m_target;
+    std::vector<std::shared_ptr<QPromise<FolderReadResult>>> &m_log;
+};
+
+class PendingProvider final : public FolderSourceProvider
+{
+public:
+    mutable std::vector<std::shared_ptr<QPromise<FolderReadResult>>> reads;
+
+    bool canOpen(const Target &target) const override
+    {
+        return target.kind() == TargetKind::Folder;
+    }
+    std::unique_ptr<FolderSource> open(const Target &target) const override
+    {
+        return std::make_unique<PendingSource>(target, reads);
+    }
+};
+
+} // namespace
+
+class TestFileList : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void sortsByEachColumnInBothDirections()
+    {
+        const QList<FolderItem> items = {
+            file(QStringLiteral("b.dat"), 10, kT3), file(QStringLiteral("a.txt"), 30, kT2),
+            file(QStringLiteral("c"), 20, kT1),     folder(QStringLiteral("zdir"), kT1),
+            folder(QStringLiteral("adir"), kT3),
+        };
+        const auto asc = SortDirection::Ascending;
+        const auto desc = SortDirection::Descending;
+        QCOMPARE(sorted(items, FileListColumn::Name, asc),
+                 QStringList({"adir", "zdir", "a.txt", "b.dat", "c"}));
+        QCOMPARE(sorted(items, FileListColumn::Name, desc),
+                 QStringList({"zdir", "adir", "c", "b.dat", "a.txt"}));
+        // Folders have no size: they keep name order.
+        QCOMPARE(sorted(items, FileListColumn::Size, asc),
+                 QStringList({"adir", "zdir", "b.dat", "c", "a.txt"}));
+        QCOMPARE(sorted(items, FileListColumn::Size, desc),
+                 QStringList({"adir", "zdir", "a.txt", "c", "b.dat"}));
+        // "c" has no extension: an empty value, last in both directions.
+        QCOMPARE(sorted(items, FileListColumn::Type, asc),
+                 QStringList({"adir", "zdir", "b.dat", "a.txt", "c"}));
+        QCOMPARE(sorted(items, FileListColumn::Type, desc),
+                 QStringList({"adir", "zdir", "a.txt", "b.dat", "c"}));
+        QCOMPARE(sorted(items, FileListColumn::Modified, asc),
+                 QStringList({"zdir", "adir", "c", "a.txt", "b.dat"}));
+        QCOMPARE(sorted(items, FileListColumn::Modified, desc),
+                 QStringList({"adir", "zdir", "b.dat", "a.txt", "c"}));
+    }
+
+    void foldersAreFirstInBothDirections()
+    {
+        const QList<FolderItem> items = {file(QStringLiteral("a"), 1), folder(QStringLiteral("z")),
+                                         file(QStringLiteral("0"), 2), folder(QStringLiteral("b"))};
+        for (int c = 0; c < kFileListColumnCount; ++c) {
+            for (const auto direction : {SortDirection::Ascending, SortDirection::Descending}) {
+                const QStringList names =
+                    sorted(items, static_cast<FileListColumn>(c), direction);
+                QVERIFY2(names.indexOf("z") < 2 && names.indexOf("b") < 2,
+                         qPrintable(names.join(',')));
+            }
+        }
+    }
+
+    void tiesAreBrokenByName()
+    {
+        const QList<FolderItem> items = {file(QStringLiteral("c.txt"), 5),
+                                         file(QStringLiteral("a.txt"), 5),
+                                         file(QStringLiteral("b.txt"), 5)};
+        QCOMPARE(sorted(items, FileListColumn::Size, SortDirection::Descending),
+                 QStringList({"a.txt", "b.txt", "c.txt"}));
+    }
+
+    void namesHaveNaturalNumberOrder()
+    {
+        const QList<FolderItem> items = {file(QStringLiteral("file10")),
+                                         file(QStringLiteral("file2")),
+                                         file(QStringLiteral("File1")),
+                                         file(QStringLiteral("file1a"))};
+        QCOMPARE(sorted(items, FileListColumn::Name, SortDirection::Ascending),
+                 QStringList({"File1", "file1a", "file2", "file10"}));
+    }
+
+    void ukrainianNamesFollowTheUkrainianAlphabet()
+    {
+        const QList<FolderItem> items = {
+            file(QStringLiteral("ї.txt")), file(QStringLiteral("є.txt")),
+            file(QStringLiteral("и.txt")), file(QStringLiteral("і.txt")),
+            file(QStringLiteral("ж.txt")), file(QStringLiteral("е.txt")),
+            file(QStringLiteral("ґ.txt")), file(QStringLiteral("г.txt")),
+            file(QStringLiteral("й.txt")),
+        };
+        QCOMPARE(sorted(items, FileListColumn::Name, SortDirection::Ascending,
+                        QLocale(QLocale::Ukrainian, QLocale::Ukraine)),
+                 QStringList({"г.txt", "ґ.txt", "е.txt", "є.txt", "ж.txt", "и.txt", "і.txt",
+                              "ї.txt", "й.txt"}));
+    }
+
+    void composedAndDecomposedNamesSortTogether()
+    {
+        const QString composed = QStringLiteral("йа.txt"); // U+0439
+        // и + U+0306 (combining breve) + б
+        const QString decomposed = QString::fromUtf8("\xD0\xB8\xCC\x86\xD0\xB1.txt");
+        QVERIFY(decomposed.normalized(QString::NormalizationForm_C).startsWith(QStringLiteral("й")));
+        // Without normalization the decomposed name could sort with the "и" names.
+        const QList<FolderItem> items = {file(QStringLiteral("иб.txt")), file(decomposed),
+                                         file(QStringLiteral("ка.txt")), file(composed),
+                                         file(QStringLiteral("ия.txt"))};
+        const QStringList names = sorted(items, FileListColumn::Name, SortDirection::Ascending,
+                                         QLocale(QLocale::Ukrainian, QLocale::Ukraine));
+        QCOMPARE(names, QStringList({"иб.txt", "ия.txt", composed, decomposed, "ка.txt"}));
+    }
+
+    void emptyValuesAreLast()
+    {
+        FolderItem unknown = file(QStringLiteral("unknown"), std::nullopt, QDateTime());
+        const QList<FolderItem> items = {unknown, file(QStringLiteral("x.txt"), 5, kT1),
+                                         file(QStringLiteral("y.txt"), 7, kT2)};
+        for (const auto column : {FileListColumn::Size, FileListColumn::Type,
+                                  FileListColumn::Modified}) {
+            for (const auto direction : {SortDirection::Ascending, SortDirection::Descending})
+                QCOMPARE(sorted(items, column, direction).last(), QStringLiteral("unknown"));
+        }
+    }
+
+    void displayFollowsTheLocale()
+    {
+        FileListModel model;
+        model.setDisplayLocale(QLocale(QLocale::German, QLocale::Germany));
+        model.setTexts({{"N", "S", "T", "M"}, QStringLiteral("Folder"), QStringLiteral("File")});
+        model.setListing(prepareListing({folder(QStringLiteral("dir")),
+                                         file(QStringLiteral("big.tar.gz"), 1234567, kT2),
+                                         file(QStringLiteral("README"), 0, kT2)},
+                                        QLocale(QLocale::English)));
+        const auto text = [&](int row, FileListColumn column) {
+            return model.data(model.index(row, static_cast<int>(column))).toString();
+        };
+        QCOMPARE(text(0, FileListColumn::Size), QString());
+        QCOMPARE(text(0, FileListColumn::Type), QStringLiteral("Folder"));
+        QCOMPARE(text(1, FileListColumn::Name), QStringLiteral("big.tar.gz"));
+        QCOMPARE(text(1, FileListColumn::Size), QStringLiteral("1.234.567"));
+        QCOMPARE(text(1, FileListColumn::Type), QStringLiteral("GZ"));
+        QCOMPARE(text(2, FileListColumn::Type), QStringLiteral("File"));
+        QCOMPARE(text(1, FileListColumn::Modified),
+                 QLocale(QLocale::German, QLocale::Germany)
+                     .toString(kT2.toLocalTime(), QLocale::ShortFormat));
+        QCOMPARE(model.data(model.index(1, 1), FileListModel::RawValueRole).toLongLong(), 1234567);
+        QCOMPARE(model.data(model.index(1, 3), FileListModel::RawValueRole).toDateTime(), kT2);
+        QCOMPARE(model.headerData(2, Qt::Horizontal).toString(), QStringLiteral("T"));
+        QCOMPARE(fileTypeOf(QStringLiteral(".profile")), QString());
+        QCOMPARE(fileTypeOf(QStringLiteral("name.")), QString());
+    }
+
+    void hiddenFilterAndFocus()
+    {
+        FileListModel model;
+        model.setListing(prepareListing({file(QStringLiteral("a")),
+                                         file(QStringLiteral("b"), 0, kT1, true),
+                                         file(QStringLiteral("c"))},
+                                        QLocale(QLocale::English)));
+        QCOMPARE(namesOf(model), QStringList({"a", "c"}));
+        QCOMPARE(model.hiddenNotShownCount(), qsizetype(1));
+        QCOMPARE(model.totalCount(), qsizetype(3));
+
+        model.setFocusedRow(1); // "c"
+        model.setShowHidden(true);
+        QCOMPARE(namesOf(model), QStringList({"a", "b", "c"}));
+        QCOMPARE(model.hiddenNotShownCount(), qsizetype(0));
+        QCOMPARE(model.focusedRow(), 2); // still "c"
+
+        model.setFocusedRow(1); // "b", hidden
+        model.setShowHidden(false);
+        QCOMPARE(model.focusedRow(), 0); // "b" is gone: the first row
+
+        model.setFocusedRow(1);
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        model.setSort(SortState{QStringLiteral("name"), SortDirection::Descending});
+        QCOMPARE(resets.size(), 1);
+        QCOMPARE(namesOf(model), QStringList({"c", "a"}));
+        QCOMPARE(model.focusedRow(), 0); // "c" followed the sort
+        model.setSort(SortState{QStringLiteral("name"), SortDirection::Descending});
+        QCOMPARE(resets.size(), 1); // no-op
+    }
+
+    void showHiddenUpdatesBothPanes()
+    {
+        QTemporaryDir left;
+        QTemporaryDir right;
+        for (const QTemporaryDir *dir : {&left, &right}) {
+            QVERIFY(writeFile(dir->filePath(QStringLiteral("visible.txt"))));
+            QVERIFY(writeFile(dir->filePath(QStringLiteral(".hidden"))));
+            if (duo::tests::isWindows())
+                QVERIFY(duo::tests::runWindowsCommand(
+                    {QStringLiteral("attrib"), QStringLiteral("+h"),
+                     QDir::toNativeSeparators(dir->filePath(QStringLiteral(".hidden")))}));
+        }
+        WindowLayoutState state(workspaceWith(left.path(), right.path()));
+        ListSettings settings;
+        const auto registry = FolderSourceRegistry::withBuiltInProviders();
+        PaneList leftList(state, PaneSide::Left, settings, registry);
+        PaneList rightList(state, PaneSide::Right, settings, registry);
+        QTRY_COMPARE(leftList.status(), PaneList::Status::Ready);
+        QTRY_COMPARE(rightList.status(), PaneList::Status::Ready);
+        QCOMPARE(leftList.model()->rowCount(), 1);
+        QCOMPARE(rightList.model()->rowCount(), 1);
+        QCOMPARE(leftList.model()->hiddenNotShownCount(), qsizetype(1));
+
+        QSignalSpy leftStatus(&leftList, &PaneList::statusChanged);
+        settings.setShowHidden(true);
+        QCOMPARE(leftList.model()->rowCount(), 2);
+        QCOMPARE(rightList.model()->rowCount(), 2);
+        QCOMPARE(leftStatus.size(), 1);
+        settings.setShowHidden(true); // no-op
+        QCOMPARE(leftStatus.size(), 1);
+        settings.setShowHidden(false);
+        QCOMPARE(leftList.model()->rowCount(), 1);
+        QCOMPARE(rightList.model()->rowCount(), 1);
+    }
+
+    void unavailableFolderShowsTheReason()
+    {
+        QTemporaryDir dir;
+        const QString missing = dir.filePath(QStringLiteral("does-not-exist"));
+        WindowLayoutState state(workspaceWith(missing, dir.path()));
+        ListSettings settings;
+        const auto registry = FolderSourceRegistry::withBuiltInProviders();
+        PaneList list(state, PaneSide::Left, settings, registry);
+        QTRY_COMPARE(list.status(), PaneList::Status::Unavailable);
+        QVERIFY(list.unavailableReason() == UnavailableReason::NotFound);
+        QCOMPARE(list.model()->rowCount(), 0);
+        QCOMPARE(list.folderPath(), missing);
+    }
+
+    void readIsCanceledWhenTheFolderChangesOrThePaneCloses()
+    {
+        FolderSourceRegistry registry;
+        auto provider = std::make_unique<PendingProvider>();
+        PendingProvider *pending = provider.get();
+        registry.add(std::move(provider));
+
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        auto list = std::make_unique<PaneList>(state, PaneSide::Left, settings, registry);
+        QCOMPARE(list->status(), PaneList::Status::Reading);
+        QCOMPARE(pending->reads.size(), std::size_t(1));
+        QVERIFY(!pending->reads[0]->isCanceled());
+
+        state.swapPanes(); // the left pane now shows another tab and folder
+        QCOMPARE(pending->reads.size(), std::size_t(2));
+        QVERIFY(pending->reads[0]->isCanceled());
+        QVERIFY(!pending->reads[1]->isCanceled());
+        QCOMPARE(list->folderPath(), QStringLiteral("/two"));
+
+        state.setActivePane(PaneSide::Right); // no folder change: no new read
+        QCOMPARE(pending->reads.size(), std::size_t(2));
+
+        list.reset(); // pane closed
+        QVERIFY(pending->reads[1]->isCanceled());
+    }
+
+    void readProgressIsReported()
+    {
+        QTemporaryDir dir;
+        for (int i = 0; i < 3000; ++i)
+            QVERIFY(writeFile(dir.filePath(QStringLiteral("f%1").arg(i))));
+        WindowLayoutState state(workspaceWith(dir.path(), dir.path()));
+        ListSettings settings;
+        const auto registry = FolderSourceRegistry::withBuiltInProviders();
+        PaneList list(state, PaneSide::Left, settings, registry);
+        QTRY_COMPARE(list.status(), PaneList::Status::Ready);
+        QCOMPARE(list.readProgress(), qsizetype(3000));
+        QCOMPARE(list.model()->rowCount(), 3000);
+    }
+
+    void sortAndWidthGoIntoTheViewStateOnce()
+    {
+        FolderSourceRegistry registry; // nothing is read
+        WindowLayoutState state(workspaceWith(QStringLiteral("/one"), QStringLiteral("/two")));
+        ListSettings settings;
+        PaneList list(state, PaneSide::Left, settings, registry);
+        QSignalSpy tabViews(&state, &WindowLayoutState::tabViewChanged);
+        QSignalSpy layout(&state, &WindowLayoutState::changed);
+        QSignalSpy views(&list, &PaneList::viewChanged);
+
+        list.sortBy(FileListColumn::Size);
+        QCOMPARE(tabViews.size(), 1);
+        QCOMPARE(views.size(), 1);
+        const SortState sizeAscending{QStringLiteral("size"), SortDirection::Ascending};
+        QCOMPARE(state.activeTab(PaneSide::Left)->view().sort, sizeAscending);
+        QCOMPARE(list.model()->sort().column, QStringLiteral("size"));
+
+        list.sortBy(FileListColumn::Size); // second click reverses
+        QCOMPARE(tabViews.size(), 2);
+        QCOMPARE(state.activeTab(PaneSide::Left)->view().sort.direction,
+                 SortDirection::Descending);
+        QCOMPARE(list.model()->sort().direction, SortDirection::Descending);
+
+        list.setColumnWidth(FileListColumn::Name, 240);
+        QCOMPARE(tabViews.size(), 3);
+        QCOMPARE(list.columnWidth(FileListColumn::Name), 240);
+        list.setColumnWidth(FileListColumn::Name, 240); // no-op
+        QCOMPARE(tabViews.size(), 3);
+        list.setColumnWidth(FileListColumn::Name, 250);
+        QCOMPARE(tabViews.size(), 4);
+        QCOMPARE(layout.size(), 0); // the window layout is not touched
+
+        // The right pane's tab is untouched.
+        QCOMPARE(state.activeTab(PaneSide::Right)->view(), ViewState{});
+    }
+
+    void sortOf100000RowsIsFast()
+    {
+        QList<FolderItem> items;
+        items.reserve(101000);
+        for (int i = 0; i < 1000; ++i)
+            items.append(folder(QStringLiteral("folder%1").arg(i)));
+        for (int i = 0; i < 100000; ++i)
+            items.append(file(QStringLiteral("file%1.txt").arg(i), (i * 7919) % 100003,
+                              kT1.addSecs(i * 37 % 86400)));
+        QElapsedTimer timer;
+        timer.start();
+        PreparedListing listing = prepareListing(items, QLocale::system());
+        const qint64 prepareMs = timer.restart();
+        FileListModel model;
+        model.setListing(std::move(listing));
+        qint64 worst = timer.elapsed();
+        for (const auto *column : {"size", "modified", "type", "name"}) {
+            for (const auto direction : {SortDirection::Descending, SortDirection::Ascending}) {
+                timer.restart();
+                model.setSort(SortState{QString::fromLatin1(column), direction});
+                worst = qMax(worst, timer.elapsed());
+            }
+        }
+        qInfo("prepare (worker thread) %lld ms; longest sort of 101,000 rows %lld ms", prepareMs,
+              worst);
+        QCOMPARE(model.itemAt(1000).name, QStringLiteral("file0.txt"));
+        QCOMPARE(model.itemAt(1002).name, QStringLiteral("file2.txt"));
+        // Generous limit for slow CI machines; the probe measures the real app.
+        QVERIFY2(worst < 200, qPrintable(QString::number(worst)));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestFileList)
+#include "tst_file_list.moc"
