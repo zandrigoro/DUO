@@ -2,3 +2,4 @@
 add_subdirectory(resize-probe)
 add_subdirectory(startup-probe)
 add_subdirectory(list-probe)
+add_subdirectory(tree-probe)

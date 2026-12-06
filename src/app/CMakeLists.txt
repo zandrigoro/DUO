@@ -30,6 +30,8 @@ qt_add_executable(duo
     titlebar_fonts.cpp
     tree_button.h
     tree_button.cpp
+    tree_probe.h
+    tree_probe.cpp
     view_mode_button.h
     view_mode_button.cpp)
 

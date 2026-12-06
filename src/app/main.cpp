@@ -15,6 +15,7 @@
 #include "start_workspace.h"
 #include "startup_probe.h"
 #include "titlebar_fonts.h"
+#include "tree_probe.h"
 
 int main(int argc, char* argv[])
 {
@@ -62,6 +63,7 @@ int main(int argc, char* argv[])
     duo::app::installStartupProbe(window);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
+    duo::app::installTreeProbe(window, layoutState, leftTree);
     std::unique_ptr<duo::app::FontWarmup> fontWarmup;
     if (!titleBarFontsExact) {
         fontWarmup = std::make_unique<duo::app::FontWarmup>(window);

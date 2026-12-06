@@ -1,6 +1,9 @@
 #pragma once
 
+#include <QPersistentModelIndex>
 #include <QTreeView>
+
+#include <vector>
 
 #include "duo/core/tree/pane_tree.h"
 
@@ -40,6 +43,15 @@ private:
     core::PaneTree &m_tree;
     core::FolderTreeModel *m_model;
     QTimer *m_measureTimer = nullptr;
+    // The width measurement in progress: the nodes being walked and the widest row so far.
+    struct MeasureStep
+    {
+        QPersistentModelIndex parent;
+        int depth = 0;
+        int row = 0;
+    };
+    std::vector<MeasureStep> m_measureStack;
+    int m_measureWidest = 0;
     int m_namesWidth = 0; // the widest row: indentation and text
     int m_contentWidth = 0;
     bool m_syncing = false;

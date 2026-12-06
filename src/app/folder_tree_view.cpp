@@ -1,6 +1,7 @@
 #include "folder_tree_view.h"
 
 #include <QGuiApplication>
+#include <QElapsedTimer>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QPainter>
@@ -9,7 +10,6 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 
-#include <functional>
 
 namespace duo::app {
 
@@ -224,32 +224,46 @@ void FolderTreeView::drawBranches(QPainter *painter, const QRect &rect,
 
 void FolderTreeView::scheduleMeasure()
 {
+    // Starts again from the top: the rows may have changed.
+    m_measureStack.clear();
+    m_measureStack.push_back({QModelIndex(), 0, 0});
+    m_measureWidest = 0;
     m_measureTimer->start();
 }
 
 void FolderTreeView::measure()
 {
     // Every shown row (inside expanded nodes), not only those in the viewport, so the width
-    // does not change while scrolling.
+    // does not change while scrolling. Done in slices of a few milliseconds, so a folder with
+    // thousands of subfolders does not stall the window (a structure change starts it again).
+    constexpr qint64 kSliceNs = 8'000'000;
+    QElapsedTimer slice;
+    slice.start();
     const QFontMetrics metrics(font());
     const int indent = indentation();
-    int widest = 0;
-    const std::function<void(const QModelIndex &, int)> visit = [&](const QModelIndex &parent,
-                                                                    int depth) {
-        const int rows = m_model->rowCount(parent);
-        for (int row = 0; row < rows; ++row) {
-            const QModelIndex index = m_model->index(row, 0, parent);
-            int width = (depth + 1) * indent + kTextPadding
-                        + metrics.horizontalAdvance(index.data().toString());
-            if (index.data(FolderTreeModel::IsLinkRole).toBool())
-                width += kLinkMarkWidth;
-            widest = std::max(widest, width);
-            if (isExpanded(index))
-                visit(index, depth + 1);
+    int counted = 0;
+    while (!m_measureStack.empty()) {
+        if (++counted % 256 == 0 && slice.nsecsElapsed() > kSliceNs) {
+            m_measureTimer->start(); // the rest in the next slice
+            return;
         }
-    };
-    visit({}, 0);
-    m_namesWidth = widest;
+        MeasureStep &step = m_measureStack.back();
+        if (step.row >= m_model->rowCount(step.parent)) {
+            m_measureStack.pop_back();
+            continue;
+        }
+        const QModelIndex index = m_model->index(step.row++, 0, step.parent);
+        const int depth = step.depth;
+        int width = (depth + 1) * indent + kTextPadding
+                    + metrics.horizontalAdvance(index.data().toString());
+        if (index.data(FolderTreeModel::IsLinkRole).toBool())
+            width += kLinkMarkWidth;
+        m_measureWidest = std::max(m_measureWidest, width);
+        if (isExpanded(index))
+            m_measureStack.push_back({index, depth + 1, 0}); // invalidates `step`
+    }
+
+    m_namesWidth = m_measureWidest;
     setColumnWidth(0, std::max(m_namesWidth, viewport()->width()));
 
     const int scrollBar = verticalScrollBar()->isVisible() ? verticalScrollBar()->sizeHint().width() : 0;
