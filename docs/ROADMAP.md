@@ -6,8 +6,8 @@ Statuses: [ ] not started, [~] in progress, [x] done.
 ## Core (first release)
 Stack change 2026-12-06: Avalonia replaced by Qt 6 Widgets (C++). Items C0-C2 were done on Avalonia (tasks 001-003) and are redone on Qt.
 - [x] C0 Solution skeleton on Qt: CMake, Core (Qt Core only), App (Qt Widgets), Tests, CI on three OS, translations; live resize and startup measured (task 005, done)
-- [~] C1 Core state model: workspace, tab set, tab, target; folder contract; Platform layer interfaces (port of task 002 ideas, task 006)
-- [ ] C2 Window shell: two panes, three modes chosen by the user only, swap, themes, window layout per SPEC section 5, minimum window 780x560 (port of task 003 ideas)
+- [x] C1 Core state model: workspace, tab set, tab, target; folder contract; Platform layer interfaces (port of task 002 ideas, task 006, done)
+- [~] C2 Window shell: two panes, three modes chosen by the user only, swap, themes, window layout per SPEC section 5, minimum window 780x560 (port of task 003 ideas, task 007)
 - [ ] C3 File list: table and icon views, base columns, hidden files, virtualized list (100k rows smooth), base tree
 - [ ] C4 Navigation: back/forward/up, address bar with segments, vanished-folder recovery, "navigation always in the current tab", refresh of local folders
 - [ ] C5 Tabs: in both panes, new/close/reopen (Ctrl+Shift+T), duplicate to the other pane, scroll and "All tabs" menu; one workspace; restore after restart
