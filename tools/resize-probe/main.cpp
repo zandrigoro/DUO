@@ -419,6 +419,51 @@ std::uintmax_t fileSizeOf(const fs::path& path)
     return error ? 0 : size;
 }
 
+// Times of every frame read while the mouse button was down, over all runs of this session:
+// "frame", "resize", "paint" and the parts DUO writes as name=ms (see src/app/resize_probe.h).
+// Kept in the order DUO writes them.
+std::vector<std::pair<std::string, std::vector<double>>> g_frameParts;
+
+std::vector<double>& framePart(const std::string& name)
+{
+    for (auto& [partName, values] : g_frameParts) {
+        if (partName == name) {
+            return values;
+        }
+    }
+    g_frameParts.emplace_back(name, std::vector<double>{});
+    return g_frameParts.back().second;
+}
+
+double percentile(std::vector<double> values, double p)
+{
+    if (values.empty()) {
+        return 0;
+    }
+    std::sort(values.begin(), values.end());
+    const auto index = static_cast<std::size_t>(p * static_cast<double>(values.size() - 1) + 0.5);
+    return values[std::min(index, values.size() - 1)];
+}
+
+// Prints mean, median, 90th percentile and longest of each frame part (DUO only).
+void printFrameParts()
+{
+    if (g_frameParts.empty()) {
+        return;
+    }
+    std::printf("frame parts while dragging, ms (%zu frames): mean / median / 90 %% / longest\n",
+                g_frameParts.front().second.size());
+    for (const auto& [name, values] : g_frameParts) {
+        double sum = 0;
+        for (const double v : values) {
+            sum += v;
+        }
+        std::printf("  %-12s %6.2f / %6.2f / %6.2f / %6.2f\n", name.c_str(),
+                    values.empty() ? 0.0 : sum / static_cast<double>(values.size()),
+                    percentile(values, 0.5), percentile(values, 0.9), percentile(values, 1.0));
+    }
+}
+
 // Reads the frame lines written between two file sizes.
 void readFrames(const fs::path& path, std::uintmax_t begin, std::uintmax_t end, RunResult& result)
 {
@@ -434,10 +479,22 @@ void readFrames(const fs::path& path, std::uintmax_t begin, std::uintmax_t end, 
         long long wall = 0;
         int width = 0;
         double frameMs = 0;
-        if (fields >> word >> wall >> width >> frameMs && word == "frame") {
+        double resizeMs = 0;
+        double paintMs = 0;
+        if (fields >> word >> wall >> width >> frameMs >> resizeMs >> paintMs && word == "frame") {
             ++result.frames;
             result.framesOver16 += frameMs > 16.0 ? 1 : 0;
             result.longestFrameMs = std::max(result.longestFrameMs, frameMs);
+            framePart("frame").push_back(frameMs);
+            framePart("resize").push_back(resizeMs);
+            framePart("paint").push_back(paintMs);
+            std::string part;
+            while (fields >> part) {
+                const auto equals = part.find('=');
+                if (equals != std::string::npos) {
+                    framePart(part.substr(0, equals)).push_back(std::stod(part.substr(equals + 1)));
+                }
+            }
         }
     }
 }
@@ -955,6 +1012,8 @@ int wmain(int argc, wchar_t** argv)
             }
         }
     }
+
+    printFrameParts();
 
     DestroyWindow(backdrop);
     PostMessageW(window, WM_CLOSE, 0, 0);

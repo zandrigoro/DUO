@@ -27,7 +27,8 @@ int main(int argc, char* argv[])
     }
 #endif
 
-    QApplication app(argc, argv);
+    // A plain QApplication unless the resize probe asks for frame timing (resize_probe.h).
+    const std::unique_ptr<QApplication> app = duo::app::createApplication(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("DUO"));
 
     // The UI follows the system UI language; English when no translation matches.
