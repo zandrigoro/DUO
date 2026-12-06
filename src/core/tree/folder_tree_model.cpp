@@ -26,7 +26,6 @@ struct FolderTreeModel::Node
     QString label; // volumes
     QString path;  // the path in the tree (through links)
     QString norm;  // `path` in the form paths are compared in
-    QString realPath; // links resolved (for the loop check); empty while unknown
     bool hidden = false;
     bool link = false;
     bool readOnce = false;
@@ -90,7 +89,7 @@ NodeKind kindOf(TreeRootKind kind)
 
 // Runs on a worker thread.
 TreeRead prepareTreeRead(const FolderReadResult &result, const QString &path, bool isLink,
-                         const QStringList &ancestorRealPaths, const QLocale &locale)
+                         const QStringList &ancestorPaths, const QLocale &locale)
 {
     TreeRead read;
     if (isLink) {
@@ -100,7 +99,13 @@ TreeRead prepareTreeRead(const FolderReadResult &result, const QString &path, bo
         read.realPath = QDir::cleanPath(real);
         const QString target = TargetComparer::standard().normalizedPath(read.realPath);
         const Qt::CaseSensitivity cs = caseFor(target);
-        for (const QString &ancestor : ancestorRealPaths) {
+        for (const QString &ancestorPath : ancestorPaths) {
+            // The ancestors are compared by their canonical paths too: a link in the path
+            // above them (macOS /var -> /private/var, a linked home, a tree root reached
+            // through a link) would otherwise hide the loop (task 012-fix-2).
+            const QString canonical = QFileInfo(ancestorPath).canonicalFilePath();
+            const QString ancestor = TargetComparer::standard().normalizedPath(
+                canonical.isEmpty() ? ancestorPath : QDir::cleanPath(canonical));
             // The link leads to an ancestor, or to a folder that contains one: following it
             // would come back here.
             if (isSameOrInside(ancestor, target, cs)) {
@@ -279,7 +284,6 @@ void FolderTreeModel::setRoots(const QList<TreeRoot> &roots)
         node->kind = kindOf(root.kind);
         node->path = root.path;
         node->norm = TargetComparer::standard().normalizedPath(root.path);
-        node->realPath = root.path;
         node->label = root.label;
         node->row = static_cast<int>(m_rootRows.size());
         m_rootRows.push_back(node.get());
@@ -429,7 +433,7 @@ void FolderTreeModel::startRead(Node *node)
 
     QStringList ancestors;
     for (const Node *a = node->parent; a; a = a->parent)
-        ancestors.append(a->realPath.isEmpty() ? a->path : a->realPath);
+        ancestors.append(a->path);
 
     ++m_readsStarted;
     PendingRead pending;
@@ -482,8 +486,6 @@ void FolderTreeModel::applyRead(Node *node, TreeRead read)
         node->reading = false;
         node->readOnce = true;
     }
-    if (!read.realPath.isEmpty())
-        node->realPath = read.realPath;
 
     // Children that are still there keep their nodes (and their expanded branches).
     const Qt::CaseSensitivity cs = caseFor(node->norm);
@@ -491,7 +493,6 @@ void FolderTreeModel::applyRead(Node *node, TreeRead read)
     for (std::size_t i = 0; i < node->all.size(); ++i)
         oldByKey.insert(node->all[i]->key, i);
 
-    const QString base = node->realPath.isEmpty() ? node->path : node->realPath;
     std::vector<std::unique_ptr<Node>> all;
     all.reserve(static_cast<std::size_t>(read.children.size()));
     for (const TreeRead::Child &child : std::as_const(read.children)) {
@@ -510,8 +511,6 @@ void FolderTreeModel::applyRead(Node *node, TreeRead read)
         childNode->name = child.name;
         childNode->hidden = child.isHidden;
         childNode->link = child.isLink;
-        if (!child.isLink)
-            childNode->realPath = joinPath(base, child.name);
         all.push_back(std::move(childNode));
     }
 

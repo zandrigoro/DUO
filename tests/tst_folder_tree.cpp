@@ -360,16 +360,29 @@ private slots:
         QCOMPARE(model.selectedPath(), dir.path() + QStringLiteral("/a"));
     }
 
+    void linkBackToAncestorIsNotFollowed_data()
+    {
+        QTest::addColumn<bool>("rootThroughLink");
+        QTest::newRow("plain") << false;
+        // The tree root is reached through a link (as macOS /var -> /private/var).
+        QTest::newRow("root-through-link") << true;
+    }
+
     void linkBackToAncestorIsNotFollowed()
     {
+        QFETCH(bool, rootThroughLink);
         QTemporaryDir dir;
-        const QString root = dir.path();
-        QVERIFY(makeFolder(root + QStringLiteral("/a/b")));
-        QVERIFY(makeFolder(root + QStringLiteral("/target/t1")));
-        if (!duo::tests::makeSymbolicLink(root, root + QStringLiteral("/a/b/loop"))
-            || !duo::tests::makeSymbolicLink(root + QStringLiteral("/target"),
-                                             root + QStringLiteral("/a/fine")))
+        const QString base = dir.path();
+        const QString real = base + QStringLiteral("/real");
+        const QString via = base + QStringLiteral("/via");
+        QVERIFY(makeFolder(real + QStringLiteral("/a/b")));
+        QVERIFY(makeFolder(real + QStringLiteral("/target/t1")));
+        if (!duo::tests::makeSymbolicLink(real, real + QStringLiteral("/a/b/loop"))
+            || !duo::tests::makeSymbolicLink(real + QStringLiteral("/target"),
+                                             real + QStringLiteral("/a/fine"))
+            || (rootThroughLink && !duo::tests::makeSymbolicLink(real, via)))
             QSKIP("Symbolic links cannot be created here");
+        const QString root = rootThroughLink ? via : real;
 
         FolderTreeModel model(m_registry);
         expandRoot(model, root);
@@ -397,10 +410,11 @@ private slots:
         QVERIFY(!model.hasChildren(loopAfter));
 
         // Remove the links themselves, so the folder can be cleaned up.
-        QDir().rmdir(root + QStringLiteral("/a/b/loop"));
-        QDir().rmdir(root + QStringLiteral("/a/fine"));
-        QFile::remove(root + QStringLiteral("/a/b/loop"));
-        QFile::remove(root + QStringLiteral("/a/fine"));
+        for (const QString &link : {real + QStringLiteral("/a/b/loop"),
+                                    real + QStringLiteral("/a/fine"), via}) {
+            QDir().rmdir(link);
+            QFile::remove(link);
+        }
     }
 
     void stateIsPerPaneAndSharedByTabs()
