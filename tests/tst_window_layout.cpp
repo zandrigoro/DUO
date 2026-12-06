@@ -57,44 +57,98 @@ private slots:
     void defaults()
     {
         const WindowLayoutState state(makeWorkspace());
-        QCOMPARE(state.mode(), PaneLayoutMode::SideBySide);
+        QCOMPARE(state.layout(), PaneLayout::SideBySide);
+        QCOMPARE(state.onePane(), false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::SideBySide);
         QCOMPARE(state.activePane(), PaneSide::Left);
         QCOMPARE(state.theme(), ThemeChoice::System);
         QCOMPARE(state.workspace().name, QStringLiteral("test"));
     }
 
-    void cycleOrderIsSideBySideStackedOne()
+    void toggleLayoutSwitchesSideBySideAndStacked()
     {
-        QCOMPARE(nextPaneLayoutMode(PaneLayoutMode::SideBySide), PaneLayoutMode::Stacked);
-        QCOMPARE(nextPaneLayoutMode(PaneLayoutMode::Stacked), PaneLayoutMode::One);
-        QCOMPARE(nextPaneLayoutMode(PaneLayoutMode::One), PaneLayoutMode::SideBySide);
-
         WindowLayoutState state(makeWorkspace());
         QSignalSpy spy(&state, &WindowLayoutState::changed);
-        state.cycleMode();
-        QCOMPARE(state.mode(), PaneLayoutMode::Stacked);
-        state.cycleMode();
-        QCOMPARE(state.mode(), PaneLayoutMode::One);
-        state.cycleMode();
-        QCOMPARE(state.mode(), PaneLayoutMode::SideBySide);
-        QCOMPARE(spy.count(), 3);
+        state.toggleLayout();
+        QCOMPARE(state.layout(), PaneLayout::Stacked);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
+        QCOMPARE(spy.count(), 1);
+        state.toggleLayout();
+        QCOMPARE(state.layout(), PaneLayout::SideBySide);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::SideBySide);
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(state.onePane(), false);
     }
 
-    // The mode is only what the user chose: no other operation changes it.
-    void modeNeverChangesOnItsOwn()
+    void onePaneOffReturnsTheChosenLayout()
     {
         WindowLayoutState state(makeWorkspace());
-        state.cycleMode(); // stacked
-        state.swapPanes();
+        state.setOnePane(true);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::One);
+        QCOMPARE(state.layout(), PaneLayout::SideBySide);
+        state.setOnePane(false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::SideBySide);
+
+        state.toggleLayout(); // stacked
+        state.toggleOnePane();
+        QCOMPARE(state.onePane(), true);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::One);
+        state.toggleOnePane();
+        QCOMPARE(state.onePane(), false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
+    }
+
+    void layoutChangeWhileOnePaneIsOnIsRemembered()
+    {
+        WindowLayoutState state(makeWorkspace());
+        state.setOnePane(true);
+        QSignalSpy spy(&state, &WindowLayoutState::changed);
+        state.toggleLayout();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::One); // still one pane
+        QCOMPARE(state.layout(), PaneLayout::Stacked);
+        state.setOnePane(false);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::Stacked);
+    }
+
+    void onePaneNotifiesOnceAndNotOnNoOp()
+    {
+        WindowLayoutState state(makeWorkspace());
+        QSignalSpy spy(&state, &WindowLayoutState::changed);
+        state.setOnePane(false); // already off
+        QCOMPARE(spy.count(), 0);
+        state.setOnePane(true);
+        QCOMPARE(spy.count(), 1);
+        state.setOnePane(true);
+        QCOMPARE(spy.count(), 1);
+        state.toggleOnePane();
+        QCOMPARE(spy.count(), 2);
+    }
+
+    // Layout and "One pane" do not touch the panes or the active pane, and the other
+    // operations do not touch layout or "One pane".
+    void layoutAndOnePaneAreIndependentOfSwapAndActivePane()
+    {
+        WindowLayoutState state(makeWorkspace());
         state.setActivePane(PaneSide::Right);
-        state.setTheme(ThemeChoice::Dark);
+        const QList<QUuid> leftIds = setIds(state.pane(PaneSide::Left));
+        const QList<QUuid> rightIds = setIds(state.pane(PaneSide::Right));
+        state.toggleLayout();
+        state.setOnePane(true);
+        state.toggleLayout();
+        state.setOnePane(false);
+        QCOMPARE(state.activePane(), PaneSide::Right);
+        QCOMPARE(setIds(state.pane(PaneSide::Left)), leftIds);
+        QCOMPARE(setIds(state.pane(PaneSide::Right)), rightIds);
+
+        state.toggleLayout(); // stacked
+        state.setOnePane(true);
+        state.swapPanes();
         state.setActivePane(PaneSide::Left);
-        state.swapPanes();
-        QCOMPARE(state.mode(), PaneLayoutMode::Stacked);
-        state.cycleMode(); // one
-        state.setActivePane(PaneSide::Right);
-        state.swapPanes();
-        QCOMPARE(state.mode(), PaneLayoutMode::One);
+        state.setTheme(ThemeChoice::Dark);
+        QCOMPARE(state.layout(), PaneLayout::Stacked);
+        QCOMPARE(state.onePane(), true);
+        QCOMPARE(state.shownMode(), PaneLayoutMode::One);
     }
 
     void swapExchangesContentAndKeepsActivePosition()

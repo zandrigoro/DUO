@@ -14,12 +14,22 @@
         <translation>Меню</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="149"/>
+        <location filename="../src/app/main_window.cpp" line="64"/>
+        <source>Switch between side by side and one above the other</source>
+        <translation>Перемкнути: поруч або одна над одною</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="74"/>
+        <source>Show only the active pane</source>
+        <translation>Показати лише активну панель</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="158"/>
         <source>Side by side</source>
         <translation>Поруч</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="68"/>
+        <location filename="../src/app/main_window.cpp" line="79"/>
         <source>Swap</source>
         <translation>Обмін</translation>
     </message>
@@ -29,57 +39,52 @@
         <translation>Пошук команд</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="64"/>
-        <source>Pane mode: side by side, stacked, one pane</source>
-        <translation>Режим панелей: поруч, одна над одною, одна панель</translation>
-    </message>
-    <message>
-        <location filename="../src/app/main_window.cpp" line="69"/>
+        <location filename="../src/app/main_window.cpp" line="80"/>
         <source>Exchange the content of the two panes</source>
         <translation>Поміняти вміст двох панелей місцями</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="76"/>
+        <location filename="../src/app/main_window.cpp" line="87"/>
         <source>Settings</source>
         <translation>Налаштування</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="97"/>
+        <location filename="../src/app/main_window.cpp" line="108"/>
         <source>As in the system</source>
         <translation>Як у системі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="98"/>
+        <location filename="../src/app/main_window.cpp" line="109"/>
         <source>Light</source>
         <translation>Світла</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="99"/>
+        <location filename="../src/app/main_window.cpp" line="110"/>
         <source>Dark</source>
         <translation>Темна</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="111"/>
+        <location filename="../src/app/main_window.cpp" line="122"/>
         <source>Action bar (acts on the active pane)</source>
         <translation>Панель дій (діє на активну панель)</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="153"/>
-        <source>Stacked</source>
+        <location filename="../src/app/main_window.cpp" line="158"/>
+        <source>One above the other</source>
         <translation>Одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="157"/>
+        <location filename="../src/app/main_window.cpp" line="72"/>
         <source>One pane</source>
         <translation>Одна панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="134"/>
+        <location filename="../src/app/main_window.cpp" line="145"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="135"/>
+        <location filename="../src/app/main_window.cpp" line="146"/>
         <source>Transfers</source>
         <translation>Передачі</translation>
     </message>

@@ -38,7 +38,8 @@ private:
 
     core::WindowLayoutState &m_state;
     QPushButton *m_workspaceButton = nullptr;
-    QPushButton *m_modeButton = nullptr;
+    QPushButton *m_layoutButton = nullptr;
+    QPushButton *m_onePaneButton = nullptr;
     QBoxLayout *m_panesLayout = nullptr;
     PaneWidget *m_left = nullptr;
     PaneWidget *m_right = nullptr;

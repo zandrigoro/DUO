@@ -60,10 +60,21 @@ QWidget *MainWindow::createTopBar()
     m_workspaceButton = new QPushButton(bar);
     layout->addWidget(m_workspaceButton);
 
-    m_modeButton = new QPushButton(bar);
-    m_modeButton->setToolTip(tr("Pane mode: side by side, stacked, one pane"));
-    connect(m_modeButton, &QPushButton::clicked, &m_state, &core::WindowLayoutState::cycleMode);
-    layout->addWidget(m_modeButton);
+    m_layoutButton = new QPushButton(bar);
+    m_layoutButton->setToolTip(tr("Switch between side by side and one above the other"));
+    connect(m_layoutButton, &QPushButton::clicked, &m_state,
+            &core::WindowLayoutState::toggleLayout);
+    layout->addWidget(m_layoutButton);
+
+    // Checkable: looks pressed while on. The checked state is set from Core in refresh().
+    // `toggled`, not `clicked`: accessibility Toggle changes the check without a click.
+    // When refresh() sets the check from Core, setOnePane() gets the same value: a no-op.
+    m_onePaneButton = new QPushButton(tr("One pane"), bar);
+    m_onePaneButton->setCheckable(true);
+    m_onePaneButton->setToolTip(tr("Show only the active pane"));
+    connect(m_onePaneButton, &QPushButton::toggled, &m_state,
+            &core::WindowLayoutState::setOnePane);
+    layout->addWidget(m_onePaneButton);
 
     auto *swap = new QPushButton(tr("Swap"), bar);
     swap->setToolTip(tr("Exchange the content of the two panes"));
@@ -143,20 +154,15 @@ void MainWindow::refresh()
 {
     m_workspaceButton->setText(m_state.workspace().name);
 
-    const core::PaneLayoutMode mode = m_state.mode();
-    switch (mode) {
-    case core::PaneLayoutMode::SideBySide:
-        m_modeButton->setText(tr("Side by side"));
+    const bool sideBySide = m_state.layout() == core::PaneLayout::SideBySide;
+    m_layoutButton->setText(sideBySide ? tr("Side by side") : tr("One above the other"));
+    m_onePaneButton->setChecked(m_state.onePane());
+
+    const core::PaneLayoutMode mode = m_state.shownMode();
+    if (mode == core::PaneLayoutMode::SideBySide)
         m_panesLayout->setDirection(QBoxLayout::LeftToRight);
-        break;
-    case core::PaneLayoutMode::Stacked:
-        m_modeButton->setText(tr("Stacked"));
+    else if (mode == core::PaneLayoutMode::Stacked)
         m_panesLayout->setDirection(QBoxLayout::TopToBottom);
-        break;
-    case core::PaneLayoutMode::One:
-        m_modeButton->setText(tr("One pane"));
-        break;
-    }
     const bool one = mode == core::PaneLayoutMode::One;
     const bool leftActive = m_state.activePane() == core::PaneSide::Left;
     m_left->setVisible(!one || leftActive);

@@ -4,19 +4,6 @@
 
 namespace duo::core {
 
-PaneLayoutMode nextPaneLayoutMode(PaneLayoutMode mode)
-{
-    switch (mode) {
-    case PaneLayoutMode::SideBySide:
-        return PaneLayoutMode::Stacked;
-    case PaneLayoutMode::Stacked:
-        return PaneLayoutMode::One;
-    case PaneLayoutMode::One:
-        return PaneLayoutMode::SideBySide;
-    }
-    return PaneLayoutMode::SideBySide;
-}
-
 QString activeFolderPath(const PaneState &pane)
 {
     const int setIndex = pane.activeTabSetIndex;
@@ -42,10 +29,31 @@ const PaneState &WindowLayoutState::pane(PaneSide side) const
     return side == PaneSide::Left ? m_workspace.left : m_workspace.right;
 }
 
-void WindowLayoutState::cycleMode()
+PaneLayoutMode WindowLayoutState::shownMode() const
 {
-    m_mode = nextPaneLayoutMode(m_mode);
+    if (m_onePane)
+        return PaneLayoutMode::One;
+    return m_layout == PaneLayout::SideBySide ? PaneLayoutMode::SideBySide
+                                              : PaneLayoutMode::Stacked;
+}
+
+void WindowLayoutState::toggleLayout()
+{
+    m_layout = m_layout == PaneLayout::SideBySide ? PaneLayout::Stacked : PaneLayout::SideBySide;
     emit changed();
+}
+
+void WindowLayoutState::setOnePane(bool on)
+{
+    if (m_onePane == on)
+        return;
+    m_onePane = on;
+    emit changed();
+}
+
+void WindowLayoutState::toggleOnePane()
+{
+    setOnePane(!m_onePane);
 }
 
 void WindowLayoutState::swapPanes()
