@@ -4,6 +4,10 @@ qt_add_executable(duo
     font_warmup.cpp
     file_list_view.h
     file_list_view.cpp
+    icon_list_view.h
+    icon_list_view.cpp
+    list_icons.h
+    list_icons.cpp
     list_probe.h
     list_probe.cpp
     main_window.h
@@ -15,7 +19,9 @@ qt_add_executable(duo
     startup_probe.h
     startup_probe.cpp
     titlebar_fonts.h
-    titlebar_fonts.cpp)
+    titlebar_fonts.cpp
+    view_mode_button.h
+    view_mode_button.cpp)
 
 set_target_properties(duo PROPERTIES
     WIN32_EXECUTABLE ON

@@ -11,6 +11,8 @@
 
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
+#include "icon_list_view.h"
+#include "view_mode_button.h"
 
 namespace duo::app {
 
@@ -42,27 +44,44 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list, QWi
     body->setSpacing(4);
     m_tree = addPart(body, 1);
 
-    // The list: the table, or a plain text in its place when the folder is unavailable.
+    // The list: the table or the icons (two views on the one model), or a plain text in its
+    // place when the folder is unavailable.
     m_listArea = new QStackedWidget(this);
     m_listView = new FileListView(m_list, m_listArea);
+    m_iconView = new IconListView(m_list, m_listArea);
     m_listMessage = new QLabel(m_listArea);
     m_listMessage->setAlignment(Qt::AlignCenter);
     m_listMessage->setWordWrap(true);
     m_listMessage->setMargin(12);
     m_listMessage->setMinimumWidth(1);
     m_listArea->addWidget(m_listView);
+    m_listArea->addWidget(m_iconView);
     m_listArea->addWidget(m_listMessage);
     body->addWidget(m_listArea, 4);
     layout->addLayout(body, 1);
 
-    m_status = addPart(layout);
+    // The pane status bar: the counts on the left (they may be cut when the pane is narrow),
+    // the view mode button at the right edge (never hidden).
+    auto *statusRow = new QHBoxLayout;
+    statusRow->setSpacing(2);
+    m_status = addPart(statusRow, 1);
+    m_viewModeButton = new ViewModeButton(this);
+    statusRow->addWidget(m_viewModeButton);
+    layout->addLayout(statusRow);
+    connect(m_viewModeButton, &QToolButton::clicked, this, [this] {
+        m_state.setActivePane(m_side);
+        m_list.toggleViewMode();
+    });
 
     // A click into the list (or keyboard focus there) makes this the active pane.
     m_listView->viewport()->installEventFilter(this);
     m_listView->header()->viewport()->installEventFilter(this);
     m_listView->installEventFilter(this);
+    m_iconView->viewport()->installEventFilter(this);
+    m_iconView->installEventFilter(this);
 
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
+    connect(&m_list, &core::PaneList::viewChanged, this, &PaneWidget::refreshList);
     refresh();
 }
 
@@ -78,6 +97,13 @@ QLabel *PaneWidget::addPart(QLayout *layout, int stretch)
     else
         layout->addWidget(label);
     return label;
+}
+
+QAbstractItemView *PaneWidget::currentView() const
+{
+    if (m_list.viewMode() == core::ViewMode::Icons)
+        return m_iconView;
+    return m_listView;
 }
 
 bool PaneWidget::isActive() const
@@ -152,8 +178,36 @@ void PaneWidget::refreshList()
                                + QDir::toNativeSeparators(m_list.folderPath()));
         m_listArea->setCurrentWidget(m_listMessage);
     } else {
-        m_listArea->setCurrentWidget(m_listView);
+        showView(currentView());
     }
+
+    // The button shows the mode a press gives, not the current one.
+    m_viewModeButton->setTarget(m_list.viewMode() == core::ViewMode::Icons
+                                    ? core::ViewMode::Table
+                                    : core::ViewMode::Icons);
+}
+
+void PaneWidget::showView(QAbstractItemView *view)
+{
+    QWidget *previous = m_listArea->currentWidget();
+    if (previous == view)
+        return;
+    const bool hadFocus = previous && previous->hasFocus();
+    // The other view was hidden while the rows changed: it takes the focused object now.
+    // Before it is shown too: showing moves the keyboard focus into it, and a view that gets
+    // the focus without a current item makes the first row current (Qt), which would move
+    // Core's focused object. After: scrolls to it with the real size of the view.
+    const auto restore = [this, view] {
+        if (view == m_iconView)
+            m_iconView->restoreFocus();
+        else
+            m_listView->restoreFocus();
+    };
+    restore();
+    m_listArea->setCurrentWidget(view);
+    restore();
+    if (hadFocus)
+        view->setFocus();
 }
 
 bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
