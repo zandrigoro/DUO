@@ -8,7 +8,7 @@ Stack change 2026-12-06: Avalonia replaced by Qt 6 Widgets (C++). Items C0-C2 we
 - [x] C0 Solution skeleton on Qt: CMake, Core (Qt Core only), App (Qt Widgets), Tests, CI on three OS, translations; live resize and startup measured (task 005, done)
 - [x] C1 Core state model: workspace, tab set, tab, target; folder contract; Platform layer interfaces (port of task 002 ideas, task 006, done)
 - [x] C2 Window shell: two panes, three modes chosen by the user only, swap, themes, window layout per SPEC section 5, minimum window 780x560 (port of task 003 ideas, task 007, done)
-- [~] C3 File list: table and icon views, base columns, hidden files, virtualized list (100k rows smooth), base tree (task 008: table view; icon view and tree in later tasks)
+- [~] C3 File list: table and icon views, base columns, hidden files, virtualized list (100k rows smooth), base tree (task 008: table view, fix 008-fix-1 pending; icon view and tree in later tasks)
 - [ ] C4 Navigation: back/forward/up, address bar with segments, vanished-folder recovery, "navigation always in the current tab", refresh of local folders
 - [ ] C5 Tabs: in both panes, new/close/reopen (Ctrl+Shift+T), duplicate to the other pane, scroll and "All tabs" menu; one workspace; restore after restart
 - [ ] C6 Transfer queue and file operations: copy, move, delete to trash, rename; conflicts shown in the task row; multi-level Ctrl+Z; "New" (folder, txt); "Copy as..."; base selection
