@@ -1,5 +1,6 @@
 #include "file_list_view.h"
 
+#include <QApplication>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QLocale>
@@ -12,17 +13,29 @@ namespace {
 using core::FileListColumn;
 using core::FileListModel;
 
-// Adds a generic folder or file icon to the Name column.
+// The generic folder and file icons, looked up once for all views. On Windows each style
+// icon is a shell lookup (folder ~30 ms, file ~12 ms on a test PC). The first view's
+// constructor does it, before the window is shown: done in the first paint of the rows, it
+// was a UI stall of ~60 ms while a big folder was being read.
+struct ListIcons
+{
+    QIcon folder;
+    QIcon file;
+};
+
+const ListIcons &listIcons()
+{
+    static const ListIcons icons{QApplication::style()->standardIcon(QStyle::SP_DirIcon),
+                                 QApplication::style()->standardIcon(QStyle::SP_FileIcon)};
+    return icons;
+}
+
+// Adds the generic folder or file icon to the Name column.
 // System file icons come later through the Platform layer.
 class FileListDelegate : public QStyledItemDelegate
 {
 public:
-    FileListDelegate(QStyle *style, QObject *parent)
-        : QStyledItemDelegate(parent)
-        , m_folderIcon(style->standardIcon(QStyle::SP_DirIcon))
-        , m_fileIcon(style->standardIcon(QStyle::SP_FileIcon))
-    {
-    }
+    using QStyledItemDelegate::QStyledItemDelegate;
 
 protected:
     void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
@@ -31,14 +44,10 @@ protected:
         if (index.column() != static_cast<int>(FileListColumn::Name))
             return;
         const bool folder = index.data(FileListModel::IsFolderRole).toBool();
-        option->icon = folder ? m_folderIcon : m_fileIcon;
+        option->icon = folder ? listIcons().folder : listIcons().file;
         option->features |= QStyleOptionViewItem::HasDecoration;
         option->decorationSize = QSize(16, 16);
     }
-
-private:
-    QIcon m_folderIcon;
-    QIcon m_fileIcon;
 };
 
 } // namespace
@@ -65,7 +74,8 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setSelectionMode(QAbstractItemView::SingleSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
-    setItemDelegate(new FileListDelegate(style(), this));
+    listIcons(); // see listIcons()
+    setItemDelegate(new FileListDelegate(this));
     setModel(model);
 
     QHeaderView *columns = header();
