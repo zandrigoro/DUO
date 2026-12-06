@@ -172,20 +172,26 @@ FolderTreeView::FolderTreeView(core::PaneTree &tree, QWidget *parent)
     connect(m_model, &FolderTreeModel::revealRequested, this, [this](const QModelIndex &index) {
         if (!index.isValid())
             return;
-        // Vertically into view; horizontally only as far as needed: the names stay readable
-        // from their start when the row fits.
-        const int horizontal = horizontalScrollBar()->value();
-        scrollTo(index, EnsureVisible);
-        horizontalScrollBar()->setValue(horizontal);
-        const QRect item = visualRect(index);
-        if (item.left() < 0 || item.left() + indentation() > viewport()->width())
-            horizontalScrollBar()->setValue(horizontal + item.left() - indentation());
+        m_revealAfterMeasure = true; // the width measurement may add a horizontal scroll bar
+        reveal(index);
     });
     connect(m_model, &QAbstractItemModel::rowsInserted, this, &FolderTreeView::scheduleMeasure);
     connect(m_model, &QAbstractItemModel::rowsRemoved, this, &FolderTreeView::scheduleMeasure);
     connect(m_model, &QAbstractItemModel::modelReset, this, &FolderTreeView::scheduleMeasure);
     connect(m_model, &QAbstractItemModel::layoutChanged, this, &FolderTreeView::scheduleMeasure);
     scheduleMeasure();
+}
+
+void FolderTreeView::reveal(const QModelIndex &index)
+{
+    // Vertically into view; horizontally only as far as needed: the names stay readable
+    // from their start when the row fits.
+    const int horizontal = horizontalScrollBar()->value();
+    scrollTo(index, EnsureVisible);
+    horizontalScrollBar()->setValue(horizontal);
+    const QRect item = visualRect(index);
+    if (item.left() < 0 || item.left() + indentation() > viewport()->width())
+        horizontalScrollBar()->setValue(horizontal + item.left() - indentation());
 }
 
 void FolderTreeView::showSelection()
@@ -216,11 +222,7 @@ void FolderTreeView::drawBranches(QPainter *painter, const QRect &rect,
     // family (titlebar_fonts.h) makes them invisible (task 012); laying out that glyph for
     // every row also cost about 1 ms per frame during a window resize. The arrow is drawn here,
     // the same on every OS: a chevron in the text colour, pointing right when collapsed and
-    // down when expanded. Styles that highlight the branch area of a selected row get that too.
-    if (selectionModel()->isSelected(index)
-        && style()->styleHint(QStyle::SH_ItemView_ShowDecorationSelected, nullptr, this))
-        painter->fillRect(rect, palette().brush(hasFocus() ? QPalette::Active : QPalette::Inactive,
-                                                QPalette::Highlight));
+    // down when expanded. The selection shows on the name only (as the windows11 style does).
     if (!m_model->hasChildren(index))
         return;
     const int indent = indentation();
@@ -292,6 +294,13 @@ void FolderTreeView::measure()
     m_namesWidth = m_measureWidest;
     setColumnWidth(0, m_namesWidth);
     m_cellCache->viewResized();
+    if (m_revealAfterMeasure) {
+        m_revealAfterMeasure = false;
+        updateGeometries(); // the scroll bars for the new width, before scrolling
+        const QModelIndex selected = m_model->selectedIndex();
+        if (selected.isValid())
+            reveal(selected);
+    }
 
     const int scrollBar = verticalScrollBar()->isVisible() ? verticalScrollBar()->sizeHint().width() : 0;
     const int content = m_namesWidth + 2 * frameWidth() + scrollBar;

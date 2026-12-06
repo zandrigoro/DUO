@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QKeyEvent>
+#include <QScrollBar>
 #include <QTimer>
 
 #include <algorithm>
@@ -127,6 +128,16 @@ private:
         }
         if (m_waits > 0 && !m_settled) {
             m_settled = true;
+            // For the picture: a maximized window (a wider tree), the folder at the top of the
+            // tree, so its rows are seen when it opens.
+            if (!qEnvironmentVariableIsEmpty("DUO_TREE_PROBE_GRAB")) {
+                m_view->window()->showMaximized();
+                QTimer::singleShot(500, this, [this] {
+                    m_view->scrollTo(m_tree.model()->indexForPath(m_expand),
+                                     QAbstractItemView::PositionAtTop);
+                    m_view->horizontalScrollBar()->setValue(0);
+                });
+            }
             QTimer::singleShot(1000, this, [this] { startExpand(); });
             return;
         }
@@ -142,6 +153,16 @@ private:
             m_expanding = true;
             log("expand_begin");
             m_view->expand(index); // as a click on the arrow
+            // DUO_TREE_PROBE_GRAB=<file.png>: a picture of the left pane right now, while the
+            // folder is still being read (for the report: the "reading" node).
+            const QString grab = qEnvironmentVariable("DUO_TREE_PROBE_GRAB");
+            if (!grab.isEmpty()) {
+                QWidget *pane = m_view->window()->findChild<PaneWidget *>(QStringLiteral("paneLeft"));
+                const bool reading = m_tree.model()->isReading(index);
+                if (pane && reading)
+                    pane->grab().save(grab);
+                log("grab", reading ? QStringLiteral("reading") : QStringLiteral("too-late"));
+            }
         });
     }
 

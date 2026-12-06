@@ -41,6 +41,7 @@ protected:
 
 private:
     void showSelection();
+    void reveal(const QModelIndex &index);
     void scheduleMeasure();
     void measure();
 
@@ -60,6 +61,7 @@ private:
     int m_namesWidth = 0; // the widest row: indentation and text
     int m_contentWidth = 0;
     bool m_syncing = false;
+    bool m_revealAfterMeasure = false;
 };
 
 } // namespace duo::app

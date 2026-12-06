@@ -14,7 +14,8 @@ class MainWindow;
 // - with DUO_TREE_PROBE_EXPAND=<folder> (a child of the start folder): a memory point, the
 //   folder expanded as by a click on its arrow, "children_shown" when its subfolders are
 //   painted, another memory point, then Page Down in the tree every 16 ms for 5 s with each
-//   frame timed.
+//   frame timed. With DUO_TREE_PROBE_GRAB=<file.png> also a picture of the left pane right
+//   after the expand, while the folder is still being read.
 // Without the variable it does nothing.
 void installTreeProbe(MainWindow &window, const core::WindowLayoutState &state,
                       core::PaneTree &leftTree);
