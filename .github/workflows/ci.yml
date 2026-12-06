@@ -9,6 +9,8 @@ jobs:
   build-test:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # A normal run takes about 3-6 minutes. A hung job fails after 20 instead of running for hours.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -48,8 +50,12 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
+      # A fixed job count: with Makefiles (Linux, macOS) "--parallel" alone means "make -j" with
+      # no limit, which starts every compile at once and can run the runner out of memory (the
+      # Linux build hung twice: "The hosted runner lost communication with the server").
+      # 4 = the CPU count of the standard GitHub runners.
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4
 
       # -V prints every test case and the totals; --no-tests=error fails when no test ran.
       - name: Test
