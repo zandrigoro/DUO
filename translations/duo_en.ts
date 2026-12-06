@@ -2,6 +2,17 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>duo::app::FileListView</name>
+    <message numerus="yes">
+        <location filename="../src/app/file_list_view.cpp" line="102"/>
+        <source>%Ln byte(s)</source>
+        <translation>
+            <numerusform>%Ln byte</numerusform>
+            <numerusform>%Ln bytes</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>duo::app::PaneWidget</name>
     <message numerus="yes">
         <location filename="../src/app/pane_widget.cpp" line="117"/>

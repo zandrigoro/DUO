@@ -4,34 +4,48 @@
 <context>
     <name>duo::app::FileListView</name>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <location filename="../src/app/file_list_view.cpp" line="99"/>
         <source>Name</source>
         <translation>Ім&apos;я</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <location filename="../src/app/file_list_view.cpp" line="99"/>
         <source>Size</source>
         <translation>Розмір</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <location filename="../src/app/file_list_view.cpp" line="99"/>
         <source>Type</source>
         <translation>Тип</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="51"/>
+        <location filename="../src/app/file_list_view.cpp" line="99"/>
         <source>Modified</source>
         <translation>Змінено</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="52"/>
+        <location filename="../src/app/file_list_view.cpp" line="100"/>
         <source>Folder</source>
         <translation>Папка</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="53"/>
+        <location filename="../src/app/file_list_view.cpp" line="101"/>
         <source>File</source>
         <translation>Файл</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/file_list_view.cpp" line="102"/>
+        <source>%Ln byte(s)</source>
+        <translation>
+            <numerusform>%Ln байт</numerusform>
+            <numerusform>%Ln байти</numerusform>
+            <numerusform>%Ln байтів</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="103"/>
+        <source>Size in bytes: %1</source>
+        <translation>Розмір у байтах: %1</translation>
     </message>
 </context>
 <context>

@@ -4,6 +4,8 @@
 #include <QDateTime>
 #include <QHeaderView>
 #include <QLocale>
+#include <QPainter>
+#include <QPainterPath>
 #include <QStyledItemDelegate>
 
 namespace duo::app {
@@ -50,6 +52,43 @@ protected:
     }
 };
 
+// The column header with our own sort mark: Qt 6.12's windows11 style draws no sort
+// indicator, and other styles draw it in different places. A small chevron at the top
+// centre of the sorted column (as in Windows Explorer), pointing up for ascending and down
+// for descending, in the header's text colour, so it follows Light and Dark on every OS.
+class FileListHeader : public QHeaderView
+{
+public:
+    explicit FileListHeader(QWidget *parent)
+        : QHeaderView(Qt::Horizontal, parent)
+    {
+        setSortIndicatorShown(false); // the style's own indicator, where it has one
+    }
+
+protected:
+    void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override
+    {
+        QHeaderView::paintSection(painter, rect, logicalIndex);
+        if (logicalIndex != sortIndicatorSection() || rect.width() < 12)
+            return;
+        const qreal halfWidth = 3.5;
+        const qreal height = 3.5;
+        const qreal centreX = rect.center().x() + 0.5;
+        const qreal top = rect.top() + 2.5;
+        const bool up = sortIndicatorOrder() == Qt::AscendingOrder;
+        QPainterPath chevron;
+        chevron.moveTo(centreX - halfWidth, up ? top + height : top);
+        chevron.lineTo(centreX, up ? top : top + height);
+        chevron.lineTo(centreX + halfWidth, up ? top + height : top);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(palette().color(QPalette::ButtonText), 1.2, Qt::SolidLine,
+                             Qt::RoundCap, Qt::RoundJoin));
+        painter->drawPath(chevron);
+        painter->restore();
+    }
+};
+
 } // namespace
 
 FileListView::FileListView(core::PaneList &list, QWidget *parent)
@@ -59,7 +98,9 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     FileListModel *model = m_list.model();
     model->setTexts({{tr("Name"), tr("Size"), tr("Type"), tr("Modified")},
                      tr("Folder"),
-                     tr("File")});
+                     tr("File"),
+                     [](int bytes) { return tr("%Ln byte(s)", nullptr, bytes); },
+                     tr("Size in bytes: %1")});
 
     // A flat list: no tree decoration, no expanding, one row height for all rows,
     // so the view never measures rows one by one.
@@ -76,13 +117,13 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     listIcons(); // see listIcons()
     setItemDelegate(new FileListDelegate(this));
+    setHeader(new FileListHeader(this));
     setModel(model);
 
     QHeaderView *columns = header();
     columns->setStretchLastSection(false); // a stretched column would change with the window
     columns->setSectionsClickable(true);
     columns->setSectionsMovable(false);
-    columns->setSortIndicatorShown(true);
     columns->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 
     // Queued: the sort resets the model; the header first finishes handling the mouse release.
@@ -141,7 +182,7 @@ void FileListView::applyView()
         if (columns->sectionSize(c) != wanted)
             columns->resizeSection(c, wanted);
     }
-    const core::SortState sort = m_list.model()->sort();
+    const core::SortState sort = m_list.model()->sortState();
     const auto sortColumn = core::fileListColumnFromId(sort.column).value_or(FileListColumn::Name);
     columns->setSortIndicator(static_cast<int>(sortColumn),
                               sort.direction == core::SortDirection::Ascending
