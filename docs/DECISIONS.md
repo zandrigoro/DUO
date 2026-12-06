@@ -17,3 +17,4 @@ Format: date, decision, reason. Newest at the bottom.
 
 ## 2026-12-06: File size in the list as KB/MB (author)
 The Size column shows compact units from the system locale ("121 KB", "4.5 MB"); the exact byte count is in the tooltip. Sorting uses the exact byte count. (Task 008-fix-1.)
+- 2026-12-06 File list Name and extension (author, after the manual check of 008/009, chose on a card): **as in Total Commander**. Name shows the file name without its last extension; a separate narrow "Ext" column shows the extension as written in the name (no capitals added). The Type column is removed. Tiles in icon view keep the full name. Fix: task 009-fix-1.
