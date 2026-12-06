@@ -5,7 +5,7 @@ Roadmap item: C3 (Qt), fix for task 008 (pull request #15, not merged yet)
 Work on the **existing** branch `task/008-file-list-table` and push to pull request #15. First merge `origin/main` into it. Add a section "Fix 1" to `reports/008.md`.
 
 ## Why
-Review of PR #15: Windows numbers are very good, but CI is red on macOS and Linux, and the report asks two questions. The manager's answers are below (the size format is the author's choice; if the author picks the other option, the manager will update this file before you start).
+Review of PR #15: Windows numbers are very good, but CI is red on macOS and Linux, and the report asks two questions. The manager's answers are below (the size format is the author's decision of 2026-12-06, see `docs/DECISIONS.md`).
 
 ## Scope
 1. **macOS build** fails: `file_list_model.h:84`: `FileListModel::sort` hides the overloaded virtual `QAbstractItemModel::sort(int, Qt::SortOrder)` (`-Werror,-Woverloaded-virtual`). Fix it properly (rename the Core method, or `using`, or implement the virtual one), not by turning the warning off.
