@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -43,6 +44,37 @@ constexpr int kOverflowPopup = -2;         // the « list in PaneWidget::m_close
 constexpr int kAllTabsPopup = -3;          // the "All tabs" list in PaneWidget::m_closedPopup
 constexpr int kReplayWindowMs = 250;       // a replayed press comes at once
 
+// The ▾ "All tabs" button. The triangle is painted here in the text colour of the palette:
+// the UI font has no ▾ glyph (its font fallback ran the one-time full font scan before the
+// first paint, about +250 ms at start), and the windows11 style draws no arrow type.
+class AllTabsButton : public QToolButton
+{
+public:
+    using QToolButton::QToolButton;
+
+    QSize sizeHint() const override { return {kGlyph + 12, kGlyph + 6}; }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QToolButton::paintEvent(event); // the hover and pressed panel; no text, no icon
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
+                                         QPalette::WindowText));
+        const QPointF c(width() / 2.0, height() / 2.0 + 1);
+        const qreal w = kGlyph / 2.0;
+        const qreal h = kGlyph / 3.0;
+        painter.drawPolygon(QPolygonF{QPointF(c.x() - w / 2, c.y() - h / 2),
+                                      QPointF(c.x() + w / 2, c.y() - h / 2),
+                                      QPointF(c.x(), c.y() + h / 2)});
+    }
+
+private:
+    static constexpr int kGlyph = 12; // logical pixels, as the refresh button
+};
+
 } // namespace
 
 PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
@@ -71,9 +103,8 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     tabRow->setSpacing(2);
     m_tabBar = new TabBar(this);
     tabRow->addWidget(m_tabBar, 1);
-    m_allTabsButton = new QToolButton(this);
+    m_allTabsButton = new AllTabsButton(this);
     m_allTabsButton->setAutoRaise(true);
-    m_allTabsButton->setText(QStringLiteral("▾"));
     m_allTabsButton->setToolTip(tr("All tabs"));
     m_allTabsButton->setAccessibleName(tr("All tabs"));
     m_allTabsButton->setFocusPolicy(Qt::NoFocus);
