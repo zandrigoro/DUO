@@ -1,6 +1,6 @@
 # 016: Tabs in both panes
 
-Status: todo
+Status: done (PR #36, accepted 2026-12-07)
 Roadmap item: C5 (Tabs), first part. Saving the workspace to disk (tabs and closed tabs restored after a restart) is the next task. Pinned tabs, tab colours, tab sets and several workspaces are Wave 2.
 Depends on: 015 (PR #34)
 
