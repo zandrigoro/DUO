@@ -15,9 +15,16 @@
 #include <vector>
 
 #include "duo/core/targets/target_comparer.h"
+#include "address_field.h"
+#include "folder_popup.h"
 #include "folder_tree_view.h"
 #include "main_window.h"
 #include "pane_widget.h"
+#include "segment_bar.h"
+
+#include <QLineEdit>
+#include <QListView>
+#include <QMouseEvent>
 
 namespace duo::app {
 
@@ -40,6 +47,8 @@ public:
         , m_view(window.pane(core::PaneSide::Left)->treeView())
         , m_file(std::move(path))
         , m_expand(std::move(expand))
+        , m_pane(window.pane(core::PaneSide::Left))
+        , m_dropDownRun(!qEnvironmentVariableIsEmpty("DUO_TREE_PROBE_DROPDOWN"))
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
             qWarning("tree probe: cannot write %s", qPrintable(m_file.fileName()));
@@ -66,16 +75,22 @@ public:
     }
 
 protected:
-    bool eventFilter(QObject *, QEvent *event) override
+    bool eventFilter(QObject *watched, QEvent *event) override
     {
         if (event->type() != QEvent::Paint)
             return false;
+        if (m_popupViewport && watched == m_popupViewport) {
+            dropDownPainted();
+            return false;
+        }
         // Queued: runs after this paint has been handled.
         if (!m_followed && isFollowed()) {
             m_followed = true;
             QTimer::singleShot(0, this, [this] {
                 log("follow_done");
-                if (m_expand.isEmpty())
+                if (m_dropDownRun)
+                    QTimer::singleShot(1000, this, [this] { openDropDown(); });
+                else if (m_expand.isEmpty())
                     QTimer::singleShot(500, this, [this] { finish(); });
                 else
                     QTimer::singleShot(1000, this, [this] { startExpand(); });
@@ -166,6 +181,77 @@ private:
         });
     }
 
+    // The drop-down of the last address segment (the start folder), opened as a press on its
+    // arrow does; then three filter letters typed into its search field.
+    void openDropDown()
+    {
+        SegmentBar *bar = m_pane->addressField()->segmentBar();
+        const int last = bar->count() - 1;
+        const QRect arrow = bar->arrowRect(last);
+        if (last < 0 || arrow.isEmpty()) {
+            log("dropdown_missing");
+            finish();
+            return;
+        }
+        const QPointF at = QRectF(arrow).center();
+        log("dropdown_click");
+        QMouseEvent press(QEvent::MouseButtonPress, at, bar->mapToGlobal(at), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(bar, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, bar->mapToGlobal(at), Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(bar, &release);
+        FolderPopup *popup = m_pane->folderPopup();
+        if (!popup) {
+            log("dropdown_missing");
+            finish();
+            return;
+        }
+        m_popup = popup;
+        m_popupViewport = popup->listView()->viewport();
+        m_popupViewport->installEventFilter(this);
+        m_waitingFor = 0;
+    }
+
+    void dropDownPainted()
+    {
+        core::FolderDropDown *dropDown = m_popup ? m_popup->dropDown() : nullptr;
+        if (!dropDown || m_waitingFor < 0 || dropDown->status() != core::FolderDropDown::Status::Ready)
+            return;
+        const int step = m_waitingFor;
+        m_waitingFor = -1;
+        // Queued: runs after this paint has been handled.
+        QTimer::singleShot(0, this, [this, step, rows = dropDown->rowCount()] {
+            if (step == 0)
+                log("dropdown_shown", QStringLiteral("%1 search_field %2")
+                                          .arg(rows)
+                                          .arg(m_popup->searchField()->isVisible()));
+            else
+                log(QStringLiteral("filter_shown_%1").arg(step).toLatin1().constData(),
+                    QString::number(rows));
+            QTimer::singleShot(700, this, [this, step] { typeFilterLetter(step + 1); });
+        });
+    }
+
+    void typeFilterLetter(int step)
+    {
+        static const QString kLetters = QStringLiteral("999");
+        if (step > kLetters.size() || !m_popup) {
+            if (m_popup)
+                m_popup->close();
+            QTimer::singleShot(300, this, [this] { finish(); });
+            return;
+        }
+        const QString letter = kLetters.mid(step - 1, 1);
+        log(QStringLiteral("filter_key_%1").arg(step).toLatin1().constData(), letter);
+        m_waitingFor = step;
+        QLineEdit *field = m_popup->searchField();
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_9, Qt::NoModifier, letter);
+        QCoreApplication::sendEvent(field, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_9, Qt::NoModifier, letter);
+        QCoreApplication::sendEvent(field, &release);
+    }
+
     void startPageDown()
     {
         m_view->setFocus();
@@ -225,6 +311,11 @@ private:
     FolderTreeView *m_view;
     QFile m_file;
     QString m_expand;
+    PaneWidget *m_pane;
+    bool m_dropDownRun;
+    QPointer<FolderPopup> m_popup;
+    QPointer<QWidget> m_popupViewport;
+    int m_waitingFor = -1; // the step whose paint is awaited (0 = opening); -1 = none
     QPersistentModelIndex m_expandIndex;
     bool m_followed = false;
     bool m_rootsLogged = false;

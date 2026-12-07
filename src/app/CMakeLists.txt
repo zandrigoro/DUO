@@ -10,6 +10,8 @@ qt_add_executable(duo
     font_warmup.cpp
     file_list_view.h
     file_list_view.cpp
+    folder_popup.h
+    folder_popup.cpp
     folder_tree_view.h
     folder_tree_view.cpp
     column_menu.h
@@ -30,6 +32,8 @@ qt_add_executable(duo
     pane_widget.cpp
     resize_probe.h
     resize_probe.cpp
+    segment_bar.h
+    segment_bar.cpp
     start_workspace.h
     start_workspace.cpp
     startup_probe.h

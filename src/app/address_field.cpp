@@ -3,6 +3,10 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QStyle>
+#include <QStyleOptionFrame>
+
+#include "segment_bar.h"
 
 namespace duo::app {
 
@@ -19,6 +23,44 @@ AddressField::AddressField(QWidget *parent)
     m_error->setFrameShape(QFrame::Box);
     m_error->setMargin(3);
     m_error->hide();
+
+    // A sibling laid over the field, not a child: a press on a child that takes no focus would
+    // give the focus to the field (Qt gives it to the nearest parent that takes clicks), which
+    // would switch to edit mode on every click on a segment.
+    m_segments = new SegmentBar(parent ? parent : this);
+    m_segments->setObjectName(QStringLiteral("addressSegments"));
+    connect(m_segments, &SegmentBar::emptyPressed, this, [this] {
+        setFocus(Qt::MouseFocusReason);
+        selectAll();
+    });
+    m_segments->hide();
+    m_segments->raise(); // over the field (its widgets created later do not overlap it)
+}
+
+void AddressField::setSegments(const QStringList &names)
+{
+    m_segments->setNames(names);
+    updateSegmentsLook();
+}
+
+bool AddressField::isShowingSegments() const
+{
+    return m_segments->isVisible();
+}
+
+void AddressField::updateSegmentsLook()
+{
+    // Inside the frame, over the text.
+    QStyleOptionFrame option;
+    initStyleOption(&option);
+    const QRect inner = style()->subElementRect(QStyle::SE_LineEditContents, &option, this);
+    const QRect area = inner.isValid() ? inner : rect();
+    QWidget *host = m_segments->parentWidget();
+    const QRect geometry =
+        host == this ? area : QRect(mapTo(host, area.topLeft()), area.size());
+    if (m_segments->geometry() != geometry)
+        m_segments->setGeometry(geometry);
+    m_segments->setVisible(!hasFocus() && m_segments->count() > 0);
 }
 
 void AddressField::setPath(const QString &path)
@@ -95,12 +137,32 @@ void AddressField::keyPressEvent(QKeyEvent *event)
     QLineEdit::keyPressEvent(event);
 }
 
+void AddressField::focusInEvent(QFocusEvent *event)
+{
+    QLineEdit::focusInEvent(event);
+    m_segments->hide(); // edit mode
+}
+
 void AddressField::focusOutEvent(QFocusEvent *event)
 {
     QLineEdit::focusOutEvent(event);
     // A menu over the field or another window does not end the edit; another widget does.
-    if (event->reason() != Qt::PopupFocusReason && event->reason() != Qt::ActiveWindowFocusReason)
+    if (event->reason() != Qt::PopupFocusReason && event->reason() != Qt::ActiveWindowFocusReason) {
         restorePath();
+        updateSegmentsLook();
+    }
+}
+
+void AddressField::resizeEvent(QResizeEvent *event)
+{
+    QLineEdit::resizeEvent(event);
+    updateSegmentsLook();
+}
+
+void AddressField::moveEvent(QMoveEvent *event)
+{
+    QLineEdit::moveEvent(event);
+    updateSegmentsLook();
 }
 
 } // namespace duo::app

@@ -19,6 +19,7 @@ namespace duo::app {
 
 class AddressField;
 class FileListView;
+class FolderPopup;
 class NavigationButton;
 class FolderTreeView;
 class IconListView;
@@ -50,6 +51,8 @@ public:
     NavigationButton *forwardButton() const { return m_forwardButton; }
     NavigationButton *upButton() const { return m_upButton; }
     AddressField *addressField() const { return m_address; }
+    // The open drop-down of an address segment, or nullptr.
+    FolderPopup *folderPopup() const;
     core::PaneNavigator &navigator() { return m_navigator; }
 
     // Reads the state again and updates the texts and the active border.
@@ -67,6 +70,16 @@ private:
     void refreshNavigation();
     void runNavigationAction(int action);
     void showHistoryMenu();
+    // The drop-down of address segment `index`, under its arrow.
+    void showSegmentDropDown(int index);
+    // The list of the segments hidden behind «.
+    void showHiddenSegmentsMenu();
+    // The global point under the address field at `segmentBarX` of the segment bar.
+    QPoint belowAddress(int segmentBarX) const;
+    // A press that closed a popup is sent again to the widget under it: a press on the arrow
+    // (or «) of the popup that has just closed must not open it again.
+    bool isReplayOfClosingPress(int which) const;
+    void notePopupClosed(int which);
     void submitAddress(const QString &text);
     // Mouse presses on the list and tree viewports: see the comment in the .cpp file.
     bool filterViewportPress(QWidget *viewport, QMouseEvent *event);
@@ -89,6 +102,9 @@ private:
     NavigationButton *m_forwardButton = nullptr;
     NavigationButton *m_upButton = nullptr;
     AddressField *m_address = nullptr;
+    QPointer<FolderPopup> m_folderPopup;
+    int m_closedPopup = -1; // segment index, or kOverflowPopup
+    QElapsedTimer m_popupClosedClock;
     // The last left press on a list or tree viewport (for the same-time double-click).
     QPointer<QWidget> m_pressViewport;
     quint64 m_pressTimestamp = 0;

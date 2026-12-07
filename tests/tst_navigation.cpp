@@ -8,6 +8,8 @@
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/navigation/address_segments.h"
+#include "duo/core/navigation/folder_drop_down.h"
 #include "duo/core/navigation/pane_navigator.h"
 #include "duo/core/navigation/typed_path.h"
 #include "duo/core/targets/target_comparer.h"
@@ -44,6 +46,36 @@ int rowNamed(const FileListModel &model, const QString &name)
             return row;
     }
     return -1;
+}
+
+QStringList dropDownNames(const FolderDropDown &dropDown)
+{
+    QStringList names;
+    for (int row = 0; row < dropDown.rowCount(); ++row)
+        names << dropDown.nameAt(row);
+    return names;
+}
+
+// A hidden folder: a leading dot on Linux and macOS, the hidden attribute on Windows.
+QString makeHiddenFolder(const QString &parent, const QString &name)
+{
+    if (duo::tests::isWindows()) {
+        const QString path = parent + QLatin1Char('/') + name;
+        if (!QDir().mkpath(path)
+            || !duo::tests::runWindowsCommand(
+                {QStringLiteral("attrib"), QStringLiteral("+h"), QDir::toNativeSeparators(path)}))
+            return {};
+        return name;
+    }
+    const QString dotted = QLatin1Char('.') + name;
+    return QDir().mkpath(parent + QLatin1Char('/') + dotted) ? dotted : QString();
+}
+
+using Segments = QList<AddressSegment>;
+
+AddressSegment seg(const char *name, const char *path)
+{
+    return AddressSegment{QString::fromUtf8(name), QString::fromUtf8(path)};
 }
 
 QString focusedName(const FileListModel &model)
@@ -357,6 +389,301 @@ private slots:
         QFETCH(QString, current);
         QFETCH(QString, expected);
         QCOMPARE(resolveTypedPath(text, current, QStringLiteral("/home/ann")), expected);
+    }
+
+    void addressSegmentsRules_data()
+    {
+        using duo::core::platform::PlatformOs;
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<PlatformOs>("os");
+        QTest::addColumn<Segments>("expected");
+        QTest::newRow("win-deep") << "C:/Users/Ann/Docs" << PlatformOs::Windows
+                                  << Segments{seg("C:", "C:/"), seg("Users", "C:/Users"),
+                                              seg("Ann", "C:/Users/Ann"),
+                                              seg("Docs", "C:/Users/Ann/Docs")};
+        QTest::newRow("win-drive-root") << "C:/" << PlatformOs::Windows
+                                        << Segments{seg("C:", "C:/")};
+        QTest::newRow("win-drive-bare") << "d:" << PlatformOs::Windows
+                                        << Segments{seg("D:", "D:/")};
+        QTest::newRow("win-backslashes") << "d:\\Work\\src\\" << PlatformOs::Windows
+                                         << Segments{seg("D:", "D:/"), seg("Work", "D:/Work"),
+                                                     seg("src", "D:/Work/src")};
+        QTest::newRow("win-unc") << "//server/share/a/b" << PlatformOs::Windows
+                                 << Segments{seg("\\\\server\\share", "//server/share"),
+                                             seg("a", "//server/share/a"),
+                                             seg("b", "//server/share/a/b")};
+        QTest::newRow("win-unc-root") << "\\\\server\\share" << PlatformOs::Windows
+                                      << Segments{seg("\\\\server\\share", "//server/share")};
+        QTest::newRow("win-unc-server-only") << "//server" << PlatformOs::Windows << Segments{};
+        QTest::newRow("win-relative") << "Users/Ann" << PlatformOs::Windows << Segments{};
+        QTest::newRow("linux-root") << "/" << PlatformOs::Linux << Segments{seg("/", "/")};
+        QTest::newRow("linux-deep") << "/home/ann/My Music" << PlatformOs::Linux
+                                    << Segments{seg("/", "/"), seg("home", "/home"),
+                                                seg("ann", "/home/ann"),
+                                                seg("My Music", "/home/ann/My Music")};
+        QTest::newRow("mac-volume") << "/Volumes/USB" << PlatformOs::MacOS
+                                    << Segments{seg("/", "/"), seg("Volumes", "/Volumes"),
+                                                seg("USB", "/Volumes/USB")};
+        QTest::newRow("linux-backslash-is-a-name") << "/tmp/a\\b" << PlatformOs::Linux
+                                                   << Segments{seg("/", "/"), seg("tmp", "/tmp"),
+                                                               seg("a\\b", "/tmp/a\\b")};
+        QTest::newRow("linux-relative") << "home" << PlatformOs::Linux << Segments{};
+        QTest::newRow("empty") << "" << PlatformOs::Linux << Segments{};
+    }
+
+    void addressSegmentsRules()
+    {
+        using duo::core::platform::PlatformOs;
+        QFETCH(QString, path);
+        QFETCH(PlatformOs, os);
+        QFETCH(Segments, expected);
+        QCOMPARE(addressSegments(path, os), expected);
+    }
+
+    void addressSegmentNamesAreNfcPathsAsOnDisk()
+    {
+        using duo::core::platform::PlatformOs;
+        // "й" decomposed (macOS writes names like this): shown in NFC, the path as given.
+        const QString decomposed = QStringLiteral("\u0438\u0306");
+        const QString composed = QStringLiteral("\u0439");
+        const QString path = QStringLiteral("/Users/") + decomposed;
+        const Segments segments = addressSegments(path, PlatformOs::MacOS);
+        QCOMPARE(segments.size(), 3);
+        QCOMPARE(segments.last().name, composed);
+        QCOMPARE(segments.last().path, path);
+    }
+
+    void segmentsOfTheCurrentFolder()
+    {
+        Fixture f;
+        QVERIFY(f.valid());
+        f.state->navigateActiveTab(PaneSide::Left, FolderTarget{f.path("a/b/c")});
+        const Segments segments = f.navigator->segments();
+        QVERIFY(segments.size() >= 4);
+        QCOMPARE(segments.last().path, f.path("a/b/c"));
+        QCOMPARE(segments.last().name, QStringLiteral("c"));
+        QCOMPARE(segments[segments.size() - 3].path, f.path("a"));
+        // The first segment is the root of the file system the folder is on.
+        QVERIFY(QDir(segments.first().path).isRoot());
+    }
+
+    void segmentNavigation()
+    {
+        Fixture f;
+        QVERIFY(f.valid());
+        const QString root = f.root();
+        PaneTree tree(*f.state, PaneSide::Left, f.settings, f.registry, [root] {
+            return QList<TreeRoot>{TreeRoot{TreeRootKind::Volume, root, QStringLiteral("T")}};
+        });
+        tree.setVisible(true);
+        f.state->navigateActiveTab(PaneSide::Left, FolderTarget{f.path("a/b/c")});
+        QTRY_VERIFY(tree.hasRoots() && tree.model()->isIdle());
+        QTRY_VERIFY(f.ready());
+        QTRY_COMPARE(tree.model()->selectedPath(), f.path("a/b/c"));
+        QSignalSpy changed(f.state.get(), &WindowLayoutState::changed);
+        QSignalSpy reveal(tree.model(), &FolderTreeModel::revealRequested);
+        PaneNavigator &nav = *f.navigator;
+        const int last = static_cast<int>(nav.segments().size()) - 1;
+
+        // The current folder's own segment and indexes out of range: nothing.
+        nav.openSegment(last);
+        nav.openSegment(last + 1);
+        nav.openSegment(-1);
+        QCOMPARE(changed.count(), 0);
+
+        // The segment of "a" (two above): one move, "b" (the folder came from) focused, the
+        // tree follows once.
+        nav.openSegment(last - 2);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(f.current(), f.path("a"));
+        QTRY_VERIFY(f.ready());
+        QCOMPARE(focusedName(*f.list->model()), QStringLiteral("b"));
+        QTRY_VERIFY(tree.model()->isIdle());
+        QTRY_COMPARE(reveal.count(), 1);
+        QCOMPARE(tree.model()->selectedPath(), f.path("a"));
+        QVERIFY(nav.canGoBack());
+
+        // An item of a drop-down: one move, the tree follows once.
+        const auto dropDown = nav.dropDownFor(last - 2); // the folders of "a"
+        QVERIFY(dropDown);
+        QTRY_COMPARE(dropDown->status(), FolderDropDown::Status::Ready);
+        QCOMPARE(dropDownNames(*dropDown), QStringList{QStringLiteral("b")});
+        nav.openFolder(dropDown->pathAt(0));
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(f.current(), f.path("a/b"));
+        QTRY_VERIFY(tree.model()->isIdle());
+        QTRY_COMPARE(reveal.count(), 2);
+        QCOMPARE(tree.model()->selectedPath(), f.path("a/b"));
+        nav.openFolder({});
+        QCOMPARE(changed.count(), 2);
+        QTest::qWait(50);
+        QCOMPARE(reveal.count(), 2);
+    }
+
+    void dropDownContents()
+    {
+        Fixture f;
+        QVERIFY(f.valid());
+        // root: a/ (b/ (c/), x.txt), z/, top.txt  + folder10, folder2, hidden
+        for (const char *name : {"folder10", "folder2", "Abc"})
+            QVERIFY(QDir().mkpath(f.path(name)));
+        const QString hidden = makeHiddenFolder(f.root(), QStringLiteral("hid"));
+        QVERIFY(!hidden.isEmpty());
+        f.state->navigateActiveTab(PaneSide::Left, FolderTarget{f.path("a/b")});
+        PaneNavigator &nav = *f.navigator;
+        const int last = static_cast<int>(nav.segments().size()) - 1;
+
+        // The folders of the root of the test folder: folders only, natural order; "a" is
+        // marked (the next segment on the current path) and selected.
+        const auto dropDown = nav.dropDownFor(last - 2);
+        QVERIFY(dropDown);
+        QCOMPARE(dropDown->folderPath(), f.root());
+        QCOMPARE(dropDown->status(), FolderDropDown::Status::Reading);
+        QCOMPARE(dropDown->rowCount(), 0);
+        QSignalSpy status(dropDown.get(), &FolderDropDown::statusChanged);
+        QTRY_COMPARE(dropDown->status(), FolderDropDown::Status::Ready);
+        QCOMPARE(status.count(), 1);
+        const QStringList expected{QStringLiteral("a"), QStringLiteral("Abc"),
+                                   QStringLiteral("folder2"), QStringLiteral("folder10"),
+                                   QStringLiteral("z")};
+        QCOMPARE(dropDownNames(*dropDown), expected);
+        QCOMPARE(dropDown->markedRow(), 0);
+        QCOMPARE(dropDown->selectedRow(), 0);
+        QVERIFY(dropDown->index(0).data(FolderDropDown::IsMarkedRole).toBool());
+        QVERIFY(!dropDown->index(1).data(FolderDropDown::IsMarkedRole).toBool());
+        QCOMPARE(dropDown->index(4).data(FolderDropDown::PathRole).toString(), f.path("z"));
+        QCOMPARE(dropDown->totalCount(), 5);
+        QVERIFY(!dropDown->showsSearchField()); // 10 or fewer
+
+        // Hidden folders follow the list setting.
+        f.settings.setShowHidden(true);
+        QVERIFY(dropDownNames(*dropDown).contains(hidden));
+        QCOMPARE(dropDown->totalCount(), 6);
+        f.settings.setShowHidden(false);
+        QCOMPARE(dropDownNames(*dropDown), expected);
+
+        // The marked folder deeper in the list: selected when the list opens.
+        f.state->navigateActiveTab(PaneSide::Left, FolderTarget{f.path("z")});
+        const auto zList = nav.dropDownFor(static_cast<int>(nav.segments().size()) - 2);
+        QTRY_COMPARE(zList->status(), FolderDropDown::Status::Ready);
+        QCOMPARE(zList->markedRow(), 4);
+        QCOMPARE(zList->selectedRow(), 4);
+        // The current folder's own drop-down: nothing marked, the first row selected.
+        const auto own = nav.dropDownFor(static_cast<int>(nav.segments().size()) - 1);
+        QTRY_COMPARE(own->status(), FolderDropDown::Status::Ready);
+        QCOMPARE(own->rowCount(), 0); // z is empty
+        QCOMPARE(own->selectedRow(), -1);
+        QVERIFY(!nav.dropDownFor(100));
+
+        // Many folders: the search field.
+        for (int i = 0; i < FolderDropDown::kSearchFieldAbove; ++i)
+            QVERIFY(QDir().mkpath(f.path("z/n%1").arg(i)));
+        FolderDropDown many(f.registry, f.settings);
+        many.open(f.path("z"));
+        QTRY_COMPARE(many.status(), FolderDropDown::Status::Ready);
+        QCOMPARE(many.totalCount(), FolderDropDown::kSearchFieldAbove);
+        QVERIFY(!many.showsSearchField());
+        QVERIFY(QDir().mkpath(f.path("z/extra")));
+        many.open(f.path("z"));
+        QTRY_COMPARE(many.status(), FolderDropDown::Status::Ready);
+        QVERIFY(many.showsSearchField());
+    }
+
+    void dropDownOfUnreadableFolder()
+    {
+        Fixture f;
+        QVERIFY(f.valid());
+        FolderDropDown missing(f.registry, f.settings);
+        missing.open(f.path("no-such-folder"));
+        QTRY_COMPARE(missing.status(), FolderDropDown::Status::Unavailable);
+        QCOMPARE(missing.unavailableReason(), UnavailableReason::NotFound);
+        QCOMPARE(missing.rowCount(), 0);
+        QCOMPARE(missing.selectedRow(), -1);
+
+        if (!duo::tests::isWindows()) {
+            // A folder without read permission (not checked when running as root).
+            const QString locked = f.path("locked");
+            QVERIFY(QDir().mkpath(locked + QStringLiteral("/inner")));
+            QVERIFY(QFile::setPermissions(locked, QFileDevice::WriteOwner));
+            if (!QFileInfo(locked).isReadable()) {
+                FolderDropDown denied(f.registry, f.settings);
+                denied.open(locked);
+                QTRY_COMPARE(denied.status(), FolderDropDown::Status::Unavailable);
+                QCOMPARE(denied.unavailableReason(), UnavailableReason::AccessDenied);
+            }
+            QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                              | QFileDevice::ExeOwner);
+        }
+    }
+
+    void dropDownFilter()
+    {
+        Fixture f;
+        QVERIFY(f.valid());
+        const QString decomposedName = QStringLiteral("\u0438\u0306\u043E\u0433\u0430"); // "йога", NFD
+        for (const QString &name :
+             {QStringLiteral("Alpha"), QStringLiteral("beta"), QStringLiteral("Gamma ALPHA"),
+              decomposedName, QStringLiteral("Mojo")})
+            QVERIFY(QDir().mkpath(f.root() + QStringLiteral("/list/") + name));
+        FolderDropDown dropDown(f.registry, f.settings);
+        dropDown.open(f.root() + QStringLiteral("/list"), QStringLiteral("Mojo"));
+        QTRY_COMPARE(dropDown.status(), FolderDropDown::Status::Ready);
+        QCOMPARE(dropDown.rowCount(), 5);
+        const int mojo = static_cast<int>(dropDownNames(dropDown).indexOf(QStringLiteral("Mojo")));
+        QCOMPARE(dropDown.selectedRow(), mojo);
+        QSignalSpy selection(&dropDown, &FolderDropDown::selectionChanged);
+
+        // Case-insensitive, anywhere in the name; the first match is selected.
+        dropDown.setFilter(QStringLiteral("alp"));
+        QCOMPARE(dropDownNames(dropDown),
+                 (QStringList{QStringLiteral("Alpha"), QStringLiteral("Gamma ALPHA")}));
+        QCOMPARE(dropDown.selectedRow(), 0);
+        QCOMPARE(selection.count(), 1);
+        dropDown.setFilter(QStringLiteral("MMA AL"));
+        QCOMPARE(dropDownNames(dropDown), QStringList{QStringLiteral("Gamma ALPHA")});
+        QCOMPARE(dropDown.selectedRow(), 0);
+
+        // NFC: a composed "Й" typed finds the decomposed name on disk (the middle "о" too).
+        dropDown.setFilter(QStringLiteral("\u0419"));
+        QCOMPARE(dropDown.rowCount(), 1);
+        QCOMPARE(dropDown.nameAt(0).normalized(QString::NormalizationForm_C),
+                 QStringLiteral("\u0439\u043E\u0433\u0430"));
+        dropDown.setFilter(QStringLiteral("\u0433\u0410"));
+        QCOMPARE(dropDown.rowCount(), 1);
+
+        // No match: no rows, nothing selected; moving does nothing.
+        dropDown.setFilter(QStringLiteral("zzz"));
+        QCOMPARE(dropDown.rowCount(), 0);
+        QCOMPARE(dropDown.selectedRow(), -1);
+        dropDown.moveSelection(1);
+        QCOMPARE(dropDown.selectedRow(), -1);
+
+        // Back to no filter: all rows, the marked folder selected again.
+        dropDown.setFilter({});
+        QCOMPARE(dropDown.rowCount(), 5);
+        QCOMPARE(dropDown.selectedRow(), mojo);
+
+        // Up and down stop at the ends.
+        dropDown.setFilter(QStringLiteral("a"));
+        const int matches = dropDown.rowCount();
+        QVERIFY(matches >= 3);
+        dropDown.moveSelection(-1);
+        QCOMPARE(dropDown.selectedRow(), 0);
+        dropDown.moveSelection(1);
+        dropDown.moveSelection(1);
+        QCOMPARE(dropDown.selectedRow(), 2);
+        dropDown.moveSelection(100);
+        QCOMPARE(dropDown.selectedRow(), matches - 1);
+        QCOMPARE(dropDown.pathAt(dropDown.selectedRow()),
+                 f.root() + QStringLiteral("/list/") + dropDown.nameAt(matches - 1));
+
+        // A filter typed while reading is applied when the folders arrive.
+        FolderDropDown early(f.registry, f.settings);
+        early.open(f.root() + QStringLiteral("/list"));
+        early.setFilter(QStringLiteral("BET"));
+        QTRY_COMPARE(early.status(), FolderDropDown::Status::Ready);
+        QCOMPARE(dropDownNames(early), QStringList{QStringLiteral("beta")});
+        QCOMPARE(early.selectedRow(), 0);
     }
 
     void treeFollowsEachMoveOnce()
