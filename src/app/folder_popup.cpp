@@ -79,6 +79,8 @@ FolderPopup::FolderPopup(std::unique_ptr<core::FolderDropDown> dropDown, QWidget
 
     m_search->installEventFilter(this);
     m_list->installEventFilter(this);
+    // The clicks on the rows (and their button and modifiers) come to the viewport.
+    m_list->viewport()->installEventFilter(this);
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString &text) {
         m_dropDown->setFilter(text);
         updateSize(); // as high as the matching rows
@@ -86,9 +88,6 @@ FolderPopup::FolderPopup(std::unique_ptr<core::FolderDropDown> dropDown, QWidget
     connect(m_dropDown.get(), &core::FolderDropDown::statusChanged, this, &FolderPopup::onStatus);
     connect(m_dropDown.get(), &core::FolderDropDown::selectionChanged, this,
             &FolderPopup::onSelection);
-    // A click (Ctrl+click too, for now) goes there.
-    connect(m_list, &QAbstractItemView::clicked, this,
-            [this](const QModelIndex &index) { activate(index.row()); });
     onStatus();
 }
 

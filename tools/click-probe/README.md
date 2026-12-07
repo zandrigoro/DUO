@@ -4,7 +4,7 @@ Checks the double-click that programmable mouse buttons send (task 013-fix-1): m
 set to "double-click" injects two left clicks with `SendInput`, often at once. It is a test
 tool, not part of DUO.
 
-**It takes over the mouse for about one minute. Do not touch the mouse while it runs.**
+**It takes over the mouse for about two minutes. Do not touch the mouse while it runs.**
 
 ## How to run
 
@@ -31,5 +31,24 @@ below), `--keep-logs` (keep each run's log even when all cases passed).
    - `left-double-5ms`, `left-double-30ms`: two left clicks, 5 or 30 ms apart;
    - `middle-then-left-double-0ms`: a middle click, then the 0 ms double-click;
    - `middle-only`: a middle click (nothing may open).
-3. DUO writes whether the folder `target` was opened and how many moves there were; the tool
+   - Popup modes (task 016-fix-1; DUO also gets `DUO_CLICK_PROBE_POPUPS`):
+     - Cases:
+       - the folder `target` in the drop-down of the `folder` segment (the pane shows
+         `folder\another`; left pane active, and the right pane while the left is active);
+       - the last hidden segment in the « menu (the pane shows
+         `target\inner\long-name-to-hide-segments-1\...-4`; left and right pane);
+       - the first tab in the "All tabs" list while the last tab is active.
+     - The tool moves the mouse there and injects:
+       - `popup-click`: a left click; opens in the current tab;
+       - `popup-ctrl-click`: Ctrl held down (`SendInput` keyboard input) and a left click;
+         a new tab behind;
+       - `popup-ctrl-shift-click`: Ctrl+Shift and a left click; a new tab in front;
+       - `popup-middle`: a middle click; a new tab behind;
+       - `popup-shift-middle`: Shift and a middle click; a new tab in front.
+     - In the "All tabs" list a left click (any modifiers) only switches to the tab, and the
+       middle button does nothing there.
+     - Every popup must be closed after a click that opens something.
+3. DUO writes whether the folder `target` was opened and how many moves there were (popup
+   modes: `current`, `behind`, `front`, `switched` or `nothing`, from the pane's tabs before
+   and after, and whether the popup is still open); the tool
    prints `ok` or `WRONG` per case and exits with 1 when a case was not as expected.
