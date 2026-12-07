@@ -56,6 +56,10 @@ add_library(duo_core STATIC
     tree/folder_tree_model.cpp
     tree/pane_tree.cpp
 
+    # Tabs of a pane: titles, the "All tabs" list
+    include/duo/core/tabs/tab_list.h
+    tabs/tab_list.cpp
+
     # Navigation of a pane: open, back, forward, up, typed path, address segments
     include/duo/core/navigation/pane_navigator.h
     include/duo/core/navigation/typed_path.h

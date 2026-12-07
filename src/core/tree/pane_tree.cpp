@@ -148,4 +148,10 @@ void PaneTree::open(const QModelIndex &index)
     m_state.navigateActiveTab(m_side, FolderTarget{path});
 }
 
+bool PaneTree::openInNewTab(const QModelIndex &index, bool activate)
+{
+    const QString path = index.data(FolderTreeModel::PathRole).toString();
+    return !path.isEmpty() && m_state.openInNewTab(m_side, FolderTarget{path}, activate);
+}
+
 } // namespace duo::core

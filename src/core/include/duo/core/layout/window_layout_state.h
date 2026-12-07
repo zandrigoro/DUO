@@ -109,6 +109,47 @@ public:
     // change; an index out of range is ignored.
     void setActiveTabIndex(PaneSide side, int index);
 
+    // --- Tabs (task 016). All of them act on the active tab set of a pane and emit changed()
+    // once for a real change, nothing for a call that changes nothing (an index out of range,
+    // the last tab, an empty closed-tab stack).
+
+    // How many closed tabs each pane keeps for reopening (the oldest are dropped).
+    static constexpr int kClosedTabLimit = 20;
+
+    // The tabs of the active tab set of a pane (empty when it has none) and the active index
+    // (-1 when there is no tab).
+    const std::vector<Tab> &tabs(PaneSide side) const;
+    int activeTabIndex(PaneSide side) const;
+
+    // A new tab right after the active one, showing the active tab's target with a fresh
+    // history and the active tab's view state (sort, columns, mode; scroll and focus not
+    // copied). It becomes active.
+    void newTab(PaneSide side);
+    // A new tab right after the active one showing `target` (Ctrl+click, middle click: not
+    // active; Ctrl+Shift+click: active). The view state is the active tab's, as for newTab().
+    // Several tabs may show the same folder. An external target is refused (false).
+    bool openInNewTab(PaneSide side, const Target &target, bool activate);
+    // Closes tab `index`. The last tab of a pane cannot be closed (nothing happens). The tab
+    // goes on the pane's closed-tab stack. When the active tab is closed, the one to its right
+    // becomes active (the one to its left when it was the last).
+    void closeTab(PaneSide side, int index);
+    // Closes all tabs but `index`, which becomes active. The closed tabs go on the stack,
+    // so reopening brings them back one by one.
+    void closeOtherTabs(PaneSide side, int index);
+    // Moves tab `from` to place `to` (clamped to the row). The active tab stays active.
+    void moveTab(PaneSide side, int from, int to);
+    // A copy of tab `index` (target, view state, history; a new id) right after the active
+    // tab of the other pane, active there; the other pane becomes the active pane.
+    void duplicateToOtherPane(PaneSide side, int index);
+    // The last closed tab of the pane comes back at its old place (or at the end when the row
+    // is shorter now), with its history and view state, and becomes active.
+    bool reopenClosedTab(PaneSide side);
+    bool canReopenClosedTab(PaneSide side) const { return !pane(side).closedTabs.empty(); }
+
+    // Keeps where a tab was in its list (focused item, scroll position) in its view state,
+    // looked up by id in both panes and their closed tabs. Not a view change: emits nothing.
+    void rememberTabPlace(const QUuid &tabId, const QString &focusedName, int scrollOffset);
+
     // The folder tree of a pane (shared by all its tabs).
     const TreeState &treeState(PaneSide side) const { return pane(side).tree; }
     // Emits treeStateChanged(side) once for a real change, nothing for an equal state.

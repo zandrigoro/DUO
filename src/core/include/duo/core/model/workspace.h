@@ -31,12 +31,22 @@ struct TreeState
     bool operator==(const TreeState &) const = default;
 };
 
-// The tab sets of one pane, which of them is active, and the pane's folder tree.
+// A tab that was closed, kept so it can be reopened (Ctrl+Shift+T) at its old place with its
+// history and view state.
+struct ClosedTab
+{
+    Tab tab;
+    int index = 0; // its place in its tab set when it was closed
+};
+
+// The tab sets of one pane, which of them is active, the pane's folder tree, and the tabs
+// closed in this pane (newest last; memory only in task 016).
 struct PaneState
 {
     std::vector<TabSet> tabSets;
     int activeTabSetIndex = 0;
     TreeState tree;
+    std::vector<ClosedTab> closedTabs;
 };
 
 // Top of the hierarchy: workspace -> pane (left, right) -> tab set -> tab -> target.

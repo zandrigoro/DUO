@@ -36,6 +36,12 @@ public:
     // Enter or a double-click on a row of the list: a folder opens in the current tab; a file
     // does nothing (opening files comes with the default-app launcher).
     void openItem(int row);
+    // Ctrl+click or a middle click on a row: a folder opens in a new tab after the active one
+    // (WindowLayoutState::openInNewTab), in front only when `activate`; always a new tab, even
+    // when that folder is open already. A file or a row out of range: nothing (false).
+    bool openItemInNewTab(int row, bool activate);
+    // The path of the folder in `row`; empty for a file or a row out of range.
+    QString folderPathOfRow(int row) const;
 
     void goBack();
     void goForward();
@@ -72,6 +78,9 @@ public:
     // A folder chosen in a segment's drop-down (or any folder path): one move, in the current
     // tab. An empty path does nothing.
     void openFolder(const QString &path);
+    // The same in a new tab (Ctrl+click, middle click), the current folder's segment too.
+    bool openSegmentInNewTab(int index, bool activate);
+    bool openFolderInNewTab(const QString &path, bool activate);
     // The drop-down of segment `index`: its folders are being read; the folder that is the
     // next segment of the current path is marked. nullptr for an index out of range.
     std::unique_ptr<FolderDropDown> dropDownFor(int index, QObject *parent = nullptr) const;

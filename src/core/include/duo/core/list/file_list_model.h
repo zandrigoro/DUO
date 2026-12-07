@@ -129,6 +129,10 @@ public:
     // of a real change.
     void applyRefresh(PreparedListing listing, const ListingDiff &diff);
 
+    // The listing shown (items with their sort data), as given to setListing() or
+    // applyRefresh(). Copying it is cheap for the items (shared) and linear for the sort data.
+    const PreparedListing &listing() const { return m_listing; }
+
     // The items of the shown folder (all of them, hidden ones too), in read order.
     const QList<FolderItem> &items() const { return m_listing.items; }
 

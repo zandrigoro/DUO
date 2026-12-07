@@ -11,6 +11,7 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <vector>
 #include <utility>
 
 namespace duo::core {
@@ -87,20 +88,32 @@ void PaneList::syncWithTab()
     if (tabId == m_tabId && (sameTarget || (!tab && !m_target)))
         return; // the same tab shows the same target: nothing to do
 
+    const bool otherTab = tabId != m_tabId;
     // Coming out of a folder in the same tab: focus the folder it came out of (the first one
-    // below the new folder on the way back to the old one).
+    // below the new folder on the way back to the old one). Another tab: its own place.
     QString focus;
-    if (tab && tabId == m_tabId) {
+    m_scrollToRestore.reset();
+    if (tab && !otherTab) {
         const FolderTarget *next = tab->target().as<FolderTarget>();
         const QString previous = folderPath();
         if (next && !previous.isEmpty())
             focus = TargetComparer::standard().firstSegmentBelow(next->path, previous);
+    } else if (tab) {
+        keepLeavingTab();
+        focus = tab->view().focusedName;
+        m_scrollOffset = tab->view().scrollOffset; // until the view reports another one
+        if (!focus.isEmpty() || m_scrollOffset > 0)
+            m_scrollToRestore = m_scrollOffset;
     }
 
     setNotice(std::nullopt); // a navigation closes the vanished-folder message
     m_tabId = tabId;
+    if (otherTab)
+        m_model.clear(); // the other tab's sort is not applied to the rows being left
     applyTabView();
     if (tab) {
+        if (otherTab && showKeptListing(*tab))
+            return;
         startRead(tab->target());
         m_focusAfterRead = focus;
     } else {
@@ -111,6 +124,61 @@ void PaneList::syncWithTab()
         m_status = Status::NoFolder;
         emit statusChanged();
     }
+}
+
+void PaneList::keepLeavingTab()
+{
+    if (!m_tabId)
+        return;
+    const int row = m_model.focusedRow();
+    const QString focused = row >= 0 ? m_model.itemAt(row).name : QString();
+    m_state.rememberTabPlace(*m_tabId, focused, m_scrollOffset);
+
+    if (m_status != Status::Ready || !m_target)
+        return; // only a complete listing is kept
+    std::erase_if(m_kept, [&](const KeptListing &kept) { return kept.tabId == *m_tabId; });
+    m_kept.insert(m_kept.begin(), KeptListing{*m_tabId, *m_target, m_model.listing(), m_volumeRoot});
+    while (m_kept.size() > static_cast<std::size_t>(kKeptListings))
+        m_kept.pop_back();
+}
+
+bool PaneList::showKeptListing(const Tab &tab)
+{
+    const auto found = std::find_if(m_kept.begin(), m_kept.end(), [&](const KeptListing &kept) {
+        return kept.tabId == tab.id();
+    });
+    if (found == m_kept.end())
+        return false;
+    if (!TargetComparer::standard().equals(found->target, tab.target())) {
+        m_kept.erase(found);
+        return false;
+    }
+    KeptListing kept = std::move(*found);
+    m_kept.erase(found);
+
+    // As startRead(), but the rows are there at once.
+    cancelRead();
+    m_target = kept.target;
+    m_focusAfterRead.clear();
+    m_reason.reset();
+    m_waitingForVolume = false;
+    m_volumeRetryTimer.stop();
+    m_hintTimer.stop();
+    m_dirty = false;
+    m_firstHint.invalidate();
+    m_renames.clear();
+    m_watcher.reset();
+    watchFolder();
+
+    m_status = Status::Ready;
+    m_volumeRoot = kept.volumeRoot;
+    m_progress = kept.listing.items.size();
+    m_model.setListing(std::move(kept.listing), tab.view().focusedName,
+                       platform::defaultPathCaseSensitivity(folderPath()));
+    emit statusChanged();
+    // The tab was not watched while it was not active: read it again, merged by difference.
+    startRefresh();
+    return true;
 }
 
 void PaneList::applyTabView()
