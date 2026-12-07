@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "address_field.h"
@@ -22,6 +23,7 @@
 #include "icon_list_view.h"
 #include "navigation_button.h"
 #include "navigation_keys.h"
+#include "refresh_button.h"
 #include "segment_bar.h"
 #include "tree_button.h"
 #include "view_mode_button.h"
@@ -117,8 +119,35 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_treeView->setMinimumWidth(60);
 
     // The list: the table or the icons (two views on the one model), or a plain text in its
-    // place when the folder is unavailable.
-    m_listArea = new QStackedWidget(m_body);
+    // place when the folder is unavailable; above it the vanished-folder bar.
+    auto *listColumn = new QWidget(m_body);
+    auto *listLayout = new QVBoxLayout(listColumn);
+    listLayout->setContentsMargins(0, 0, 0, 0);
+    listLayout->setSpacing(0);
+    m_noticeBar = new QFrame(listColumn);
+    m_noticeBar->setObjectName(QStringLiteral("vanishedFolderBar"));
+    m_noticeBar->setAutoFillBackground(true);
+    m_noticeBar->setBackgroundRole(QPalette::ToolTipBase);
+    m_noticeBar->setForegroundRole(QPalette::ToolTipText);
+    auto *noticeLayout = new QHBoxLayout(m_noticeBar);
+    noticeLayout->setContentsMargins(6, 2, 2, 2);
+    noticeLayout->setSpacing(4);
+    m_noticeText = new QLabel(m_noticeBar);
+    m_noticeText->setMinimumWidth(1); // a long path must not widen the pane
+    m_noticeText->setForegroundRole(QPalette::ToolTipText);
+    noticeLayout->addWidget(m_noticeText, 1);
+    auto *noticeClose = new QToolButton(m_noticeBar);
+    noticeClose->setAutoRaise(true);
+    noticeClose->setText(QStringLiteral("×"));
+    noticeClose->setToolTip(tr("Close"));
+    noticeClose->setAccessibleName(tr("Close"));
+    noticeClose->setFocusPolicy(Qt::NoFocus);
+    noticeLayout->addWidget(noticeClose);
+    connect(noticeClose, &QToolButton::clicked, this, [this] { m_list.dismissVanishedNotice(); });
+    m_noticeBar->hide();
+    listLayout->addWidget(m_noticeBar);
+    m_listArea = new QStackedWidget(listColumn);
+    listLayout->addWidget(m_listArea, 1);
     m_listView = new FileListView(m_list, m_listArea);
     m_iconView = new IconListView(m_list, m_listArea);
     m_listMessage = new QLabel(m_listArea);
@@ -130,7 +159,7 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_listArea->addWidget(m_iconView);
     m_listArea->addWidget(m_listMessage);
     m_body->addWidget(m_treeView);
-    m_body->addWidget(m_listArea);
+    m_body->addWidget(listColumn);
     m_body->setStretchFactor(0, 0);
     m_body->setStretchFactor(1, 1);
     layout->addWidget(m_body, 1);
@@ -139,10 +168,19 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     });
 
     // The pane status bar: the counts on the left (they may be cut when the pane is narrow),
-    // the view mode button at the right edge (never hidden).
+    // the refresh and view mode buttons at the right edge (never hidden).
     auto *statusRow = new QHBoxLayout;
     statusRow->setSpacing(2);
     m_status = addPart(statusRow, 1);
+    m_refreshButton = new RefreshButton(this);
+    statusRow->addWidget(m_refreshButton);
+    connect(m_refreshButton, &QToolButton::clicked, this, [this] {
+        m_state.setActivePane(m_side);
+        if (m_list.canStop())
+            m_list.stop();
+        else
+            m_list.refresh();
+    });
     m_viewModeButton = new ViewModeButton(this);
     statusRow->addWidget(m_viewModeButton);
     layout->addLayout(statusRow);
@@ -172,6 +210,8 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
 
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::viewChanged, this, &PaneWidget::refreshList);
+    connect(&m_list, &core::PaneList::canStopChanged, this, &PaneWidget::refreshRefreshButton);
+    connect(&m_list, &core::PaneList::vanishedNoticeChanged, this, &PaneWidget::refreshNotice);
     connect(&m_tree, &core::PaneTree::stateChanged, this, &PaneWidget::refreshTree);
     connect(m_treeView, &FolderTreeView::contentWidthChanged, this, [this] {
         if (m_tree.width() == 0)
@@ -222,7 +262,29 @@ void PaneWidget::refresh()
     refreshNavigation();
     refreshTree();
     refreshList();
+    refreshRefreshButton();
+    refreshNotice();
     update(); // the active border
+}
+
+void PaneWidget::refreshRefreshButton()
+{
+    m_refreshButton->setStopShown(m_list.canStop(),
+                                  navigationShortcutText(NavigationAction::Refresh));
+}
+
+void PaneWidget::refreshNotice()
+{
+    const auto &notice = m_list.vanishedNotice();
+    if (!notice) {
+        m_noticeBar->hide();
+        return;
+    }
+    const QString text = tr("Folder %1 no longer exists, opened %2")
+                             .arg(notice->folderName, QDir::toNativeSeparators(notice->openedPath));
+    m_noticeText->setText(text);
+    m_noticeText->setToolTip(text);
+    m_noticeBar->show();
 }
 
 void PaneWidget::refreshNavigation()
@@ -251,6 +313,9 @@ void PaneWidget::runNavigationAction(int action)
         break;
     case NavigationAction::EditAddress:
         m_address->startEditing();
+        break;
+    case NavigationAction::Refresh:
+        m_list.refresh();
         break;
     }
 }
@@ -419,6 +484,9 @@ void PaneWidget::refreshList()
     case Status::Unavailable:
         status = tr("Unavailable");
         break;
+    case Status::Stopped:
+        status = tr("Reading stopped");
+        break;
     }
     m_status->setText(status);
 
@@ -432,7 +500,8 @@ void PaneWidget::refreshList()
             reason = tr("Access to this folder is denied.");
             break;
         case core::UnavailableReason::DeviceNotReady:
-            reason = tr("The device is not ready.");
+            reason = m_list.waitingForVolume() ? tr("Drive unavailable")
+                                               : tr("The device is not ready.");
             break;
         case core::UnavailableReason::Offline:
             reason = tr("This location is offline.");

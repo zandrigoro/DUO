@@ -16,6 +16,7 @@ enum class NavigationAction {
     Forward,
     Up,
     EditAddress,
+    Refresh,
 };
 
 // A key on the keyboard by its position, as each OS reports it with a key event, so a
@@ -40,7 +41,8 @@ struct KeyBinding
 };
 
 // The navigation shortcuts of a pane, in one table (the command catalog of C10 takes them
-// over): Alt+Left back, Alt+Right forward, Backspace up, Ctrl+L edit the address.
+// over): Alt+Left back, Alt+Right forward, Backspace up, Ctrl+L edit the address, Ctrl+R and
+// F5 refresh (task 015). An action may have several keys; the first is the one shown.
 const QList<KeyBinding> &navigationKeyBindings();
 
 // The action of a key press, by the table; nothing when the press is not one of them.

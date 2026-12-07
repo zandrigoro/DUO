@@ -20,6 +20,7 @@
 #include "icon_list_view.h"
 #include "main_window.h"
 #include "pane_widget.h"
+#include "refresh_button.h"
 #include "view_mode_button.h"
 
 namespace duo::app {
@@ -41,6 +42,7 @@ public:
         , m_pane(window.pane(core::PaneSide::Left))
         , m_file(std::move(path))
         , m_enterName(qEnvironmentVariable("DUO_LIST_PROBE_ENTER"))
+        , m_refreshRun(qEnvironmentVariableIsSet("DUO_LIST_PROBE_REFRESH"))
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
             qWarning("list probe: cannot write %s", qPrintable(m_file.fileName()));
@@ -97,7 +99,10 @@ protected:
                 QTimer::singleShot(1000, this, [this] {
                     log("memory_point");
                     log("accessibility_active", QString::number(QAccessible::isActive()));
-                    QTimer::singleShot(1000, this, [this] { runSorts(0); });
+                    if (m_refreshRun)
+                        QTimer::singleShot(1000, this, [this] { runRefresh(); });
+                    else
+                        QTimer::singleShot(1000, this, [this] { runSorts(0); });
                 });
             });
         }
@@ -144,6 +149,70 @@ private:
             line += ' ' + value.toUtf8();
         m_file.write(line + '\n');
         m_file.flush();
+    }
+
+    // Task 015 (DUO_LIST_PROBE_REFRESH): the table scrolled to the middle and the row there
+    // focused; a click on the refresh button, timed until the re-read is merged; then
+    // "watch_ready", after which the list-probe tool creates and deletes files in the folder
+    // from outside. Every change of the rows is logged with the row count and the scroll
+    // position ("rows"). The tool ends DUO.
+    void runRefresh()
+    {
+        QScrollBar *bar = view()->verticalScrollBar();
+        bar->setValue(bar->maximum() / 2);
+        const QModelIndex middle = view()->indexAt(QPoint(8, view()->viewport()->height() / 2));
+        if (middle.isValid()) {
+            m_list.model()->setFocusedRow(middle.row());
+            m_pane->listView()->restoreFocus();
+        }
+        view()->viewport()->repaint();
+        log("scroll_value", QString::number(bar->value()));
+        const auto logRows = [this] {
+            log("rows", QStringLiteral("%1 scroll %2 focused %3")
+                            .arg(m_list.model()->rowCount())
+                            .arg(view()->verticalScrollBar()->value())
+                            .arg(m_list.model()->focusedRow() >= 0
+                                     ? m_list.model()->itemAt(m_list.model()->focusedRow()).name
+                                     : QString()));
+        };
+        for (auto signal : {&QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved}) {
+            connect(m_list.model(), signal, this, [this, logRows] {
+                // Once per change, after the views have handled all of its signals.
+                if (!m_rowsLogQueued) {
+                    m_rowsLogQueued = true;
+                    QTimer::singleShot(0, this, [this, logRows] {
+                        m_rowsLogQueued = false;
+                        logRows();
+                    });
+                }
+            });
+        }
+        connect(m_list.model(), &QAbstractItemModel::layoutChanged, this, [this, logRows] {
+            if (!m_rowsLogQueued) {
+                m_rowsLogQueued = true;
+                QTimer::singleShot(0, this, [this, logRows] {
+                    m_rowsLogQueued = false;
+                    logRows();
+                });
+            }
+        });
+
+        log("refresh_begin");
+        m_refreshClock.start();
+        m_pane->refreshButton()->click();
+        m_poll.setInterval(1);
+        connect(&m_poll, &QTimer::timeout, this, [this] {
+            if (m_list.isReading())
+                return;
+            m_poll.stop();
+            view()->viewport()->repaint();
+            log("refresh_end", QStringLiteral("%1 scroll %2 reads %3")
+                                   .arg(static_cast<double>(m_refreshClock.nsecsElapsed()) / 1e6, 0, 'f', 1)
+                                   .arg(view()->verticalScrollBar()->value())
+                                   .arg(m_list.readsStarted()));
+            QTimer::singleShot(1000, this, [this] { log("watch_ready"); });
+        });
+        m_poll.start();
     }
 
     // The view now shown (table or icons).
@@ -315,6 +384,10 @@ private:
     PaneWidget *m_pane;
     QFile m_file;
     QString m_enterName;
+    bool m_refreshRun = false;
+    bool m_rowsLogQueued = false;
+    QElapsedTimer m_refreshClock;
+    QTimer m_poll;
     bool m_enterScheduled = false;
     bool m_entered = false;
     bool m_listReady = false;
