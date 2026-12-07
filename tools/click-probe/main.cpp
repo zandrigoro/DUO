@@ -2,6 +2,11 @@
 // software does (SendInput, two left clicks with 0 ms or a few ms between them, with or
 // without a middle-button click) over the folder targets DUO's click probe publishes
 // (src/app/click_probe.cpp), and prints whether each target folder was opened.
+// Task 016-fix-1: the popup modes click a folder in the drop-down of an address segment and a
+// segment in the « menu, plainly, with Ctrl, Ctrl+Shift and the middle button (Ctrl and Shift
+// held down with SendInput too), and check where the folder opened (current tab or new tab);
+// and a tab in the "All tabs" list (a left click there only switches to the tab, the middle
+// button does nothing).
 
 #include <windows.h>
 
@@ -31,6 +36,23 @@ const Mode kModes[] = {
     {"left-double-30ms", false, true, 30, true},
     {"middle-then-left-double-0ms", true, true, 0, true},
     {"middle-only", true, false, 0, false},
+};
+
+struct PopupMode
+{
+    const char *name;
+    bool ctrl;
+    bool shift;
+    bool middle;        // the middle button, else the left one
+    const char *expect; // where the folder must open: current, behind (new tab), front
+};
+
+const PopupMode kPopupModes[] = {
+    {"popup-click", false, false, false, "current"},
+    {"popup-ctrl-click", true, false, false, "behind"},
+    {"popup-ctrl-shift-click", true, true, false, "front"},
+    {"popup-middle", false, false, true, "behind"},
+    {"popup-shift-middle", false, true, true, "front"},
 };
 
 struct Line
@@ -88,6 +110,41 @@ void inject(const Mode &mode, int x, int y)
     SendInput(2, second, sizeof(INPUT));
 }
 
+INPUT keyInput(WORD key, bool up)
+{
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = key;
+    input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    return input;
+}
+
+void injectPopup(const PopupMode &mode, int x, int y)
+{
+    SetCursorPos(x, y);
+    Sleep(80);
+    std::vector<WORD> keys;
+    if (mode.ctrl)
+        keys.push_back(VK_CONTROL);
+    if (mode.shift)
+        keys.push_back(VK_SHIFT);
+    for (WORD key : keys) {
+        INPUT down = keyInput(key, false);
+        SendInput(1, &down, sizeof(INPUT));
+    }
+    Sleep(40);
+    INPUT click[] = {mouseInput(mode.middle ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_LEFTDOWN),
+                     mouseInput(mode.middle ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_LEFTUP)};
+    SendInput(1, &click[0], sizeof(INPUT));
+    Sleep(40);
+    SendInput(1, &click[1], sizeof(INPUT));
+    Sleep(40);
+    for (auto key = keys.rbegin(); key != keys.rend(); ++key) {
+        INPUT up = keyInput(*key, true);
+        SendInput(1, &up, sizeof(INPUT));
+    }
+}
+
 struct FindWindowData
 {
     DWORD pid;
@@ -106,13 +163,17 @@ BOOL CALLBACK findWindowOfProcess(HWND hwnd, LPARAM param)
     return TRUE;
 }
 
-// Runs DUO once with the click probe and one injection mode. Returns the number of cases whose
-// result was not the expected one (-1 when the run did not finish).
-int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, const Mode &mode)
+// Runs DUO once with the click probe: `inject` clicks each published target, `isExpected`
+// judges each result line. Returns the number of cases whose result was not the expected one
+// (-1 when the run did not finish).
+template <typename Inject, typename IsExpected>
+int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const char *name,
+           bool popups, Inject inject, IsExpected isExpected)
 {
     std::error_code ignored;
     fs::remove(log, ignored);
     SetEnvironmentVariableW(L"DUO_CLICK_PROBE", log.c_str());
+    SetEnvironmentVariableW(L"DUO_CLICK_PROBE_POPUPS", popups ? L"1" : nullptr);
     SetEnvironmentVariableW(L"DUO_CLICK_PROBE_FOLDER", work.c_str());
     std::wstring commandLine = L"\"" + exe.wstring() + L"\" --left \"" + work.wstring()
                                + L"\" --right \"" + work.wstring() + L"\"";
@@ -126,7 +187,7 @@ int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, cons
         return -1;
     }
 
-    std::printf("\n=== %s ===\n", mode.name);
+    std::printf("\n=== %s ===\n", name);
     std::size_t handled = 0; // targets already clicked
     bool finished = false;
     const ULONGLONG deadline = GetTickCount64() + 90000;
@@ -143,16 +204,16 @@ int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, cons
             if (++targets <= handled)
                 continue;
             std::istringstream in(line.rest);
-            std::string name;
+            std::string caseName;
             int x = 0;
             int y = 0;
-            in >> name >> x >> y;
+            in >> caseName >> x >> y;
             FindWindowData data{pi.dwProcessId, nullptr};
             EnumWindows(findWindowOfProcess, reinterpret_cast<LPARAM>(&data));
             if (data.hwnd)
                 SetForegroundWindow(data.hwnd);
             Sleep(50);
-            inject(mode, x, y);
+            inject(x, y);
             handled = targets;
         }
     }
@@ -169,8 +230,7 @@ int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, cons
             done = true;
         if (line.name != "result")
             continue;
-        const bool opened = line.rest.find(" opened ") != std::string::npos;
-        const bool ok = opened == mode.expectOpen;
+        const bool ok = isExpected(line.rest);
         if (!ok)
             ++wrong;
         std::printf("  %s  %s\n", ok ? "ok    " : "WRONG ", line.rest.c_str());
@@ -180,6 +240,36 @@ int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, cons
         return -1;
     }
     return wrong;
+}
+
+int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, const Mode &mode)
+{
+    return runDuo(
+        exe, work, log, mode.name, false, [&](int x, int y) { inject(mode, x, y); },
+        [&](const std::string &rest) {
+            return (rest.find(" opened ") != std::string::npos) == mode.expectOpen;
+        });
+}
+
+// A popup result line: "<case> <where> popup <open|closed> expected <path>".
+int runPopupMode(const fs::path &exe, const fs::path &work, const fs::path &log,
+                 const PopupMode &mode)
+{
+    return runDuo(
+        exe, work, log, mode.name, true, [&](int x, int y) { injectPopup(mode, x, y); },
+        [&](const std::string &rest) {
+            std::istringstream in(rest);
+            std::string name, where, popup, state;
+            in >> name >> where >> popup >> state;
+            // In the "All tabs" list a left click (with or without Ctrl, Shift) only switches
+            // to the tab; the middle button does nothing there (as before 016-fix-1).
+            if (name.rfind("alltabs", 0) == 0) {
+                if (mode.middle)
+                    return where == "nothing";
+                return where == "switched" && popup == "popup" && state == "closed";
+            }
+            return where == mode.expect && popup == "popup" && state == "closed";
+        });
 }
 
 } // namespace
@@ -210,6 +300,10 @@ int wmain(int argc, wchar_t **argv)
     const fs::path folder = work / L"folder";
     fs::create_directories(folder / L"target" / L"inner");
     fs::create_directories(folder / L"another");
+    fs::path deep = folder / L"target" / L"inner"; // the « cases: long names hide the first segments
+    for (int i = 1; i <= 4; ++i)
+        deep /= L"long-name-to-hide-segments-" + std::to_wstring(i);
+    fs::create_directories(deep);
     std::ofstream(folder / L"file.txt") << "x";
 
     int failures = 0;
@@ -219,6 +313,18 @@ int wmain(int argc, wchar_t **argv)
             continue;
         const fs::path log = work / (std::wstring(name.begin(), name.end()) + L".log");
         const int wrong = runMode(exe, folder, log, mode);
+        failures += wrong < 0 ? 1 : wrong;
+        if (!keepLogs && wrong == 0) {
+            std::error_code ignored;
+            fs::remove(log, ignored);
+        }
+    }
+    for (const PopupMode &mode : kPopupModes) {
+        const std::string name = mode.name;
+        if (!only.empty() && std::wstring(name.begin(), name.end()) != only)
+            continue;
+        const fs::path log = work / (std::wstring(name.begin(), name.end()) + L".log");
+        const int wrong = runPopupMode(exe, folder, log, mode);
         failures += wrong < 0 ? 1 : wrong;
         if (!keepLogs && wrong == 0) {
             std::error_code ignored;

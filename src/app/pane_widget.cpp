@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <algorithm>
+#include <functional>
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -43,6 +44,42 @@ constexpr int kHistoryMenuTextWidth = 480; // logical pixels; longer paths are e
 constexpr int kOverflowPopup = -2;         // the « list in PaneWidget::m_closedPopup
 constexpr int kAllTabsPopup = -3;          // the "All tabs" list in PaneWidget::m_closedPopup
 constexpr int kReplayWindowMs = 250;       // a replayed press comes at once
+
+// On a menu whose items carry a segment index (QAction::data): a release over an item with
+// Ctrl, Ctrl+Shift or the middle button calls `open` with that index and where to open it,
+// and closes the menu; the item itself is not triggered. A plain click is left to the menu.
+class MenuOpenInFilter : public QObject
+{
+public:
+    MenuOpenInFilter(QMenu *menu, std::function<void(int, OpenIn)> open)
+        : QObject(menu)
+        , m_open(std::move(open))
+    {
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        auto *menu = qobject_cast<QMenu *>(watched);
+        if (!menu || event->type() != QEvent::MouseButtonRelease)
+            return false;
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        const OpenIn openIn = openInFor(mouse->button(), mouse->modifiers());
+        if (openIn == OpenIn::CurrentTab)
+            return false;
+        const QAction *action = menu->actionAt(mouse->position().toPoint());
+        if (!action || !action->isEnabled())
+            return true; // not on an item: nothing, as a click on a separator
+        const int index = action->data().toInt();
+        const auto open = m_open; // the menu (and this filter) may be gone after close()
+        menu->close();
+        open(index, openIn);
+        return true;
+    }
+
+private:
+    std::function<void(int, OpenIn)> m_open;
+};
 
 // The ▾ "All tabs" button. The triangle is painted here in the text colour of the palette:
 // the UI font has no ▾ glyph (its font fallback ran the one-time full font scan before the
@@ -468,8 +505,14 @@ void PaneWidget::showHiddenSegmentsMenu()
     for (int i = 0; i < hidden; ++i) {
         QString text = all[i].name;
         text.replace(QLatin1Char('&'), QLatin1String("&&")); // not a mnemonic
-        menu->addAction(text, this, [this, i] { m_navigator.openSegment(i); });
+        QAction *action = menu->addAction(text, this, [this, i] { m_navigator.openSegment(i); });
+        action->setData(i);
     }
+    // QMenu triggers an item on any button and ignores the modifiers: Ctrl+click, Ctrl+Shift+click
+    // and the middle button open the segment in a new tab instead.
+    menu->installEventFilter(new MenuOpenInFilter(menu, [this](int segment, OpenIn openIn) {
+        m_navigator.openSegmentInNewTab(segment, openIn == OpenIn::NewTabInFront);
+    }));
     connect(menu, &QMenu::aboutToHide, this, [this] { notePopupClosed(kOverflowPopup); });
     menu->popup(belowAddress(segments->overflowRect().left()));
 }
