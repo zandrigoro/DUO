@@ -1,6 +1,6 @@
 # 012-fix-2: link loop not detected on macOS
 
-Status: todo
+Status: done (PR #26, accepted 2026-12-06)
 Fixes: task 012 (PR #26). Push to the same branch `task/012-folder-tree`; no new pull request.
 
 ## Problem

@@ -1,6 +1,6 @@
 # 012: Base folder tree in each pane
 
-Status: todo
+Status: done (PR #26, accepted 2026-12-06)
 Roadmap item: C3 (Qt), last part (base tree). Tree buttons, filter, context menu, drag and drop, change watching, servers and clouds come in later tasks.
 Depends on: 011 (PR #24)
 
