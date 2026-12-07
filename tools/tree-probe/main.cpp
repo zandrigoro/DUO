@@ -177,14 +177,16 @@ struct Run
 // Starts DUO with --tree --left left --right right, DUO_TREE_PROBE=log and
 // DUO_TREE_PROBE_EXPAND=expand (may be empty). Measures memory at "memory_before" and
 // "memory_after", pings the UI thread during the whole run.
+// With dropDown: DUO_TREE_PROBE_DROPDOWN=1 (the drop-down script, task 014) instead.
 Run runApp(const fs::path &exe, const fs::path &left, const fs::path &right, const fs::path &log,
-           const fs::path &expand, Pinger &pinger)
+           const fs::path &expand, Pinger &pinger, bool dropDown = false)
 {
     Run run;
     std::error_code ignored;
     fs::remove(log, ignored);
     SetEnvironmentVariableW(L"DUO_TREE_PROBE", log.c_str());
     SetEnvironmentVariableW(L"DUO_TREE_PROBE_EXPAND", expand.empty() ? nullptr : expand.c_str());
+    SetEnvironmentVariableW(L"DUO_TREE_PROBE_DROPDOWN", dropDown ? L"1" : nullptr);
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -289,6 +291,41 @@ bool printExpand(const Run &run, Pinger &pinger, const fs::path &log)
     return true;
 }
 
+// Task 014: the drop-down of an address segment whose folder has many subfolders.
+bool printDropDown(const Run &run, Pinger &pinger, const fs::path &log)
+{
+    const LogEvent *click = findEvent(run.events, "dropdown_click");
+    const LogEvent *shown = findEvent(run.events, "dropdown_shown");
+    if (!click || !shown || !findEvent(run.events, "done")) {
+        std::fprintf(stderr, "drop-down: the app did not finish the script (app ended %d, exit code %lu; see %ls)\n",
+                     run.finished, run.exitCode, log.c_str());
+        return false;
+    }
+    std::printf("\n=== drop-down of a segment with many subfolders ===\n");
+    std::printf("    rows, search field:        %s\n", shown->rest.c_str());
+    std::printf("(f) click to list shown:      %.1f ms\n", msBetween(click->time, shown->time));
+    std::printf("(g) longest UI stall, click .. shown + 0.5 s: %.1f ms\n",
+                pinger.longest(click->time, shown->time + kSettleMicros));
+    bool ok = true;
+    for (int step = 1; step <= 3; ++step) {
+        const std::string n = std::to_string(step);
+        const LogEvent *key = findEvent(run.events, "filter_key_" + n);
+        const LogEvent *filtered = findEvent(run.events, "filter_shown_" + n);
+        if (!key || !filtered) {
+            std::fprintf(stderr, "drop-down: no filter step %d (see %ls)\n", step, log.c_str());
+            ok = false;
+            continue;
+        }
+        // The next key comes 0.7 s after the paint: 0.5 s after it is still this step.
+        std::printf("(h) filter letter %d (\"%s\", %s rows): key to list updated %.1f ms, "
+                    "longest stall key .. updated + 0.5 s: %.1f ms\n",
+                    step, key->rest.c_str(), filtered->rest.c_str(),
+                    msBetween(key->time, filtered->time),
+                    pinger.longest(key->time, filtered->time + kSettleMicros));
+    }
+    return ok;
+}
+
 bool createFolders(const fs::path &parent, int count)
 {
     fs::create_directories(parent);
@@ -359,6 +396,13 @@ int run(int argc, wchar_t **argv)
         Pinger pinger;
         const Run run = runApp(exe, deep, empty, followLog, {}, pinger);
         ok = printFollow("follow a folder 30 levels below the work folder", run, pinger, followLog) && ok;
+    }
+    {
+        Pinger pinger;
+        const fs::path dropDownLog = work / L"dropdown.log";
+        const Run run = runApp(exe, big, empty, dropDownLog, {}, pinger, true);
+        ok = printFollow("start in the folder with many subfolders", run, pinger, dropDownLog) && ok;
+        ok = printDropDown(run, pinger, dropDownLog) && ok;
     }
 
     if (!keep) {
