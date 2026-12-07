@@ -11,6 +11,7 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include <utility>
 
@@ -349,7 +350,16 @@ void PaneList::applyRefreshResult(PreparedRead prepared)
         m_volumeRoot = prepared.volumeRoot;
         m_progress = prepared.listing.items.size();
         const bool rowsChange = prepared.diff.anyChange;
-        m_model.applyRefresh(std::move(prepared.listing), prepared.diff);
+        if (rowsChange) {
+            m_model.applyRefresh(std::move(prepared.listing), prepared.diff);
+        } else {
+            // Nothing changed: the new read is not used. Freeing 100,000 items takes some
+            // 10-30 ms, so it is done on a worker thread, not here.
+            auto unused = std::make_shared<PreparedListing>(std::move(prepared.listing));
+            QThreadPool::globalInstance()->start([unused = std::move(unused)]() mutable {
+                unused.reset();
+            });
+        }
         watchFolder();
         if (statusChanges || rowsChange)
             emit statusChanged(); // counts, or the list is back
