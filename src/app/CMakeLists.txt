@@ -36,6 +36,10 @@ qt_add_executable(duo
     segment_bar.cpp
     start_workspace.h
     start_workspace.cpp
+    tab_bar.h
+    tab_bar.cpp
+    tab_list_popup.h
+    tab_list_popup.cpp
     startup_probe.h
     startup_probe.cpp
     titlebar_fonts.h

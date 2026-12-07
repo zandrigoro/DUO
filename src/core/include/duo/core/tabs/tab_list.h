@@ -18,7 +18,7 @@ QString tabDisplayPath(const Tab &tab);
 
 // The "All tabs" list of one pane (the ▾ button at the end of the tab row): the pane's tabs as
 // they were when it was made, name and path. The rows are the tabs that match the filter
-// (case-insensitive, NFC, anywhere in the name or the path). One row is selected: with an
+// (case-insensitive, NFC, anywhere in the name). One row is selected: with an
 // empty filter the active tab, after a filter change the first match. The same rules as the
 // address drop-down (FolderDropDown). Going to a tab is
 // WindowLayoutState::setActiveTabIndex(side, tabIndexAt(row)).
@@ -64,7 +64,7 @@ private:
     {
         QString title;
         QString path;
-        QString key; // NFC, case folded: title and path
+        QString key; // NFC, case folded: the title
         bool active = false;
     };
     void applyFilter();

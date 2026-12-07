@@ -15,7 +15,8 @@ namespace duo::app {
 // hidden behind a « button at the left; the current folder and its parent are always shown,
 // and a name is elided only when it alone does not fit.
 // Painted in one widget (no child widgets): only the shown names are measured on a resize.
-// It only shows the names it is given and reports clicks; Ctrl+click is a click.
+// It only shows the names it is given and reports clicks (left and middle button, with the
+// keyboard modifiers; the pane decides what they do).
 class SegmentBar : public QWidget
 {
     Q_OBJECT
@@ -39,8 +40,10 @@ public:
     QRect overflowRect() const { return m_overflowRect; }
 
 signals:
-    // A click on a name (not sent for the last segment, the current folder).
-    void segmentClicked(int index);
+    // A click on a name with the left or the middle button. Sent for the last segment (the
+    // current folder) too: a plain click there does nothing, Ctrl+click opens a new tab.
+    // A double-click with the middle button or Ctrl is one click, not two.
+    void segmentClicked(int index, Qt::MouseButton button, Qt::KeyboardModifiers modifiers);
     // A press on the arrow after segment `index`.
     void arrowPressed(int index);
     // A press on «.
@@ -55,6 +58,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void leaveEvent(QEvent *event) override;
 
 private:
@@ -89,6 +93,7 @@ private:
     int m_openArrow = -1;
     Hit m_hover;
     Hit m_pressed;
+    Qt::MouseButton m_pressedButton = Qt::NoButton;
 };
 
 } // namespace duo::app

@@ -150,7 +150,7 @@ FolderTreeView::FolderTreeView(core::PaneTree &tree, QWidget *parent)
         scheduleMeasure();
     });
     connect(this, &QAbstractItemView::clicked, this, [this](const QModelIndex &index) {
-        // Ctrl+click opens a new tab: comes with the tabs (C5).
+        // Ctrl+click opens a new tab (the pane handles the press); never the current tab.
         if (QGuiApplication::keyboardModifiers() & Qt::ControlModifier)
             return;
         m_tree.open(index);

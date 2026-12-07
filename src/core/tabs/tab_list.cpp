@@ -50,7 +50,7 @@ TabListModel::TabListModel(const WindowLayoutState &state, PaneSide side, QObjec
         Entry entry;
         entry.title = tabTitle(tabs[i]);
         entry.path = tabDisplayPath(tabs[i]);
-        entry.key = filterKey(entry.title + QLatin1Char('\n') + entry.path);
+        entry.key = filterKey(entry.title);
         entry.active = static_cast<int>(i) == active;
         m_entries.push_back(std::move(entry));
     }

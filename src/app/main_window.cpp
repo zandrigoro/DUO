@@ -1,6 +1,8 @@
 #include "main_window.h"
 
 #include <QActionGroup>
+#include <QApplication>
+#include <QKeyEvent>
 #include <QBoxLayout>
 #include <QFrame>
 #include <QGuiApplication>
@@ -12,6 +14,7 @@
 #include <QToolButton>
 
 #include "duo/core/window_metrics.h"
+#include "navigation_keys.h"
 #include "pane_widget.h"
 
 namespace duo::app {
@@ -51,6 +54,22 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
 
     connect(&m_state, &core::WindowLayoutState::changed, this, &MainWindow::refresh);
     refresh();
+    QCoreApplication::instance()->installEventFilter(this);
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() != QEvent::KeyPress || !watched->isWidgetType())
+        return QMainWindow::eventFilter(watched, event);
+    const auto *widget = static_cast<QWidget *>(watched);
+    if (widget->window() != this || QApplication::activePopupWidget()
+        || QApplication::activeModalWidget())
+        return QMainWindow::eventFilter(watched, event);
+    const auto action = tabActionFor(*static_cast<QKeyEvent *>(event));
+    if (!action)
+        return QMainWindow::eventFilter(watched, event);
+    pane(m_state.activePane())->runTabAction(*action);
+    return true;
 }
 
 QWidget *MainWindow::createTopBar()

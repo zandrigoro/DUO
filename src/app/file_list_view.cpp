@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QScrollBar>
 #include <QStyleOptionHeader>
 #include <QStyledItemDelegate>
 #include <QTimer>
@@ -276,6 +277,10 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
                     m_list.model()->setFocusedRow(current.isValid() ? current.row() : -1);
             });
     connect(model, &QAbstractItemModel::modelReset, this, &FileListView::restoreFocus);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (m_list.viewMode() == core::ViewMode::Table)
+            m_list.setScrollOffset(value);
+    });
     connect(m_list.model(), &core::FileListModel::refreshed, this, &FileListView::followRefresh);
     connect(&m_list, &core::PaneList::viewChanged, this, &FileListView::applyView);
 
@@ -460,8 +465,14 @@ void FileListView::restoreFocus()
         const QModelIndex index = model()->index(row, 0);
         selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect
                                                      | QItemSelectionModel::Rows);
-        scrollTo(index, row == 0 ? QAbstractItemView::PositionAtTop
-                                 : QAbstractItemView::EnsureVisible);
+        // Back on a tab: its own scroll position (once the rows are laid out).
+        if (const std::optional<int> offset = m_list.takeScrollToRestore()) {
+            executeDelayedItemsLayout();
+            verticalScrollBar()->setValue(*offset);
+        } else {
+            scrollTo(index, row == 0 ? QAbstractItemView::PositionAtTop
+                                     : QAbstractItemView::EnsureVisible);
+        }
     }
     m_restoringFocus = false;
 }

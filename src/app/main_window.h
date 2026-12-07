@@ -34,6 +34,11 @@ public:
         return side == core::PaneSide::Left ? m_left : m_right;
     }
 
+protected:
+    // The tab keys (Ctrl+N, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1...9) for the active pane,
+    // wherever the keyboard focus is in this window (not in a popup or a dialog).
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     QWidget *createTopBar();
     QWidget *createActionBar();

@@ -305,6 +305,15 @@ private slots:
         QCOMPARE(activePath(state, PaneSide::Right), QStringLiteral("/elsewhere"));
     }
 
+    void duplicateIntoAPaneWithOneTab()
+    {
+        WindowLayoutState state(workspaceWith({A, B, C}, {R}));
+        state.duplicateToOtherPane(PaneSide::Left, 2);
+        QCOMPARE(pathsOf(state, PaneSide::Right), QStringList({R, C}));
+        QCOMPARE(activePath(state, PaneSide::Right), C);
+        QCOMPARE(pathsOf(state, PaneSide::Left), QStringList({A, B, C}));
+    }
+
     void openInNewTabActiveAndInactive()
     {
         WindowLayoutState state(workspaceWith({A, B}, {R}));
@@ -516,7 +525,7 @@ private slots:
         QCOMPARE(list.index(0).data().toString(), QStringLiteral("Звіти"));
 
         QSignalSpy selection(&list, &TabListModel::selectionChanged);
-        list.setFilter(QStringLiteral("REP")); // the path counts too
+        list.setFilter(QStringLiteral("REP"));
         QCOMPARE(list.rowCount(), 1);
         QCOMPARE(list.tabIndexAt(0), 2);
         QCOMPARE(list.selectedRow(), 0);
@@ -527,7 +536,9 @@ private slots:
         QCOMPARE(list.rowCount(), 1);
         QCOMPARE(list.tabIndexAt(0), 0);
 
-        list.setFilter(QStringLiteral("data"));
+        list.setFilter(QStringLiteral("data")); // the path does not count
+        QCOMPARE(list.rowCount(), 0);
+        list.setFilter(QStringLiteral("o"));
         QCOMPARE(list.rowCount(), 2);
         list.moveSelection(5);
         QCOMPARE(list.selectedRow(), 1);

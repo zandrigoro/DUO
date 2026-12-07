@@ -457,6 +457,50 @@ bool runRefreshProbe(const fs::path &exe, const fs::path &folder, const fs::path
     return ok;
 }
 
+// Task 016 (--tabs N): DUO starts with N tabs in each pane (--tabs N): the test folder in the
+// even tabs, its small parent folder in the odd ones. When the list is shown, DUO clicks tab 2
+// and tab 1 in turn, 10 clicks. For each: click to the new tab's complete list painted, and
+// the longest UI-thread stall from the click until kSettleMicros after.
+bool runTabsProbe(const fs::path &exe, const fs::path &folder, const fs::path &empty,
+                  const fs::path &log, int tabs)
+{
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE_TABS", L"1");
+    Pinger pinger;
+    const Run run = runApp(exe, folder, empty, log, &pinger, true,
+                           L" --tabs " + std::to_wstring(tabs));
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE_TABS", nullptr);
+    if (!findEvent(run.events, "done")) {
+        std::fprintf(stderr, "tabs run: the app did not finish the script (see %ls)\n", log.c_str());
+        return false;
+    }
+    const LogEvent *fullList = findEvent(run.events, "full_list");
+    std::printf("\n=== tab switching (%d tabs per pane, test folder: %s objects) ===\n", tabs,
+                fullList ? fullList->rest.c_str() : "?");
+    std::map<std::string, long long> begins;
+    double worstStall = 0;
+    for (const LogEvent &event : run.events) {
+        if (event.name == "tab_switch_begin") {
+            begins[event.rest] = event.time;
+        } else if (event.name == "tab_switch_end") {
+            std::istringstream in(event.rest);
+            std::string label;
+            std::string word;
+            double ms = 0;
+            double clickMs = 0;
+            double paintMs = 0;
+            int rows = 0;
+            in >> label >> ms >> word >> clickMs >> word >> paintMs >> word >> rows;
+            const double stall = pinger.longest(begins[label], event.time + kSettleMicros);
+            worstStall = std::max(worstStall, stall);
+            std::printf("    %-14s click to painted %7.1f ms (click %6.1f, then %6.1f); rows %6d; "
+                        "longest stall %6.1f ms\n",
+                        label.c_str(), ms, clickMs, paintMs, rows, stall);
+        }
+    }
+    std::printf("longest stall over all switches: %.1f ms\n", worstStall);
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t **argv)
@@ -470,6 +514,7 @@ int wmain(int argc, wchar_t **argv)
     bool enter = false; // start in the parent folder and open the test folder with Enter
     bool allColumns = false; // the table run shows every column
     bool refresh = false; // task 015: the refresh and watching run only
+    int tabs = 0;         // task 016: the tab switching run only, with this many tabs
     std::wstring only; // "table", "icons" or empty (both)
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
@@ -489,6 +534,8 @@ int wmain(int argc, wchar_t **argv)
             enter = true;
         } else if (arg == L"--refresh") {
             refresh = true;
+        } else if (arg == L"--tabs" && i + 1 < argc) {
+            tabs = std::stoi(argv[++i]);
         } else if (arg == L"--keep") {
             keep = true;
         } else if (exe.empty()) {
@@ -524,8 +571,9 @@ int wmain(int argc, wchar_t **argv)
         std::printf("created in %.1f s\n", msBetween(t, nowMicros()) / 1000.0);
     }
 
-    if (refresh) {
-        const bool ok = runRefreshProbe(exe, folder, empty, log, 1000);
+    if (refresh || tabs > 0) {
+        const bool ok = refresh ? runRefreshProbe(exe, folder, empty, log, 1000)
+                                : runTabsProbe(exe, folder, empty, log, tabs);
         if (made && !keep) {
             std::error_code error;
             fs::remove_all(folder, error);

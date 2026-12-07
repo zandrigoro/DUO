@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "duo/core/navigation/folder_drop_down.h"
+#include "open_mode.h"
 
 class QLabel;
 class QLineEdit;
@@ -16,7 +17,7 @@ namespace duo::app {
 // FolderDropDown) under its arrow. More than about 10 folders: a search field at the top,
 // focused at once; typing filters. ↑ ↓ move the selection, Enter or a click goes there, Esc
 // closes. The marked folder (the next segment of the current path) is bold. While reading,
-// one line "…"; an unreadable folder: "No access". At most about 20 rows high, as wide as the
+// one line "…"; Ctrl+click or a middle click opens a folder in a new tab; an unreadable folder: "No access". At most about 20 rows high, as wide as the
 // longest name up to half the window. Deletes itself when closed.
 class FolderPopup : public QFrame
 {
@@ -34,8 +35,9 @@ public:
     void popup(const QPoint &globalPosition);
 
 signals:
-    // A folder was chosen (the popup closes).
-    void activated(const QString &path);
+    // A folder was chosen (the popup closes): Enter or a click in the current tab, Ctrl+click
+    // or a middle click in a new tab (see openInFor()).
+    void activated(const QString &path, duo::app::OpenIn openIn);
     // The popup closed (chosen or not).
     void closed();
 
@@ -46,7 +48,7 @@ protected:
 private:
     void onStatus();
     void onSelection(int row);
-    void activate(int row);
+    void activate(int row, OpenIn openIn = OpenIn::CurrentTab);
     void updateSize();
     // Handles the keys of the field and the list; true when used.
     bool handleKey(QKeyEvent *event);
@@ -58,6 +60,7 @@ private:
     QPoint m_position;
     int m_listWidth = 0; // the list's width for its longest names; 0 = not measured yet
     bool m_activated = false;
+    int m_pressedRow = -1;
 };
 
 } // namespace duo::app
