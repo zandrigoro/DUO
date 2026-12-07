@@ -26,6 +26,18 @@ task 011).
 `DUO_LIST_PROBE_ENTER` = the folder's name), so the folder is opened by the navigation code.
 Times (a) and (b) and stall (c) are then counted from that Enter press.
 `--refresh` (task 015): only the refresh run below (no baseline, no sorts or scrolling).
+`--tabs N` (task 016): only the tab switching run below, with N tabs in each pane.
+
+## The tab switching run (`--tabs N`, task 016)
+
+DUO starts with the test folder in the left pane, `--tabs N` and `DUO_LIST_PROBE_TABS` set. With
+`--tabs N` each pane has N tabs: the even ones (1st, 3rd, ...) show the start folder, the odd
+ones its parent folder (here the small work folder). When the list is shown (plus 2 s), DUO
+clicks the 2nd tab (small folder) and the 1st tab (the test folder) in turn on the tab row,
+10 clicks, 700 ms apart. Each is timed from the click to the new tab's complete list painted;
+the probe prints that time, the rows shown, and the longest UI-thread stall from the click
+until 500 ms after the paint. The first switch to the small folder reads it; every switch
+after that shows the tab's kept listing at once and reads the folder again in the background.
 
 ## The refresh run (`--refresh`, task 015)
 

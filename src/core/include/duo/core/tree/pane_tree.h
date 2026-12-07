@@ -48,6 +48,9 @@ public:
 
     // Opens the node's folder in the pane's current tab.
     void open(const QModelIndex &index);
+    // Opens the node's folder in a new tab after the active one (Ctrl+click, middle click),
+    // in front only when `activate`. The tree's selection follows only when it is activated.
+    bool openInNewTab(const QModelIndex &index, bool activate);
     // The user moved the selection (no navigation).
     void select(const QModelIndex &index) { m_model.select(index); }
 

@@ -7,6 +7,13 @@ Tab::Tab(Target target, ViewState view, QUuid id)
 {
 }
 
+Tab Tab::duplicated() const
+{
+    Tab copy(*this);
+    copy.m_id = QUuid::createUuid();
+    return copy;
+}
+
 NavigationResult Tab::navigate(const Target &target)
 {
     if (target.isExternal())

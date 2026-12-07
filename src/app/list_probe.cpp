@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QScrollBar>
 #include <QTimer>
 
@@ -21,6 +22,7 @@
 #include "main_window.h"
 #include "pane_widget.h"
 #include "refresh_button.h"
+#include "tab_bar.h"
 #include "view_mode_button.h"
 
 namespace duo::app {
@@ -43,6 +45,7 @@ public:
         , m_file(std::move(path))
         , m_enterName(qEnvironmentVariable("DUO_LIST_PROBE_ENTER"))
         , m_refreshRun(qEnvironmentVariableIsSet("DUO_LIST_PROBE_REFRESH"))
+        , m_tabsRun(qEnvironmentVariableIsSet("DUO_LIST_PROBE_TABS"))
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
             qWarning("list probe: cannot write %s", qPrintable(m_file.fileName()));
@@ -85,6 +88,12 @@ protected:
     {
         if (event->type() != QEvent::Paint || waitingForEnter())
             return false;
+        // A tab switch is done when the list of the new tab is painted complete.
+        if (!m_tabWait.isEmpty() && m_list.status() == core::PaneList::Status::Ready
+            && m_list.folderPath() == m_tabWait) {
+            m_tabWait.clear();
+            QTimer::singleShot(0, this, [this] { endTabSwitch(); });
+        }
         // Queued: runs after this paint has been handled.
         if (!m_firstRows && m_list.model()->rowCount() > 0) {
             m_firstRows = true;
@@ -99,7 +108,9 @@ protected:
                 QTimer::singleShot(1000, this, [this] {
                     log("memory_point");
                     log("accessibility_active", QString::number(QAccessible::isActive()));
-                    if (m_refreshRun)
+                    if (m_tabsRun)
+                        QTimer::singleShot(1000, this, [this] { runTabSwitches(0); });
+                    else if (m_refreshRun)
                         QTimer::singleShot(1000, this, [this] { runRefresh(); });
                     else
                         QTimer::singleShot(1000, this, [this] { runSorts(0); });
@@ -156,6 +167,51 @@ private:
     // "watch_ready", after which the list-probe tool creates and deletes files in the folder
     // from outside. Every change of the rows is logged with the row count and the scroll
     // position ("rows"). The tool ends DUO.
+    // Task 016 (DUO_LIST_PROBE_TABS, DUO started with --tabs N): 10 clicks on the tab row,
+    // alternating tab 2 (the small parent folder) and tab 1 (the test folder), 700 ms apart;
+    // each timed from the click to the new tab's complete list painted.
+    void runTabSwitches(int step)
+    {
+        if (step >= 10) {
+            log("done");
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
+        m_tabStep = step;
+        const int target = step % 2 == 0 ? 1 : 0;
+        TabBar *bar = m_pane->tabBar();
+        bar->ensureVisible(target);
+        const QPoint at = bar->tabRect(target).center() - QPoint(20, 0);
+        const QString label = QStringLiteral("%1-to-%2")
+                                  .arg(target == 1 ? QStringLiteral("big") : QStringLiteral("small"),
+                                       target == 1 ? QStringLiteral("small") : QStringLiteral("big"));
+        log("tab_switch_begin", label + QString::number(step));
+        m_tabLabel = label + QString::number(step);
+        m_tabTimer.start();
+        QMouseEvent press(QEvent::MouseButtonPress, at, bar->mapToGlobal(at), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(bar, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, bar->mapToGlobal(at), Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(bar, &release);
+        m_tabClickMs = static_cast<double>(m_tabTimer.nsecsElapsed()) / 1e6;
+        m_tabWait = m_list.folderPath();
+        if (m_list.status() == core::PaneList::Status::Ready)
+            view()->viewport()->update(); // painted with the kept rows
+    }
+
+    void endTabSwitch()
+    {
+        const double totalMs = static_cast<double>(m_tabTimer.nsecsElapsed()) / 1e6;
+        log("tab_switch_end", QStringLiteral("%1 %2 click %3 paint %4 rows %5")
+                                  .arg(m_tabLabel)
+                                  .arg(totalMs, 0, 'f', 2)
+                                  .arg(m_tabClickMs, 0, 'f', 2)
+                                  .arg(totalMs - m_tabClickMs, 0, 'f', 2)
+                                  .arg(m_list.model()->rowCount()));
+        QTimer::singleShot(700, this, [this] { runTabSwitches(m_tabStep + 1); });
+    }
+
     void runRefresh()
     {
         QScrollBar *bar = view()->verticalScrollBar();
@@ -385,6 +441,12 @@ private:
     QFile m_file;
     QString m_enterName;
     bool m_refreshRun = false;
+    bool m_tabsRun = false;
+    QString m_tabWait; // the folder whose painted list ends a tab switch
+    QString m_tabLabel;
+    QElapsedTimer m_tabTimer;
+    double m_tabClickMs = 0;
+    int m_tabStep = 0;
     bool m_rowsLogQueued = false;
     QElapsedTimer m_refreshClock;
     QTimer m_poll;

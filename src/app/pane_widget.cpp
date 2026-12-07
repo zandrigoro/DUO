@@ -7,9 +7,11 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QHeaderView>
+#include <QKeySequence>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -25,6 +27,8 @@
 #include "navigation_keys.h"
 #include "refresh_button.h"
 #include "segment_bar.h"
+#include "tab_bar.h"
+#include "tab_list_popup.h"
 #include "tree_button.h"
 #include "view_mode_button.h"
 
@@ -37,7 +41,39 @@ constexpr int kTreeMinimumWidth = 120; // the automatic width is never smaller
 constexpr int kHistoryMenuSize = 20;   // previous places in the menu of the back button
 constexpr int kHistoryMenuTextWidth = 480; // logical pixels; longer paths are elided in the middle
 constexpr int kOverflowPopup = -2;         // the « list in PaneWidget::m_closedPopup
+constexpr int kAllTabsPopup = -3;          // the "All tabs" list in PaneWidget::m_closedPopup
 constexpr int kReplayWindowMs = 250;       // a replayed press comes at once
+
+// The ▾ "All tabs" button. The triangle is painted here in the text colour of the palette:
+// the UI font has no ▾ glyph (its font fallback ran the one-time full font scan before the
+// first paint, about +250 ms at start), and the windows11 style draws no arrow type.
+class AllTabsButton : public QToolButton
+{
+public:
+    using QToolButton::QToolButton;
+
+    QSize sizeHint() const override { return {kGlyph + 12, kGlyph + 6}; }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QToolButton::paintEvent(event); // the hover and pressed panel; no text, no icon
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
+                                         QPalette::WindowText));
+        const QPointF c(width() / 2.0, height() / 2.0 + 1);
+        const qreal w = kGlyph / 2.0;
+        const qreal h = kGlyph / 3.0;
+        painter.drawPolygon(QPolygonF{QPointF(c.x() - w / 2, c.y() - h / 2),
+                                      QPointF(c.x() + w / 2, c.y() - h / 2),
+                                      QPointF(c.x(), c.y() + h / 2)});
+    }
+
+private:
+    static constexpr int kGlyph = 12; // logical pixels, as the refresh button
+};
 
 } // namespace
 
@@ -61,7 +97,37 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     layout->setSpacing(4);
 
     m_places = addPart(layout);
-    m_tabs = addPart(layout);
+
+    // The tab row: the tabs and, always at its right end, ▾ "All tabs".
+    auto *tabRow = new QHBoxLayout;
+    tabRow->setSpacing(2);
+    m_tabBar = new TabBar(this);
+    tabRow->addWidget(m_tabBar, 1);
+    m_allTabsButton = new AllTabsButton(this);
+    m_allTabsButton->setAutoRaise(true);
+    m_allTabsButton->setToolTip(tr("All tabs"));
+    m_allTabsButton->setAccessibleName(tr("All tabs"));
+    m_allTabsButton->setFocusPolicy(Qt::NoFocus);
+    m_allTabsButton->setFixedHeight(m_tabBar->sizeHint().height());
+    tabRow->addWidget(m_allTabsButton);
+    layout->addLayout(tabRow);
+    connect(m_allTabsButton, &QToolButton::pressed, this, &PaneWidget::showAllTabs);
+    connect(m_tabBar, &TabBar::tabClicked, this, [this](int index) {
+        m_state.setActivePane(m_side);
+        m_state.setActiveTabIndex(m_side, index);
+    });
+    const auto closeTab = [this](int index) {
+        m_state.setActivePane(m_side);
+        m_state.closeTab(m_side, index);
+    };
+    connect(m_tabBar, &TabBar::closeClicked, this, closeTab);
+    connect(m_tabBar, &TabBar::middleClicked, this, closeTab);
+    connect(m_tabBar, &TabBar::emptyDoubleClicked, this, [this] {
+        m_state.setActivePane(m_side);
+        m_state.newTab(m_side);
+    });
+    connect(m_tabBar, &TabBar::contextMenuRequested, this,
+            [this](int index, const QPoint &position) { showTabMenu(index, position); });
 
     // The navigation row: the tree toggle, back, forward, up, and the address field.
     auto *navigationRow = new QHBoxLayout;
@@ -100,10 +166,15 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     connect(m_address, &AddressField::submitted, this, &PaneWidget::submitAddress);
     connect(m_address, &AddressField::cancelled, this, [this] { currentView()->setFocus(); });
     SegmentBar *segments = m_address->segmentBar();
-    connect(segments, &SegmentBar::segmentClicked, this, [this](int index) {
-        m_state.setActivePane(m_side);
-        m_navigator.openSegment(index);
-    });
+    connect(segments, &SegmentBar::segmentClicked, this,
+            [this](int index, Qt::MouseButton button, Qt::KeyboardModifiers modifiers) {
+                m_state.setActivePane(m_side);
+                const OpenIn openIn = openInFor(button, modifiers);
+                if (openIn == OpenIn::CurrentTab)
+                    m_navigator.openSegment(index);
+                else
+                    m_navigator.openSegmentInNewTab(index, openIn == OpenIn::NewTabInFront);
+            });
     connect(segments, &SegmentBar::arrowPressed, this, &PaneWidget::showSegmentDropDown);
     connect(segments, &SegmentBar::overflowPressed, this, &PaneWidget::showHiddenSegmentsMenu);
     segments->installEventFilter(this);
@@ -254,11 +325,9 @@ QString PaneWidget::sideName() const
 void PaneWidget::refresh()
 {
     const QString side = sideName();
-    QString folder = core::activeFolderPath(m_state.pane(m_side));
-    folder = folder.isEmpty() ? tr("(no folder)") : QDir::toNativeSeparators(folder);
 
     m_places->setText(tr("%1: Places | Mine").arg(side));
-    m_tabs->setText(tr("%1: Tabs: %2").arg(side, folder));
+    refreshTabs();
     refreshNavigation();
     refreshTree();
     refreshList();
@@ -377,8 +446,8 @@ void PaneWidget::showSegmentDropDown(int index)
         m_address->segmentBar()->setOpenArrow(-1);
         notePopupClosed(index);
     });
-    connect(popup, &FolderPopup::activated, this, [this](const QString &path) {
-        m_navigator.openFolder(path);
+    connect(popup, &FolderPopup::activated, this, [this](const QString &path, OpenIn openIn) {
+        openPath(path, openIn);
         currentView()->setFocus();
     });
     popup->popup(belowAddress(segments->arrowRect(index).left()));
@@ -546,17 +615,51 @@ void PaneWidget::showView(QAbstractItemView *view)
         view->setFocus();
 }
 
+// Ctrl+click and the middle button on a folder open it in a new tab (Ctrl+Shift, Shift+middle:
+// in front); the press is used here and its release and double-click do not reach the view,
+// so a middle double-click opens one new tab, not two.
+//
 // Programmable mouse buttons set to "double-click" send two left clicks with SendInput at
 // once: both presses get the same time stamp, and Qt makes a double-click only when the time
 // between the presses is more than 0 ms (task 013-fix-1). Such a second press on the same
 // viewport, at the same place and within the double-click time, is turned into the
-// double-click Qt would have sent, so the view handles it as a normal double-click.
-// Middle-button presses do nothing in the list and the tree (a new tab comes with C5).
+// double-click Qt would have sent, so the view handles it as a normal double-click (in the
+// current tab).
 bool PaneWidget::filterViewportPress(QWidget *viewport, QMouseEvent *event)
 {
-    if (event->button() == Qt::MiddleButton)
+    const Qt::MouseButton button = event->button();
+    if (event->type() == QEvent::MouseButtonRelease) {
+        if (button != m_usedPress)
+            return false;
+        m_usedPress = Qt::NoButton;
         return true;
-    if (event->type() != QEvent::MouseButtonPress || event->button() != Qt::LeftButton)
+    }
+    const OpenIn openIn = openInFor(button, event->modifiers());
+    if (button == Qt::MiddleButton || openIn != OpenIn::CurrentTab) {
+        if (event->type() == QEvent::MouseButtonDblClick) {
+            m_usedPress = button; // its release too
+            return true;
+        }
+        const QPoint position = event->position().toPoint();
+        bool opened = false;
+        if (viewport == m_treeView->viewport()) {
+            const QModelIndex index = m_treeView->indexAt(position);
+            opened = index.isValid() && m_tree.openInNewTab(index, openIn == OpenIn::NewTabInFront);
+        } else {
+            const QAbstractItemView *view = currentView();
+            const QModelIndex index = view->indexAt(position);
+            if (index.isValid())
+                opened = m_navigator.openItemInNewTab(index.row(), openIn == OpenIn::NewTabInFront);
+        }
+        // The middle button does nothing else in the list and the tree; Ctrl+click on a file
+        // is left to the view.
+        if (!opened && button != Qt::MiddleButton)
+            return false;
+        m_usedPress = button;
+        m_pressViewport.clear();
+        return true;
+    }
+    if (event->type() != QEvent::MouseButtonPress || button != Qt::LeftButton)
         return false;
     const QPoint position = event->position().toPoint();
     const bool sameTime = m_pressViewport == viewport && m_pressTimestamp == event->timestamp()
@@ -633,6 +736,120 @@ void PaneWidget::mousePressEvent(QMouseEvent *event)
         return;
     }
     QWidget::mousePressEvent(event);
+}
+
+void PaneWidget::refreshTabs()
+{
+    QList<TabBar::Item> items;
+    for (const core::Tab &tab : m_state.tabs(m_side)) {
+        QString title = core::tabTitle(tab);
+        if (title.isEmpty())
+            title = tr("(no folder)");
+        items.append({title, core::tabDisplayPath(tab)});
+    }
+    m_tabBar->setTabs(items, m_state.activeTabIndex(m_side), isActive());
+}
+
+void PaneWidget::openPath(const QString &path, OpenIn openIn)
+{
+    if (openIn == OpenIn::CurrentTab)
+        m_navigator.openFolder(path);
+    else
+        m_navigator.openFolderInNewTab(path, openIn == OpenIn::NewTabInFront);
+}
+
+void PaneWidget::runTabAction(TabAction action)
+{
+    const int count = static_cast<int>(m_state.tabs(m_side).size());
+    const int active = m_state.activeTabIndex(m_side);
+    switch (action) {
+    case TabAction::NewTab:
+        m_state.newTab(m_side);
+        break;
+    case TabAction::CloseTab:
+        m_state.closeTab(m_side, active);
+        break;
+    case TabAction::ReopenClosedTab:
+        m_state.reopenClosedTab(m_side);
+        break;
+    case TabAction::NextTab:
+        if (count > 1)
+            m_state.setActiveTabIndex(m_side, (active + 1) % count);
+        break;
+    case TabAction::PreviousTab:
+        if (count > 1)
+            m_state.setActiveTabIndex(m_side, (active + count - 1) % count);
+        break;
+    case TabAction::GoToLastTab:
+        m_state.setActiveTabIndex(m_side, count - 1);
+        break;
+    default: // GoToTab1 ... GoToTab8
+        m_state.setActiveTabIndex(m_side, static_cast<int>(action) - static_cast<int>(TabAction::GoToTab1));
+        break;
+    }
+}
+
+QMenu *PaneWidget::showTabMenu(int index, const QPoint &globalPosition)
+{
+    m_state.setActivePane(m_side);
+    const int count = static_cast<int>(m_state.tabs(m_side).size());
+    if (index >= count)
+        return nullptr;
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const auto add = [&](const QString &text, TabAction shortcut, auto &&run) {
+        QAction *action = menu->addAction(text, this, run);
+        const QString keys = tabShortcutText(shortcut);
+        if (!keys.isEmpty())
+            action->setShortcut(QKeySequence(keys, QKeySequence::NativeText));
+        action->setShortcutVisibleInContextMenu(true);
+        return action;
+    };
+    // Only the items that can act: hidden, not greyed.
+    add(tr("New tab"), TabAction::NewTab, [this, index] {
+        if (index >= 0)
+            m_state.setActiveTabIndex(m_side, index);
+        m_state.newTab(m_side);
+    });
+    if (index >= 0) {
+        menu->addAction(tr("Duplicate to other pane"), this,
+                        [this, index] { m_state.duplicateToOtherPane(m_side, index); });
+        if (count > 1) {
+            menu->addSeparator();
+            add(tr("Close"), TabAction::CloseTab, [this, index] { m_state.closeTab(m_side, index); });
+            menu->addAction(tr("Close other tabs"), this,
+                            [this, index] { m_state.closeOtherTabs(m_side, index); });
+        }
+    }
+    if (m_state.canReopenClosedTab(m_side)) {
+        menu->addSeparator();
+        add(tr("Reopen closed tab"), TabAction::ReopenClosedTab,
+            [this] { m_state.reopenClosedTab(m_side); });
+    }
+    menu->popup(globalPosition);
+    return menu;
+}
+
+TabListPopup *PaneWidget::tabListPopup() const
+{
+    return m_tabListPopup.data();
+}
+
+void PaneWidget::showAllTabs()
+{
+    m_state.setActivePane(m_side);
+    m_allTabsButton->setDown(false);
+    if (isReplayOfClosingPress(kAllTabsPopup))
+        return;
+    auto *popup = new TabListPopup(std::make_unique<core::TabListModel>(m_state, m_side), this);
+    m_tabListPopup = popup;
+    connect(popup, &TabListPopup::closed, this, [this] { notePopupClosed(kAllTabsPopup); });
+    connect(popup, &TabListPopup::activated, this, [this](int tab) {
+        m_state.setActiveTabIndex(m_side, tab);
+        currentView()->setFocus();
+    });
+    popup->popup(m_allTabsButton->mapToGlobal(
+        QPoint(m_allTabsButton->width() - 1, m_allTabsButton->height())));
 }
 
 void PaneWidget::paintEvent(QPaintEvent *event)

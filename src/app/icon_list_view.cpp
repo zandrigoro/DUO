@@ -144,6 +144,10 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
                     m_list.model()->setFocusedRow(current.isValid() ? current.row() : -1);
             });
     connect(m_list.model(), &QAbstractItemModel::modelReset, this, &IconListView::restoreFocus);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (m_list.viewMode() == core::ViewMode::Icons)
+            m_list.setScrollOffset(value);
+    });
     connect(m_list.model(), &core::FileListModel::refreshed, this, &IconListView::followRefresh);
 
     restoreFocus();
@@ -182,8 +186,14 @@ void IconListView::restoreFocus()
     } else {
         const QModelIndex index = model()->index(row, modelColumn());
         selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
-        scrollTo(index, row == 0 ? QAbstractItemView::PositionAtTop
-                                 : QAbstractItemView::EnsureVisible);
+        // Back on a tab: its own scroll position (once the rows are laid out).
+        if (const std::optional<int> offset = m_list.takeScrollToRestore()) {
+            executeDelayedItemsLayout();
+            verticalScrollBar()->setValue(*offset);
+        } else {
+            scrollTo(index, row == 0 ? QAbstractItemView::PositionAtTop
+                                     : QAbstractItemView::EnsureVisible);
+        }
     }
     m_restoringFocus = false;
 }

@@ -22,6 +22,9 @@ public:
     explicit Tab(Target target, ViewState view = {}, QUuid id = QUuid::createUuid());
 
     QUuid id() const { return m_id; }
+    // A copy with its own new id: the same target, history, view state and availability.
+    // The copy and the original are independent from then on.
+    Tab duplicated() const;
     const Target &target() const { return m_history.current(); }
 
     const ViewState &view() const { return m_view; }

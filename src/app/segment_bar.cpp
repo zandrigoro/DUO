@@ -253,11 +253,17 @@ void SegmentBar::leaveEvent(QEvent *event)
 
 void SegmentBar::mousePressEvent(QMouseEvent *event)
 {
+    const Hit hit = hitAt(event->position().toPoint());
+    if (event->button() == Qt::MiddleButton && hit.part == Part::Name) {
+        event->accept();
+        m_pressed = hit;
+        m_pressedButton = Qt::MiddleButton;
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(event);
         return;
     }
-    const Hit hit = hitAt(event->position().toPoint());
     event->accept();
     switch (hit.part) {
     case Part::None:
@@ -271,6 +277,7 @@ void SegmentBar::mousePressEvent(QMouseEvent *event)
         return;
     case Part::Name:
         m_pressed = hit;
+        m_pressedButton = Qt::LeftButton;
         setHover(hit);
         update();
         return;
@@ -279,17 +286,33 @@ void SegmentBar::mousePressEvent(QMouseEvent *event)
 
 void SegmentBar::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (event->button() != Qt::LeftButton) {
+    if (event->button() != Qt::LeftButton && event->button() != Qt::MiddleButton) {
         QWidget::mouseReleaseEvent(event);
         return;
     }
     const Hit pressed = m_pressed;
+    const Qt::MouseButton button = m_pressedButton;
+    if (button != event->button()) {
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
     m_pressed = {};
+    m_pressedButton = Qt::NoButton;
     update();
     event->accept();
-    if (pressed.part == Part::Name && hitAt(event->position().toPoint()) == pressed
-        && pressed.index < count() - 1)
-        emit segmentClicked(pressed.index);
+    if (pressed.part == Part::Name && hitAt(event->position().toPoint()) == pressed)
+        emit segmentClicked(pressed.index, button, event->modifiers());
+}
+
+void SegmentBar::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    // The second press of a double-click is a press again (a second click), except with the
+    // middle button or Ctrl: one new tab, not two.
+    if (event->button() == Qt::MiddleButton || (event->modifiers() & Qt::ControlModifier)) {
+        event->accept();
+        return;
+    }
+    mousePressEvent(event);
 }
 
 } // namespace duo::app

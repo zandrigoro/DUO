@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMouseEvent>
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -150,14 +151,14 @@ void FolderPopup::onSelection(int row)
     m_list->scrollTo(index, QAbstractItemView::EnsureVisible);
 }
 
-void FolderPopup::activate(int row)
+void FolderPopup::activate(int row, OpenIn openIn)
 {
     const QString path = m_dropDown->pathAt(row);
     if (path.isEmpty() || m_activated)
         return;
     m_activated = true;
     close();
-    emit activated(path);
+    emit activated(path, openIn);
 }
 
 void FolderPopup::updateSize()
@@ -240,6 +241,24 @@ bool FolderPopup::handleKey(QKeyEvent *event)
 
 bool FolderPopup::eventFilter(QObject *watched, QEvent *event)
 {
+    // Clicks on the rows: a release over the row pressed (left or middle button).
+    if (watched == m_list->viewport()
+        && (event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::MouseButtonRelease)) {
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        const Qt::MouseButton button = mouse->button();
+        if (button == Qt::LeftButton || button == Qt::MiddleButton) {
+            const QModelIndex index = m_list->indexAt(mouse->position().toPoint());
+            if (event->type() == QEvent::MouseButtonPress) {
+                m_pressedRow = index.isValid() ? index.row() : -1;
+                if (index.isValid())
+                    m_dropDown->setSelectedRow(index.row());
+            } else if (index.isValid() && index.row() == m_pressedRow) {
+                activate(index.row(), openInFor(button, mouse->modifiers()));
+            }
+            return true;
+        }
+    }
     if ((watched == m_search || watched == m_list) && event->type() == QEvent::KeyPress
         && handleKey(static_cast<QKeyEvent *>(event)))
         return true;

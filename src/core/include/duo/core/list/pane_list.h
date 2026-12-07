@@ -20,6 +20,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace duo::core {
 
@@ -60,6 +62,15 @@ struct PreparedRead
 // volume itself is gone (drive removed, not ready), the pane stays: Unavailable with
 // waitingForVolume(), keeping its rows, and it reads again every kVolumeRetryMs.
 //
+// Tabs (task 016). Each tab keeps its own place: when another tab becomes active, the focused
+// item and the scroll position of the tab left are kept in its ViewState
+// (WindowLayoutState::rememberTabPlace) and the last listing of that tab is kept here (the
+// kKeptListings tabs used last). Coming back to a tab whose listing is kept shows it at once
+// (Ready, no "Reading", its focused item and scroll position) and then reads the folder again
+// in the background, merged by difference like a refresh: the tab was not watched while it was
+// not active, and that read changes nothing on screen when nothing changed. A tab without a kept
+// listing is read as usual, its focused item focused after the read.
+//
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
 {
@@ -86,6 +97,7 @@ public:
     static constexpr int kLongReadMs = 300;
     static constexpr int kVolumeRetryMs = 2000;
     static constexpr int kNoticeMs = 10000;
+    static constexpr int kKeptListings = 8;
 
     // registry must outlive this object. The first read starts in the constructor.
     PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settings,
@@ -137,6 +149,15 @@ public:
     // ready, after the read when it is still being read. Nothing when there is no such item.
     void focusItemNamed(const QString &name);
 
+    // The scroll position of the shown view (the views report it; no notification). Kept in
+    // the tab's ViewState when another tab becomes active.
+    void setScrollOffset(int offset) { m_scrollOffset = offset; }
+    // The scroll position to give the view after the rows of a tab switch are shown, once:
+    // returns it and forgets it. Empty when there is none (then the focused row is shown).
+    std::optional<int> takeScrollToRestore() { return std::exchange(m_scrollToRestore, {}); }
+    // Number of kept listings (for tests).
+    int keptListingCount() const { return static_cast<int>(m_kept.size()); }
+
     // The alphabet for sorting names (default: the system locale). Used by the next read.
     void setCollationLocale(const QLocale &locale) { m_collationLocale = locale; }
 
@@ -182,6 +203,10 @@ signals:
 
 private:
     void syncWithTab();
+    // Keeps the place and the listing of the tab that is being left.
+    void keepLeavingTab();
+    // Shows the kept listing of `tab` when there is one for its target; true when it did.
+    bool showKeptListing(const Tab &tab);
     void applyTabView();
     enum class ReadKind {
         First,   // the folder's rows are replaced (Status::Reading)
@@ -245,6 +270,18 @@ private:
 
     std::optional<VanishedNotice> m_notice;
     QTimer m_noticeTimer;
+
+    // The last listing of the tabs used last, newest first (see the class comment).
+    struct KeptListing
+    {
+        QUuid tabId;
+        Target target;
+        PreparedListing listing;
+        QString volumeRoot;
+    };
+    std::vector<KeptListing> m_kept;
+    int m_scrollOffset = 0;
+    std::optional<int> m_scrollToRestore;
 
     Status m_status = Status::NoFolder;
     qsizetype m_progress = 0;

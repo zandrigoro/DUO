@@ -1,5 +1,6 @@
 #include "duo/core/layout/window_layout_state.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace duo::core {
@@ -197,6 +198,217 @@ void WindowLayoutState::toggleActiveTabViewMode(PaneSide side)
 {
     setActiveTabViewMode(side, activeTabViewMode(side) == ViewMode::Table ? ViewMode::Icons
                                                                           : ViewMode::Table);
+}
+
+} // namespace duo::core
+
+namespace duo::core {
+
+namespace {
+
+PaneState &paneOf(Workspace &workspace, PaneSide side)
+{
+    return side == PaneSide::Left ? workspace.left : workspace.right;
+}
+
+TabSet *activeSet(PaneState &pane)
+{
+    const int setIndex = pane.activeTabSetIndex;
+    if (setIndex < 0 || setIndex >= static_cast<int>(pane.tabSets.size()))
+        return nullptr;
+    return &pane.tabSets[static_cast<std::size_t>(setIndex)];
+}
+
+int tabCount(const TabSet &set)
+{
+    return static_cast<int>(set.tabs.size());
+}
+
+bool validIndex(const TabSet &set, int index)
+{
+    return index >= 0 && index < tabCount(set);
+}
+
+// The view state a new tab takes from the active one: how it shows things, not where it was.
+ViewState viewForNewTab(const TabSet &set)
+{
+    if (!validIndex(set, set.activeTabIndex))
+        return {};
+    ViewState view = set.tabs[static_cast<std::size_t>(set.activeTabIndex)].view();
+    view.scrollOffset = 0;
+    view.selectedNames.clear();
+    view.focusedName.clear();
+    return view;
+}
+
+// Inserts `tab` right after the active tab; returns its index.
+int insertAfterActive(TabSet &set, Tab tab)
+{
+    const int at = std::clamp(set.activeTabIndex + 1, 0, tabCount(set));
+    set.tabs.insert(set.tabs.begin() + at, std::move(tab));
+    if (at <= set.activeTabIndex)
+        ++set.activeTabIndex;
+    return at;
+}
+
+void pushClosed(PaneState &pane, Tab tab, int index)
+{
+    pane.closedTabs.push_back(ClosedTab{std::move(tab), index});
+    const auto limit = static_cast<std::size_t>(WindowLayoutState::kClosedTabLimit);
+    if (pane.closedTabs.size() > limit)
+        pane.closedTabs.erase(pane.closedTabs.begin(),
+                              pane.closedTabs.begin()
+                                  + static_cast<std::ptrdiff_t>(pane.closedTabs.size() - limit));
+}
+
+} // namespace
+
+const std::vector<Tab> &WindowLayoutState::tabs(PaneSide side) const
+{
+    static const std::vector<Tab> none;
+    const TabSet *set = activeSet(const_cast<PaneState &>(pane(side)));
+    return set ? set->tabs : none;
+}
+
+int WindowLayoutState::activeTabIndex(PaneSide side) const
+{
+    const TabSet *set = activeSet(const_cast<PaneState &>(pane(side)));
+    return set && validIndex(*set, set->activeTabIndex) ? set->activeTabIndex : -1;
+}
+
+void WindowLayoutState::newTab(PaneSide side)
+{
+    TabSet *set = activeSet(paneOf(m_workspace, side));
+    if (!set || !validIndex(*set, set->activeTabIndex))
+        return;
+    const Tab &active = set->tabs[static_cast<std::size_t>(set->activeTabIndex)];
+    Tab tab(active.target(), viewForNewTab(*set));
+    set->activeTabIndex = insertAfterActive(*set, std::move(tab));
+    emit changed();
+}
+
+bool WindowLayoutState::openInNewTab(PaneSide side, const Target &target, bool activate)
+{
+    if (target.isExternal())
+        return false;
+    TabSet *set = activeSet(paneOf(m_workspace, side));
+    if (!set)
+        return false;
+    const int at = insertAfterActive(*set, Tab(target, viewForNewTab(*set)));
+    if (activate || !validIndex(*set, set->activeTabIndex))
+        set->activeTabIndex = at;
+    emit changed();
+    return true;
+}
+
+void WindowLayoutState::closeTab(PaneSide side, int index)
+{
+    PaneState &pane = paneOf(m_workspace, side);
+    TabSet *set = activeSet(pane);
+    if (!set || !validIndex(*set, index) || tabCount(*set) <= 1)
+        return;
+    Tab closed = std::move(set->tabs[static_cast<std::size_t>(index)]);
+    set->tabs.erase(set->tabs.begin() + index);
+    if (index < set->activeTabIndex)
+        --set->activeTabIndex;
+    else if (index == set->activeTabIndex)
+        set->activeTabIndex = std::min(index, tabCount(*set) - 1);
+    pushClosed(pane, std::move(closed), index);
+    emit changed();
+}
+
+void WindowLayoutState::closeOtherTabs(PaneSide side, int index)
+{
+    PaneState &pane = paneOf(m_workspace, side);
+    TabSet *set = activeSet(pane);
+    if (!set || !validIndex(*set, index) || tabCount(*set) <= 1)
+        return;
+    // From the right end to the left, so reopening (last closed first) brings back the left
+    // ones first, each at its old place.
+    for (int i = tabCount(*set) - 1; i >= 0; --i) {
+        if (i == index)
+            continue;
+        Tab closed = std::move(set->tabs[static_cast<std::size_t>(i)]);
+        set->tabs.erase(set->tabs.begin() + i);
+        pushClosed(pane, std::move(closed), i);
+    }
+    set->activeTabIndex = 0;
+    emit changed();
+}
+
+void WindowLayoutState::moveTab(PaneSide side, int from, int to)
+{
+    TabSet *set = activeSet(paneOf(m_workspace, side));
+    if (!set || !validIndex(*set, from))
+        return;
+    to = std::clamp(to, 0, tabCount(*set) - 1);
+    if (to == from)
+        return;
+    const QUuid activeId = validIndex(*set, set->activeTabIndex)
+                               ? set->tabs[static_cast<std::size_t>(set->activeTabIndex)].id()
+                               : QUuid();
+    Tab moved = std::move(set->tabs[static_cast<std::size_t>(from)]);
+    set->tabs.erase(set->tabs.begin() + from);
+    set->tabs.insert(set->tabs.begin() + to, std::move(moved));
+    for (int i = 0; i < tabCount(*set); ++i) {
+        if (set->tabs[static_cast<std::size_t>(i)].id() == activeId)
+            set->activeTabIndex = i;
+    }
+    emit changed();
+}
+
+void WindowLayoutState::duplicateToOtherPane(PaneSide side, int index)
+{
+    TabSet *set = activeSet(paneOf(m_workspace, side));
+    const PaneSide otherSide = side == PaneSide::Left ? PaneSide::Right : PaneSide::Left;
+    TabSet *other = activeSet(paneOf(m_workspace, otherSide));
+    if (!set || !other || !validIndex(*set, index))
+        return;
+    Tab copy = set->tabs[static_cast<std::size_t>(index)].duplicated();
+    other->activeTabIndex = insertAfterActive(*other, std::move(copy));
+    m_activePane = otherSide;
+    emit changed();
+}
+
+bool WindowLayoutState::reopenClosedTab(PaneSide side)
+{
+    PaneState &pane = paneOf(m_workspace, side);
+    TabSet *set = activeSet(pane);
+    if (!set || pane.closedTabs.empty())
+        return false;
+    ClosedTab closed = std::move(pane.closedTabs.back());
+    pane.closedTabs.pop_back();
+    const int at = std::clamp(closed.index, 0, tabCount(*set));
+    set->tabs.insert(set->tabs.begin() + at, std::move(closed.tab));
+    set->activeTabIndex = at;
+    emit changed();
+    return true;
+}
+
+void WindowLayoutState::rememberTabPlace(const QUuid &tabId, const QString &focusedName,
+                                         int scrollOffset)
+{
+    const auto remember = [&](Tab &tab) {
+        if (tab.id() != tabId)
+            return false;
+        ViewState view = tab.view();
+        view.focusedName = focusedName;
+        view.scrollOffset = scrollOffset;
+        tab.setView(std::move(view));
+        return true;
+    };
+    for (PaneState *pane : {&m_workspace.left, &m_workspace.right}) {
+        for (TabSet &set : pane->tabSets) {
+            for (Tab &tab : set.tabs) {
+                if (remember(tab))
+                    return;
+            }
+        }
+        for (ClosedTab &closed : pane->closedTabs) {
+            if (remember(closed.tab))
+                return;
+        }
+    }
 }
 
 } // namespace duo::core

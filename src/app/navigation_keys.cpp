@@ -73,4 +73,53 @@ QString navigationShortcutText(NavigationAction action)
     return {};
 }
 
+const QList<TabKeyBinding> &tabKeyBindings()
+{
+    // N: Windows VK_N 0x4E, macOS kVK_ANSI_N 0x2D, XKB 57 (evdev KEY_N 49 + 8).
+    // W: Windows VK_W 0x57, macOS kVK_ANSI_W 0x0D, XKB 25 (evdev KEY_W 17 + 8).
+    // T: Windows VK_T 0x54, macOS kVK_ANSI_T 0x11, XKB 28 (evdev KEY_T 20 + 8).
+    // Digits 1-9: Windows VK 0x31-0x39; macOS kVK_ANSI_1 ... kVK_ANSI_9; XKB 10-18.
+    const Qt::KeyboardModifiers ctrl = Qt::ControlModifier;
+    const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+    static const QList<TabKeyBinding> bindings{
+        {TabAction::NewTab, ctrl, Qt::Key_N, {0x4E, 0x2D, 57}},
+        {TabAction::CloseTab, ctrl, Qt::Key_W, {0x57, 0x0D, 25}},
+        {TabAction::ReopenClosedTab, ctrlShift, Qt::Key_T, {0x54, 0x11, 28}},
+        {TabAction::NextTab, ctrl, Qt::Key_Tab, {}},
+        {TabAction::PreviousTab, ctrlShift, Qt::Key_Backtab, {}},
+        {TabAction::PreviousTab, ctrlShift, Qt::Key_Tab, {}},
+        {TabAction::GoToTab1, ctrl, Qt::Key_1, {0x31, 0x12, 10}},
+        {TabAction::GoToTab2, ctrl, Qt::Key_2, {0x32, 0x13, 11}},
+        {TabAction::GoToTab3, ctrl, Qt::Key_3, {0x33, 0x14, 12}},
+        {TabAction::GoToTab4, ctrl, Qt::Key_4, {0x34, 0x15, 13}},
+        {TabAction::GoToTab5, ctrl, Qt::Key_5, {0x35, 0x17, 14}},
+        {TabAction::GoToTab6, ctrl, Qt::Key_6, {0x36, 0x16, 15}},
+        {TabAction::GoToTab7, ctrl, Qt::Key_7, {0x37, 0x1A, 16}},
+        {TabAction::GoToTab8, ctrl, Qt::Key_8, {0x38, 0x1C, 17}},
+        {TabAction::GoToLastTab, ctrl, Qt::Key_9, {0x39, 0x19, 18}},
+    };
+    return bindings;
+}
+
+std::optional<TabAction> tabActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    for (const TabKeyBinding &binding : tabKeyBindings()) {
+        if (modifiers != binding.modifiers)
+            continue;
+        if (event.key() == binding.key || samePhysicalKey(binding.physical, event))
+            return binding.action;
+    }
+    return std::nullopt;
+}
+
+QString tabShortcutText(TabAction action)
+{
+    for (const TabKeyBinding &binding : tabKeyBindings()) {
+        if (binding.action == action)
+            return QKeySequence(binding.modifiers | binding.key).toString(QKeySequence::NativeText);
+    }
+    return {};
+}
+
 } // namespace duo::app

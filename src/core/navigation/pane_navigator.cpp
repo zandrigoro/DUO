@@ -52,16 +52,28 @@ QString PaneNavigator::currentDisplayPath() const
     return QDir::toNativeSeparators(currentFolder());
 }
 
-void PaneNavigator::openItem(int row)
+QString PaneNavigator::folderPathOfRow(int row) const
 {
     const FileListModel *model = m_list.model();
     if (row < 0 || row >= model->rowCount())
-        return;
+        return {};
     const FolderItem &item = model->itemAt(row);
     const QString folder = currentFolder();
     if (!item.isFolder || folder.isEmpty())
-        return;
-    m_state.navigateActiveTab(side(), FolderTarget{joinPath(folder, item.name)});
+        return {};
+    return joinPath(folder, item.name);
+}
+
+void PaneNavigator::openItem(int row)
+{
+    const QString path = folderPathOfRow(row);
+    if (!path.isEmpty())
+        m_state.navigateActiveTab(side(), FolderTarget{path});
+}
+
+bool PaneNavigator::openItemInNewTab(int row, bool activate)
+{
+    return openFolderInNewTab(folderPathOfRow(row), activate);
 }
 
 void PaneNavigator::goBack()
@@ -193,6 +205,19 @@ void PaneNavigator::openFolder(const QString &path)
 {
     if (!path.isEmpty())
         m_state.navigateActiveTab(side(), FolderTarget{path});
+}
+
+bool PaneNavigator::openSegmentInNewTab(int index, bool activate)
+{
+    const QList<AddressSegment> all = segments();
+    if (index < 0 || index >= all.size())
+        return false;
+    return openFolderInNewTab(all[index].path, activate);
+}
+
+bool PaneNavigator::openFolderInNewTab(const QString &path, bool activate)
+{
+    return !path.isEmpty() && m_state.openInNewTab(side(), FolderTarget{path}, activate);
 }
 
 std::unique_ptr<FolderDropDown> PaneNavigator::dropDownFor(int index, QObject *parent) const

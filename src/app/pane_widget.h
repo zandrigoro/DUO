@@ -9,9 +9,13 @@
 #include "duo/core/list/pane_list.h"
 #include "duo/core/navigation/pane_navigator.h"
 #include "duo/core/tree/pane_tree.h"
+#include "navigation_keys.h"
+#include "open_mode.h"
 
 class QAbstractItemView;
 class QLabel;
+class QMenu;
+class QToolButton;
 class QSplitter;
 class QStackedWidget;
 
@@ -24,10 +28,13 @@ class NavigationButton;
 class FolderTreeView;
 class IconListView;
 class RefreshButton;
+class TabBar;
+class TabListPopup;
 class TreeButton;
 class ViewModeButton;
 
-// One pane: labelled placeholder parts ("Places | Mine", tab row), the navigation row (tree
+// One pane: the labelled placeholder part "Places | Mine", the tab row (TabBar and the ▾
+// "All tabs" button), the navigation row (tree
 // toggle ☷, back ←, forward →, up ↑, the address field), the folder tree (when shown) and the file list of the active tab
 // (table or icons, one model) side by side in a splitter, and the pane status bar with the
 // refresh button (■ Stop during a long read) and the view mode button. Above the list, a thin
@@ -59,6 +66,18 @@ public:
     // The open drop-down of an address segment, or nullptr.
     FolderPopup *folderPopup() const;
     core::PaneNavigator &navigator() { return m_navigator; }
+    TabBar *tabBar() const { return m_tabBar; }
+    QToolButton *allTabsButton() const { return m_allTabsButton; }
+    // The open "All tabs" list, or nullptr.
+    TabListPopup *tabListPopup() const;
+
+    // A tab key (Ctrl+N, Ctrl+W, ...) for this pane.
+    void runTabAction(TabAction action);
+    // The context menu of tab `index` (-1: the empty part of the row) at `globalPosition`.
+    // Returns the menu (it deletes itself when closed).
+    QMenu *showTabMenu(int index, const QPoint &globalPosition);
+    // The "All tabs" list under the ▾ button.
+    void showAllTabs();
 
     // Reads the state again and updates the texts and the active border.
     void refresh();
@@ -93,6 +112,9 @@ private:
     // The tree's width: the user's, or automatic (the names, at most a third of the pane).
     void applyTreeWidth();
     void showView(QAbstractItemView *view);
+    void refreshTabs();
+    // Opens a folder where `openIn` says.
+    void openPath(const QString &path, OpenIn openIn);
     QLabel *addPart(QLayout *layout, int stretch = 0);
     bool isActive() const;
     QString sideName() const;
@@ -103,7 +125,12 @@ private:
     core::PaneSide m_side;
     core::PaneNavigator m_navigator;
     QLabel *m_places = nullptr;
-    QLabel *m_tabs = nullptr;
+    TabBar *m_tabBar = nullptr;
+    QToolButton *m_allTabsButton = nullptr;
+    QPointer<TabListPopup> m_tabListPopup;
+    // A press the pane used (Ctrl+click, middle click on a folder): its release and
+    // double-click are not passed to the view either.
+    Qt::MouseButton m_usedPress = Qt::NoButton;
     TreeButton *m_treeButton = nullptr;
     NavigationButton *m_backButton = nullptr;
     NavigationButton *m_forwardButton = nullptr;

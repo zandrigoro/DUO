@@ -51,4 +51,39 @@ std::optional<NavigationAction> navigationActionFor(const QKeyEvent &event);
 // The shortcut of an action as shown in a tooltip ("Alt+←", "Backspace", "Ctrl+L").
 QString navigationShortcutText(NavigationAction action);
 
+// What a tab key does in the active pane (task 016). They work wherever the keyboard focus is
+// in the window.
+enum class TabAction {
+    NewTab,
+    CloseTab,
+    ReopenClosedTab,
+    NextTab,
+    PreviousTab,
+    GoToTab1,
+    GoToTab2,
+    GoToTab3,
+    GoToTab4,
+    GoToTab5,
+    GoToTab6,
+    GoToTab7,
+    GoToTab8,
+    GoToLastTab, // Ctrl+9
+};
+
+struct TabKeyBinding
+{
+    TabAction action;
+    Qt::KeyboardModifiers modifiers;
+    Qt::Key key;
+    PhysicalKey physical;
+};
+
+// The tab shortcuts, in the same table style: Ctrl+N new tab, Ctrl+W close, Ctrl+Shift+T
+// reopen, Ctrl+Tab / Ctrl+Shift+Tab next / previous, Ctrl+1 ... Ctrl+8 that tab, Ctrl+9 the
+// last one. Letters and digits by their physical key.
+const QList<TabKeyBinding> &tabKeyBindings();
+std::optional<TabAction> tabActionFor(const QKeyEvent &event);
+// The shortcut of a tab action as shown in a menu ("Ctrl+W").
+QString tabShortcutText(TabAction action);
+
 } // namespace duo::app
