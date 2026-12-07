@@ -8,6 +8,7 @@
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/tree/pane_tree.h"
+#include "click_probe.h"
 #include "font_warmup.h"
 #include "list_probe.h"
 #include "main_window.h"
@@ -64,6 +65,7 @@ int main(int argc, char* argv[])
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
     duo::app::installTreeProbe(window, layoutState, leftTree);
+    duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree);
     std::unique_ptr<duo::app::FontWarmup> fontWarmup;
     if (!titleBarFontsExact) {
         fontWarmup = std::make_unique<duo::app::FontWarmup>(window);

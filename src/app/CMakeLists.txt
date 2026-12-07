@@ -4,6 +4,8 @@ qt_add_executable(duo
     address_field.cpp
     cell_pixmap_cache.h
     cell_pixmap_cache.cpp
+    click_probe.h
+    click_probe.cpp
     font_warmup.h
     font_warmup.cpp
     file_list_view.h

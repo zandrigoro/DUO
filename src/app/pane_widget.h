@@ -1,5 +1,8 @@
 #pragma once
 
+#include <QElapsedTimer>
+#include <QPoint>
+#include <QPointer>
 #include <QWidget>
 
 #include "duo/core/layout/window_layout_state.h"
@@ -65,6 +68,8 @@ private:
     void runNavigationAction(int action);
     void showHistoryMenu();
     void submitAddress(const QString &text);
+    // Mouse presses on the list and tree viewports: see the comment in the .cpp file.
+    bool filterViewportPress(QWidget *viewport, QMouseEvent *event);
     // The tree's width: the user's, or automatic (the names, at most a third of the pane).
     void applyTreeWidth();
     void showView(QAbstractItemView *view);
@@ -84,6 +89,11 @@ private:
     NavigationButton *m_forwardButton = nullptr;
     NavigationButton *m_upButton = nullptr;
     AddressField *m_address = nullptr;
+    // The last left press on a list or tree viewport (for the same-time double-click).
+    QPointer<QWidget> m_pressViewport;
+    quint64 m_pressTimestamp = 0;
+    QPoint m_pressPosition;
+    QElapsedTimer m_pressClock;
     QSplitter *m_body = nullptr;
     FolderTreeView *m_treeView = nullptr;
     QStackedWidget *m_listArea = nullptr;

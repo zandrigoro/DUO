@@ -393,10 +393,55 @@ void PaneWidget::showView(QAbstractItemView *view)
         view->setFocus();
 }
 
+// Programmable mouse buttons set to "double-click" send two left clicks with SendInput at
+// once: both presses get the same time stamp, and Qt makes a double-click only when the time
+// between the presses is more than 0 ms (task 013-fix-1). Such a second press on the same
+// viewport, at the same place and within the double-click time, is turned into the
+// double-click Qt would have sent, so the view handles it as a normal double-click.
+// Middle-button presses do nothing in the list and the tree (a new tab comes with C5).
+bool PaneWidget::filterViewportPress(QWidget *viewport, QMouseEvent *event)
+{
+    if (event->button() == Qt::MiddleButton)
+        return true;
+    if (event->type() != QEvent::MouseButtonPress || event->button() != Qt::LeftButton)
+        return false;
+    const QPoint position = event->position().toPoint();
+    const bool sameTime = m_pressViewport == viewport && m_pressTimestamp == event->timestamp()
+                          && m_pressClock.isValid()
+                          && m_pressClock.elapsed() < QApplication::doubleClickInterval()
+                          && (position - m_pressPosition).manhattanLength()
+                                 <= QApplication::startDragDistance();
+    m_pressViewport = viewport;
+    m_pressTimestamp = event->timestamp();
+    m_pressPosition = position;
+    m_pressClock.start();
+    if (!sameTime)
+        return false;
+    m_pressViewport.clear(); // a third press is a new click, as in Qt
+    QMouseEvent doubleClick(QEvent::MouseButtonDblClick, event->position(),
+                            event->scenePosition(), event->globalPosition(), event->button(),
+                            event->buttons(), event->modifiers(), event->pointingDevice());
+    doubleClick.setTimestamp(event->timestamp());
+    QCoreApplication::sendEvent(viewport, &doubleClick);
+    return true;
+}
+
 bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)
         m_state.setActivePane(m_side);
+    const bool viewport = watched == m_listView->viewport() || watched == m_iconView->viewport()
+                          || watched == m_treeView->viewport();
+    if (viewport
+        && (event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::MouseButtonRelease
+            || event->type() == QEvent::MouseButtonDblClick)) {
+        const Qt::MouseButton button = static_cast<QMouseEvent *>(event)->button();
+        if (button != Qt::BackButton && button != Qt::ForwardButton
+            && filterViewportPress(static_cast<QWidget *>(watched),
+                                   static_cast<QMouseEvent *>(event)))
+            return true;
+    }
     if (event->type() == QEvent::MouseButtonPress) {
         // The mouse side buttons: back and forward, anywhere over the pane.
         const Qt::MouseButton button = static_cast<QMouseEvent *>(event)->button();
