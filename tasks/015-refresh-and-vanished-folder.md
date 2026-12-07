@@ -1,6 +1,6 @@
 # 015: Refresh, watching local folders, vanished-folder recovery
 
-Status: todo
+Status: done (PR #34, accepted 2026-12-07)
 Roadmap item: C4 (Navigation), third part. The history journal ▾ comes later (it needs settings saved to disk, which no task has done yet). Network drives, servers and clouds: later.
 Depends on: 014 (PR #33)
 
