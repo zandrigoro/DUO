@@ -47,6 +47,7 @@ void SegmentBar::setNames(const QStringList &names)
     if (names == m_names)
         return;
     m_names = names;
+    m_shownTexts.clear();
     m_openArrow = -1;
     m_hover = {};
     m_pressed = {};
@@ -90,7 +91,7 @@ void SegmentBar::relayout()
     const int n = count();
     m_nameRects.assign(static_cast<std::size_t>(n), QRect());
     m_arrowRects.assign(static_cast<std::size_t>(n), QRect());
-    m_shownTexts.assign(static_cast<std::size_t>(n), QString());
+    m_shownTexts.resize(static_cast<std::size_t>(n));
     m_overflowRect = {};
     m_first = 0;
     if (n == 0)
@@ -143,9 +144,14 @@ void SegmentBar::relayout()
         m_arrowRects[s] = QRect(x, 0, kArrowWidth, h);
         x += kArrowWidth;
         const int textWidth = widths[s] - 2 * kNamePadding;
-        m_shownTexts[s] = textWidth >= m_textWidths[s]
-                              ? m_names[i]
-                              : metrics.elidedText(m_names[i], Qt::ElideRight, textWidth);
+        const QString shown = textWidth >= m_textWidths[s]
+                                  ? m_names[i]
+                                  : metrics.elidedText(m_names[i], Qt::ElideRight, textWidth);
+        if (m_shownTexts[s].text() != shown) {
+            m_shownTexts[s].setText(shown);
+            m_shownTexts[s].setTextFormat(Qt::PlainText);
+            m_shownTexts[s].setPerformanceHint(QStaticText::AggressiveCaching);
+        }
     }
 }
 
@@ -189,27 +195,31 @@ void SegmentBar::paintEvent(QPaintEvent *)
         painter.fillRect(rect.adjusted(0, 1, 0, -1), fill);
     };
 
-    painter.setRenderHint(QPainter::Antialiasing);
     const QColor text = pal.color(QPalette::Text);
+    const int textTop = (height() - fontMetrics().height()) / 2;
     painter.setPen(QPen(text, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     if (!m_overflowRect.isEmpty()) {
         panel(m_overflowRect, {Part::Overflow, -1});
         const QPointF c = QRectF(m_overflowRect).center();
+        painter.setRenderHint(QPainter::Antialiasing, true);
         drawChevron(painter, c - QPointF(2, 0), 180);
         drawChevron(painter, c + QPointF(2, 0), 180);
+        painter.setRenderHint(QPainter::Antialiasing, false);
     }
     for (int i = m_first; i < count(); ++i) {
         const auto s = static_cast<std::size_t>(i);
         panel(m_nameRects[s], {Part::Name, i});
         panel(m_arrowRects[s], {Part::Arrow, i});
         painter.setPen(text);
-        painter.drawText(m_nameRects[s].adjusted(kNamePadding, 0, -kNamePadding, 0),
-                         Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, m_shownTexts[s]);
+        painter.drawStaticText(QPoint(m_nameRects[s].left() + kNamePadding, textTop),
+                               m_shownTexts[s]);
         QColor arrow = text;
         if (i != m_openArrow)
             arrow.setAlphaF(0.6f);
         painter.setPen(QPen(arrow, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setRenderHint(QPainter::Antialiasing, true);
         drawChevron(painter, QRectF(m_arrowRects[s]).center(), i == m_openArrow ? 90 : 0);
+        painter.setRenderHint(QPainter::Antialiasing, false);
     }
 }
 

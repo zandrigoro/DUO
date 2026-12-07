@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QStaticText>
 #include <QString>
 #include <QWidget>
 
@@ -82,7 +83,9 @@ private:
     QRect m_overflowRect;
     std::vector<QRect> m_nameRects;
     std::vector<QRect> m_arrowRects;
-    std::vector<QString> m_shownTexts;
+    // The shown (maybe elided) names, laid out once and kept while they do not change: a
+    // resize repaints the bar in every frame.
+    std::vector<QStaticText> m_shownTexts;
     int m_openArrow = -1;
     Hit m_hover;
     Hit m_pressed;

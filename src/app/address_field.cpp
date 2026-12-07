@@ -34,6 +34,7 @@ AddressField::AddressField(QWidget *parent)
         selectAll();
     });
     m_segments->hide();
+    m_segments->raise(); // over the field (its widgets created later do not overlap it)
 }
 
 void AddressField::setSegments(const QStringList &names)
@@ -55,10 +56,11 @@ void AddressField::updateSegmentsLook()
     const QRect inner = style()->subElementRect(QStyle::SE_LineEditContents, &option, this);
     const QRect area = inner.isValid() ? inner : rect();
     QWidget *host = m_segments->parentWidget();
-    m_segments->setGeometry(host == this ? area
-                                         : QRect(mapTo(host, area.topLeft()), area.size()));
+    const QRect geometry =
+        host == this ? area : QRect(mapTo(host, area.topLeft()), area.size());
+    if (m_segments->geometry() != geometry)
+        m_segments->setGeometry(geometry);
     m_segments->setVisible(!hasFocus() && m_segments->count() > 0);
-    m_segments->raise();
 }
 
 void AddressField::setPath(const QString &path)
