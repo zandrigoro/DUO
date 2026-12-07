@@ -1,6 +1,6 @@
 # 017: Save the workspace and settings; restore after restart
 
-Status: done pending fix 017-fix-1 (PR #42: Linux and macOS build red)
+Status: done (PR #42, accepted 2026-12-07 after 017-fix-1)
 Roadmap item: C5 (Tabs), second part ("restore after restart"), and the base of C10 (flat settings saved to disk). The history journal ▾ (C4) comes after this task.
 Depends on: 016 (PR #36)
 
