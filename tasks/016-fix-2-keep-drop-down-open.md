@@ -1,6 +1,6 @@
 # 016-fix-2: keep the folder drop-down open after opening a tab behind
 
-Status: todo
+Status: done (PR #40, accepted 2026-12-07)
 Fixes: task 016 (author's request after the manual check of 016-fix-1).
 Branch: start `task/016-fix-2` from `main` **after PR #38 is merged** (it holds 016-fix-1), and open a new pull request `016-fix-2: Keep the folder drop-down open after opening a tab behind`.
 
