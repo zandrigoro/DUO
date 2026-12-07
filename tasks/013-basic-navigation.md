@@ -1,6 +1,6 @@
 # 013: Basic navigation: open folders, back / forward / up, editable address
 
-Status: todo
+Status: done (PR #30, accepted 2026-12-07)
 Roadmap item: C4 (Navigation), first part. Address segments with folder drop-downs, the history journal ▾, refresh (Ctrl+R, watching) and vanished-folder recovery come in later tasks.
 Depends on: 012 (PR #26)
 

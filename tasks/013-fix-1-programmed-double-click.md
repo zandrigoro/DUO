@@ -1,6 +1,6 @@
 # 013-fix-1: a double-click sent by a programmed mouse button does not open a folder
 
-Status: todo
+Status: done (PR #30, accepted 2026-12-07)
 Fixes: task 013 (PR #30). Push to the same branch `task/013-basic-navigation`; no new pull request.
 
 ## Problem
