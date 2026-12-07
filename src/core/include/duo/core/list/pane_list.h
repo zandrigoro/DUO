@@ -34,7 +34,7 @@ struct PreparedRead
     ListingDiff diff;
     // The root of the folder's volume (when the folder was there).
     QString volumeRoot;
-    // A re-read that found the folder gone: what to do.
+    // A re-read (or a first read of a tab just shown) that found the folder gone: what to do.
     std::optional<VanishedFolderPlan> vanished;
 };
 
@@ -70,6 +70,12 @@ struct PreparedRead
 // in the background, merged by difference like a refresh: the tab was not watched while it was
 // not active, and that read changes nothing on screen when nothing changed. A tab without a kept
 // listing is read as usual, its focused item focused after the read.
+//
+// Restore (task 017). A tab that is shown after another one (and the first tab at start)
+// whose folder no longer exists is handled as a re-read that finds the folder gone: the
+// nearest existing parent with the vanished-folder message, or "drive unavailable" and
+// waiting when its volume is gone. A move in the same tab to a missing folder only shows
+// the reason, as before.
 //
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
@@ -155,6 +161,10 @@ public:
     // The scroll position to give the view after the rows of a tab switch are shown, once:
     // returns it and forgets it. Empty when there is none (then the focused row is shown).
     std::optional<int> takeScrollToRestore() { return std::exchange(m_scrollToRestore, {}); }
+    // Keeps the shown tab's focused item and scroll position in its ViewState
+    // (WindowLayoutState::rememberTabPlace), as when another tab becomes active; nothing while
+    // the folder is being read. Called before the state is saved.
+    void rememberShownPlace();
     // Number of kept listings (for tests).
     int keptListingCount() const { return static_cast<int>(m_kept.size()); }
 
@@ -213,7 +223,10 @@ private:
         Refresh, // merged by difference into the rows shown
     };
 
-    void startRead(const Target &target);
+    void startRead(const Target &target, bool followVanished);
+    // A read found the folder gone (PreparedRead::vanished): moves to the parent or waits
+    // for the volume. False when there is nothing of that kind to do.
+    bool applyVanished(const PreparedRead &prepared);
     void beginRead(ReadKind kind);
     void startRefresh();
     void cancelRead();
@@ -251,6 +264,8 @@ private:
     QString m_focusAfterRead;
 
     std::optional<ReadKind> m_running;
+    // The running first read treats a missing folder as vanished (see the class comment).
+    bool m_followVanished = false;
     bool m_longRead = false;
     QTimer m_longReadTimer;
     int m_readsStarted = 0;

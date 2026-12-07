@@ -7,10 +7,12 @@
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/state/saved_state.h"
 #include "duo/core/tree/pane_tree.h"
 
 class QAction;
 class QBoxLayout;
+class QLabel;
 class QMenu;
 class QPushButton;
 
@@ -34,10 +36,31 @@ public:
         return side == core::PaneSide::Left ? m_left : m_right;
     }
 
+    // Where the window is now, for the saved state: the normal frame (also while maximized),
+    // maximized or not, the screen.
+    core::WindowGeometry currentGeometry() const;
+    // Puts the window where it was (call before the first show): the saved frame when it fits
+    // on a screen connected now, else the default size centred (core::fitWindowGeometry), and
+    // maximized when it was. Nothing given: the window keeps its default size and place.
+    void applyGeometry(const std::optional<core::WindowGeometry> &saved);
+
+    // A message in the window status bar (for some seconds).
+    void showNotice(const QString &text);
+
+signals:
+    // The window was moved, resized, maximized or restored.
+    void geometryChanged();
+    // The window is about to close (still shown): the last chance to read its geometry.
+    void closing();
+
 protected:
     // The tab keys (Ctrl+N, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1...9) for the active pane,
     // wherever the keyboard focus is in this window (not in a popup or a dialog).
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     QWidget *createTopBar();
@@ -67,6 +90,7 @@ private:
     QAction *m_themeLight = nullptr;
     QAction *m_themeDark = nullptr;
     QAction *m_showHidden = nullptr;
+    QLabel *m_message = nullptr;
     // The theme last handed to Qt, so Qt is only told about real changes.
     // Not a copy of the choice: that lives in Core.
     std::optional<core::ThemeChoice> m_appliedTheme;

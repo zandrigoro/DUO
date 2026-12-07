@@ -12,6 +12,8 @@ namespace duo::app {
 // --tabs N (each pane gets N tabs: the even ones show its start folder, the odd ones that
 // folder's parent; the first is active)
 // (for testing and the probes; not shown in the UI).
+// The saved state (task 017): --state <file> reads and writes that file instead of the usual
+// one, --no-state starts without reading or writing any.
 // An empty path means the default; the default view is a table with the default columns.
 struct StartFolders
 {
@@ -22,10 +24,20 @@ struct StartFolders
     bool allColumns = false;
     bool tree = false;
     int tabs = 1;
+    QString stateFile;
+    bool noState = false;
+    // Any of the start folder or view options above was given.
+    bool startOptions = false;
 };
 StartFolders parseStartFolders(const QStringList &arguments);
 
-// The workspace the window starts with (in memory, not saved):
+// The file of the saved state, or empty when none is read or written:
+// --no-state: none; --state <file>: that file; otherwise none when DUO runs for a probe (a
+// DUO_*_PROBE environment variable) or with start folder or view options, so tests and probes
+// never touch the user's state; else "state.json" in the per-user app data folder.
+QString stateFilePath(const StartFolders &folders);
+
+// The workspace the window starts with when there is no saved state:
 // left pane shows the home folder, right pane the temporary folder, unless given.
 core::Workspace createStartWorkspace(const StartFolders &folders = {});
 

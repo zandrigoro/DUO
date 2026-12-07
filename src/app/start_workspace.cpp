@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "duo/core/list/file_list_columns.h"
+#include "duo/core/platform/app_data_folder.h"
 
 namespace duo::app {
 
@@ -49,7 +50,9 @@ StartFolders parseStartFolders(const QStringList &arguments)
     const QCommandLineOption allColumns(QStringLiteral("all-columns"));
     const QCommandLineOption tree(QStringLiteral("tree"));
     const QCommandLineOption tabs(QStringLiteral("tabs"), QString(), QStringLiteral("count"));
-    parser.addOptions({left, right, leftView, rightView, allColumns, tree, tabs});
+    const QCommandLineOption state(QStringLiteral("state"), QString(), QStringLiteral("file"));
+    const QCommandLineOption noState(QStringLiteral("no-state"));
+    parser.addOptions({left, right, leftView, rightView, allColumns, tree, tabs, state, noState});
     // parse(), not process(): unknown options are ignored, no message box, no exit.
     parser.parse(arguments);
     const auto absolute = [](const QString &path) {
@@ -59,9 +62,35 @@ StartFolders parseStartFolders(const QStringList &arguments)
         return parser.value(option) == QLatin1String("icons") ? core::ViewMode::Icons
                                                               : core::ViewMode::Table;
     };
-    return {absolute(parser.value(left)), absolute(parser.value(right)), mode(leftView),
-            mode(rightView), parser.isSet(allColumns), parser.isSet(tree),
-            std::clamp(parser.value(tabs).toInt(), 1, 500)};
+    StartFolders result{absolute(parser.value(left)), absolute(parser.value(right)),
+                        mode(leftView), mode(rightView), parser.isSet(allColumns),
+                        parser.isSet(tree), std::clamp(parser.value(tabs).toInt(), 1, 500)};
+    result.stateFile = absolute(parser.value(state));
+    result.noState = parser.isSet(noState);
+    for (const QCommandLineOption *option :
+         {&left, &right, &leftView, &rightView, &allColumns, &tree, &tabs}) {
+        result.startOptions = result.startOptions || parser.isSet(*option);
+    }
+    return result;
+}
+
+QString stateFilePath(const StartFolders &folders)
+{
+    if (folders.noState)
+        return {};
+    if (!folders.stateFile.isEmpty())
+        return folders.stateFile;
+    if (folders.startOptions)
+        return {};
+    for (const char *probe : {"DUO_STARTUP_PROBE", "DUO_LIST_PROBE", "DUO_RESIZE_PROBE",
+                              "DUO_TREE_PROBE", "DUO_CLICK_PROBE", "DUO_STATE_PROBE"}) {
+        if (qEnvironmentVariableIsSet(probe))
+            return {};
+    }
+    const QString folder = core::platform::appDataFolder();
+    if (folder.isEmpty())
+        return {};
+    return QDir(folder).filePath(QStringLiteral("state.json"));
 }
 
 core::Workspace createStartWorkspace(const StartFolders &folders)

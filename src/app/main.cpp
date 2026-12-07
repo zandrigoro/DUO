@@ -7,6 +7,7 @@
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/state/state_store.h"
 #include "duo/core/tree/pane_tree.h"
 #include "click_probe.h"
 #include "font_warmup.h"
@@ -15,6 +16,7 @@
 #include "resize_probe.h"
 #include "start_workspace.h"
 #include "startup_probe.h"
+#include "state_probe.h"
 #include "titlebar_fonts.h"
 #include "tree_probe.h"
 
@@ -46,10 +48,17 @@ int main(int argc, char* argv[])
     // background thread (font_warmup.h).
     const bool titleBarFontsExact = duo::app::registerTitleBarFonts();
 
-    // The state lives in Core; the window only shows it.
-    duo::core::WindowLayoutState layoutState(duo::app::createStartWorkspace(
-        duo::app::parseStartFolders(QCoreApplication::arguments())));
+    // The state lives in Core; the window only shows it. The saved state (task 017) is read
+    // before anything is created; without one (or with a broken one) DUO starts as before.
+    const duo::app::StartFolders start =
+        duo::app::parseStartFolders(QCoreApplication::arguments());
+    duo::core::StateStore stateStore(duo::app::stateFilePath(start));
+    duo::core::SavedState defaults;
+    defaults.workspace = duo::app::createStartWorkspace(start);
+    const duo::core::StateStore::LoadResult loaded = stateStore.load(defaults);
+    duo::core::WindowLayoutState layoutState(loaded.state.workspace, loaded.state.layout);
     duo::core::ListSettings listSettings;
+    listSettings.setShowHidden(loaded.state.showHidden);
     const auto folderSources = duo::core::FolderSourceRegistry::withBuiltInProviders();
     duo::core::PaneList leftList(layoutState, duo::core::PaneSide::Left, listSettings,
                                  folderSources);
@@ -61,7 +70,40 @@ int main(int argc, char* argv[])
                                   folderSources);
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
                                 rightTree);
+    window.applyGeometry(loaded.state.window);
+    if (loaded.broken) {
+        window.showNotice(QCoreApplication::translate(
+            "duo::app::MainWindow",
+            "Could not read the saved state; started with the defaults"));
+    }
+
+    // What is saved, taken when a save starts. The shown tabs' focused item and scroll
+    // position are kept in their view state first.
+    stateStore.setSnapshot([&] {
+        leftList.rememberShownPlace();
+        rightList.rememberShownPlace();
+        duo::core::SavedState state;
+        state.workspace = layoutState.workspace();
+        state.layout = layoutState.layoutChoices();
+        state.window = window.currentGeometry();
+        state.showHidden = listSettings.showHidden();
+        return state;
+    });
+    const auto changed = [&stateStore] { stateStore.markChanged(); };
+    QObject::connect(&layoutState, &duo::core::WindowLayoutState::changed, &stateStore, changed);
+    QObject::connect(&layoutState, &duo::core::WindowLayoutState::tabViewChanged, &stateStore,
+                     changed);
+    QObject::connect(&layoutState, &duo::core::WindowLayoutState::treeStateChanged, &stateStore,
+                     changed);
+    QObject::connect(&listSettings, &duo::core::ListSettings::showHiddenChanged, &stateStore,
+                     changed);
+    QObject::connect(&window, &duo::app::MainWindow::geometryChanged, &stateStore, changed);
+    // A normal exit: the last change is written now, while the window still has its geometry.
+    QObject::connect(&window, &duo::app::MainWindow::closing, &stateStore,
+                     [&stateStore] { stateStore.flush(); });
+
     duo::app::installStartupProbe(window);
+    duo::app::installStateProbe(window, stateStore);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
     duo::app::installTreeProbe(window, layoutState, leftTree);
@@ -71,5 +113,7 @@ int main(int argc, char* argv[])
         fontWarmup = std::make_unique<duo::app::FontWarmup>(window);
     }
     window.show();
-    return QApplication::exec();
+    const int code = QApplication::exec();
+    stateStore.flush(); // quit without closing the window (a probe)
+    return code;
 }

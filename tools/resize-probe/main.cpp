@@ -38,6 +38,7 @@ struct Options
     int tolerance = 3;   // px; a capture is "mismatched" above this
     std::vector<int> steps = {2, 10, 25};
     bool maximize = false; // --maximize: measure the first and second maximize instead
+    bool start = false;    // --start: look for dark captures while the app starts (task 017)
     int starts = 5;        // --starts: fresh app starts per maximize method
     int watchMs = 1000;    // how long captures are taken after a maximize
     int delayMs = 1000;    // --delay: wait between the window appearing and the first maximize
@@ -886,6 +887,133 @@ int runMaximizeMode(const Options& options)
     return exitCode;
 }
 
+// ---------------------------------------------------------------- start mode (task 017)
+
+// Starts the app `options.starts` times (with --app-args, for example a saved state with a
+// maximized window) and captures the screen every ~16 ms from just before the start until
+// options.watchMs after the window appeared. A capture is "bad" when more than kBadPct of the
+// window's settled client area is dark (grey < 48) where neither the screen before the start
+// nor the settled window is dark: a black first frame.
+int runStartMode(const Options& options)
+{
+    const RECT screen{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    std::ofstream csv(options.out / "start-results.csv");
+    csv << "start,captures,captures_with_window,bad,worst_dark_pct,first_bad_ms,maximized,foreground\n";
+    int exitCode = 0;
+    int totalBad = 0;
+    int startsWithBad = 0;
+    for (int run = 1; run <= options.starts; ++run) {
+        Image before;
+        {
+            ScreenGrabber grabber(screen);
+            before = shrink(grabber.grab());
+        }
+        std::vector<std::pair<double, Image>> captures;
+        std::atomic<bool> running{true};
+        const auto start = Clock::now();
+        std::thread capturer([&] {
+            ScreenGrabber grabber(screen);
+            while (running.load()) {
+                const auto t = Clock::now();
+                Image reduced = shrink(grabber.grab());
+                captures.emplace_back(std::chrono::duration<double, std::milli>(t - start).count(),
+                                      std::move(reduced));
+                std::this_thread::sleep_until(t + std::chrono::milliseconds(kMaximizeCaptureMs));
+            }
+        });
+
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        std::wstring commandLine = L"\"" + options.exe + L"\" " + options.appArgs;
+        const std::wstring workDir = fs::path(options.exe).parent_path().wstring();
+        if (!CreateProcessW(options.exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0,
+                            nullptr, workDir.empty() ? nullptr : workDir.c_str(), &si, &pi)) {
+            running = false;
+            capturer.join();
+            std::fprintf(stderr, "cannot start the app (error %lu)\n", GetLastError());
+            return 1;
+        }
+        const HWND window = waitForMainWindow(pi.dwProcessId, 15000);
+        const double appearedMs = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        pumpFor(options.watchMs);
+        running = false;
+        capturer.join();
+
+        if (!window) {
+            std::fprintf(stderr, "the app window did not appear\n");
+            exitCode = 1;
+        } else {
+            ScreenGrabber grabber(screen);
+            const Image settled = shrink(grabber.grab());
+            RECT client{};
+            GetClientRect(window, &client);
+            POINT origin{0, 0};
+            ClientToScreen(window, &origin);
+            OffsetRect(&client, origin.x, origin.y);
+            const bool maximized = IsZoomed(window) != FALSE;
+            const bool foreground = GetForegroundWindow() == window;
+
+            std::vector<std::size_t> area;
+            for (int y = std::max(0L, client.top) / kShrink; y < client.bottom / kShrink && y < settled.height; ++y) {
+                for (int x = std::max(0L, client.left) / kShrink; x < client.right / kShrink && x < settled.width; ++x) {
+                    const std::size_t i = static_cast<std::size_t>(y) * settled.width + x;
+                    if (grey(settled.pixels[i]) >= 48 && grey(before.pixels[i]) >= 48) {
+                        area.push_back(i);
+                    }
+                }
+            }
+            int bad = 0;
+            int withWindow = 0;
+            double worst = 0;
+            double firstBad = -1;
+            Image worstImage;
+            for (const auto& [ms, image] : captures) {
+                // Before the window appears its area shows the screen as it was: not dark.
+                withWindow += ms + kMaximizeCaptureMs >= appearedMs - 100 ? 1 : 0;
+                int dark = 0;
+                for (const std::size_t i : area) {
+                    dark += grey(image.pixels[i]) < 48 ? 1 : 0;
+                }
+                const double pct = area.empty() ? 0.0 : 100.0 * dark / static_cast<double>(area.size());
+                if (pct > worst) {
+                    worst = pct;
+                    worstImage = image;
+                }
+                if (pct > kBadPct) {
+                    ++bad;
+                    if (firstBad < 0) {
+                        firstBad = ms;
+                    }
+                }
+            }
+            totalBad += bad;
+            startsWithBad += bad > 0 ? 1 : 0;
+            std::printf("start %2d: %3zu captures, window after %.0f ms, %2d bad, worst dark %5.1f %%, "
+                        "maximized %d, foreground %d\n",
+                        run, captures.size(), appearedMs, bad, worst, maximized ? 1 : 0, foreground ? 1 : 0);
+            std::fflush(stdout);
+            csv << run << ',' << captures.size() << ',' << withWindow << ',' << bad << ',' << worst << ','
+                << firstBad << ',' << (maximized ? 1 : 0) << ',' << (foreground ? 1 : 0) << '\n';
+            if (bad > 0 && !worstImage.pixels.empty()) {
+                char name[64];
+                std::snprintf(name, sizeof(name), "start%02d-worst.bmp", run);
+                saveBmp(worstImage, options.out / name);
+            }
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        }
+        if (WaitForSingleObject(pi.hProcess, 5000) != WAIT_OBJECT_0) {
+            TerminateProcess(pi.hProcess, 0);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        pumpFor(500);
+    }
+    std::printf("%d starts: %d bad captures in total, %d starts with a bad capture\n", options.starts, totalBad,
+                startsWithBad);
+    return exitCode;
+}
+
 // ---------------------------------------------------------------- main
 
 bool parseArgs(int argc, wchar_t** argv, Options& options)
@@ -903,6 +1031,8 @@ bool parseArgs(int argc, wchar_t** argv, Options& options)
             options.intervalMs = std::stoi(next());
         } else if (arg == L"--maximize") {
             options.maximize = true;
+        } else if (arg == L"--start") {
+            options.start = true;
         } else if (arg == L"--starts") {
             options.starts = std::stoi(next());
         } else if (arg == L"--delay") {
@@ -939,12 +1069,19 @@ int wmain(int argc, wchar_t** argv)
                      "usage: resize-probe <path to duo.exe> [--out DIR] [--runs N] [--distance PX]\n"
                      "                    [--interval MS] [--steps 2,10,25] [--app-args \"ARGS\"]\n"
                      "       resize-probe <path to duo.exe> --maximize [--out DIR] [--starts N] [--watch MS]\n"
-                     "                    [--delay MS] [--app-args \"ARGS\"]\n");
+                     "                    [--delay MS] [--app-args \"ARGS\"]\n"
+                     "       resize-probe <path to duo.exe> --start [--out DIR] [--starts N] [--watch MS]\n"
+                     "                    [--app-args \"ARGS\"]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     timeBeginPeriod(1);
     fs::create_directories(options.out);
+    if (options.start) {
+        const int code = runStartMode(options);
+        timeEndPeriod(1);
+        return code;
+    }
     if (options.maximize) {
         const int code = runMaximizeMode(options);
         timeEndPeriod(1);

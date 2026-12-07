@@ -4,6 +4,10 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QBoxLayout>
+#include <QCloseEvent>
+#include <QScreen>
+#include <QTimer>
+#include <QWindow>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QLabel>
@@ -22,6 +26,7 @@ namespace duo::app {
 namespace {
 
 constexpr int kStatusBarHeight = 22;
+constexpr int kNoticeMs = 15000;
 
 } // namespace
 
@@ -175,12 +180,77 @@ void MainWindow::createStatusBar()
     QStatusBar *bar = statusBar();
     bar->setSizeGripEnabled(false);
     bar->setFixedHeight(kStatusBarHeight);
-    auto *message = new QLabel(tr("Ready"), bar);
+    m_message = new QLabel(tr("Ready"), bar);
     auto *transfers = new QLabel(tr("Transfers"), bar);
-    message->setContentsMargins(6, 0, 6, 0);
+    m_message->setContentsMargins(6, 0, 6, 0);
     transfers->setContentsMargins(6, 0, 6, 0);
-    bar->addWidget(message, 1);
+    bar->addWidget(m_message, 1);
     bar->addPermanentWidget(transfers);
+}
+
+void MainWindow::showNotice(const QString &text)
+{
+    m_message->setText(text);
+    QTimer::singleShot(kNoticeMs, m_message, [label = m_message, text] {
+        if (label->text() == text)
+            label->setText(tr("Ready"));
+    });
+}
+
+core::WindowGeometry MainWindow::currentGeometry() const
+{
+    core::WindowGeometry geometry;
+    const Qt::WindowStates states = windowState();
+    geometry.maximized = states.testFlag(Qt::WindowMaximized);
+    const bool normal = !(states & (Qt::WindowMaximized | Qt::WindowMinimized
+                                    | Qt::WindowFullScreen));
+    geometry.normal = normal ? this->geometry() : normalGeometry();
+    if (const QScreen *shown = screen())
+        geometry.screen = shown->name();
+    return geometry;
+}
+
+void MainWindow::applyGeometry(const std::optional<core::WindowGeometry> &saved)
+{
+    if (!saved)
+        return;
+    QList<core::ScreenArea> screens;
+    int primary = 0;
+    const QList<QScreen *> all = QGuiApplication::screens();
+    for (QScreen *screen : all) {
+        if (screen == QGuiApplication::primaryScreen())
+            primary = static_cast<int>(screens.size());
+        screens.append({screen->name(), screen->availableGeometry()});
+    }
+    const core::WindowGeometry fitted = core::fitWindowGeometry(saved, screens, primary);
+    setGeometry(fitted.normal);
+    if (fitted.maximized)
+        setWindowState(windowState() | Qt::WindowMaximized);
+}
+
+void MainWindow::moveEvent(QMoveEvent *event)
+{
+    QMainWindow::moveEvent(event);
+    emit geometryChanged();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    emit geometryChanged();
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange)
+        emit geometryChanged();
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    emit closing();
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::refresh()

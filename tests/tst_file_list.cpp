@@ -585,10 +585,14 @@ private slots:
     {
         QTemporaryDir dir;
         const QString missing = dir.filePath(QStringLiteral("does-not-exist"));
-        WindowLayoutState state(workspaceWith(missing, dir.path()));
+        // A move in the same tab to a missing folder shows the reason. (A tab shown with a
+        // missing folder, as at start, goes to the parent instead: tst_state.)
+        WindowLayoutState state(workspaceWith(dir.path(), dir.path()));
         ListSettings settings;
         const auto registry = FolderSourceRegistry::withBuiltInProviders();
         PaneList list(state, PaneSide::Left, settings, registry);
+        QTRY_COMPARE(list.status(), PaneList::Status::Ready);
+        state.navigateActiveTab(PaneSide::Left, FolderTarget{missing});
         QTRY_COMPARE(list.status(), PaneList::Status::Unavailable);
         QVERIFY(list.unavailableReason() == UnavailableReason::NotFound);
         QCOMPARE(list.model()->rowCount(), 0);

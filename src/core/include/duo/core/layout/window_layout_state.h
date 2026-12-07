@@ -32,6 +32,17 @@ enum class PaneSide {
     Right,
 };
 
+// The window layout choices kept between runs with the workspace (task 017).
+struct LayoutChoices
+{
+    PaneLayout layout = PaneLayout::SideBySide;
+    bool onePane = false;
+    PaneSide activePane = PaneSide::Left;
+    ThemeChoice theme = ThemeChoice::System;
+
+    bool operator==(const LayoutChoices &) const = default;
+};
+
 // The folder path of the active tab of the active tab set of a pane, or an empty string when
 // the pane has no tab or the active tab does not show a folder.
 QString activeFolderPath(const PaneState &pane);
@@ -48,6 +59,12 @@ class WindowLayoutState : public QObject
 
 public:
     explicit WindowLayoutState(Workspace workspace, QObject *parent = nullptr);
+    // Starts with saved choices (a restored state).
+    WindowLayoutState(Workspace workspace, const LayoutChoices &choices,
+                      QObject *parent = nullptr);
+
+    // The layout, "One pane", the active pane and the theme, as they are now.
+    LayoutChoices layoutChoices() const;
 
     const Workspace &workspace() const { return m_workspace; }
     const PaneState &pane(PaneSide side) const;

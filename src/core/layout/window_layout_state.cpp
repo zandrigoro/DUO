@@ -39,6 +39,22 @@ WindowLayoutState::WindowLayoutState(Workspace workspace, QObject *parent)
 {
 }
 
+WindowLayoutState::WindowLayoutState(Workspace workspace, const LayoutChoices &choices,
+                                     QObject *parent)
+    : QObject(parent)
+    , m_workspace(std::move(workspace))
+    , m_layout(choices.layout)
+    , m_onePane(choices.onePane)
+    , m_activePane(choices.activePane)
+    , m_theme(choices.theme)
+{
+}
+
+LayoutChoices WindowLayoutState::layoutChoices() const
+{
+    return {m_layout, m_onePane, m_activePane, m_theme};
+}
+
 const PaneState &WindowLayoutState::pane(PaneSide side) const
 {
     return side == PaneSide::Left ? m_workspace.left : m_workspace.right;

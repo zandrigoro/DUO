@@ -28,3 +28,16 @@ Options: `--runs N` (default 5), `--work DIR` (scratch folder, default `%TEMP%\d
   plugins) is copied with unbuffered I/O into a new folder and started from there, so the
   app's own files come from disk, not from the file cache. Windows' own DLLs stay cached;
   a start right after a reboot can be slower.
+
+## Saved state (task 017)
+
+DUO keeps its state in `state.json` (see `reports/017.md`). Started by a probe (any
+`DUO_*_PROBE` variable) or with start folder options (`--left`, `--tabs`, ...), DUO reads and
+writes no state unless `--state <file>` is given, so a probe never touches the user's file.
+To time a start with a saved state: `--app-args "--state C:\path\state.json"`; for a start
+without one: `--app-args "--no-state"`. The startup probe quits right after the first paint;
+DUO may write the file once on that exit (when what it holds changed).
+
+The save time is measured inside DUO: with `DUO_STATE_PROBE=<out file>` and `--state <file>`,
+DUO saves 20 times after the start and writes the snapshot time (UI thread), the write time
+(worker thread) and the longest event-loop gaps to that file (`src/app/state_probe.h`).

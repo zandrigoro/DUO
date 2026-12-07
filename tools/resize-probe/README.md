@@ -88,3 +88,18 @@ frame):
 
 Output: one line per maximize, `maximize-results.csv`, `maximize-captures.csv` (every
 capture), and the worst capture of each maximize as `max-*-worst.bmp`.
+
+## Start mode (task 017: restored maximized window)
+
+```powershell
+.\build\tools\resize-probe\Release\resize-probe.exe .\build\src\app\Release\duo.exe --start --starts 40 --app-args "--state C:\path\state-max.json"
+```
+
+Starts DUO `--starts` times (default 5) with the given arguments, for example a saved state
+whose window is maximized. For each start it captures the whole screen every ~16 ms from just
+before the start until `--watch` ms (default 1000) after the window appeared, then compares
+each capture with the settled window: a capture is **bad** when more than 10 % of the window's
+client area is dark (grey < 48) where neither the screen before the start nor the settled
+window is dark (a black first frame). Prints one line per start (also whether the window was
+maximized and in front) and the totals; writes `start-results.csv` and the worst capture of
+a start with bad captures as `startNN-worst.bmp`. Nothing is moved or clicked.
