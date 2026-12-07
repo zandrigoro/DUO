@@ -1,6 +1,6 @@
 # 016-fix-1: Ctrl+click in the address drop-down opens in the current tab
 
-Status: todo
+Status: done (PR #38, accepted 2026-12-07; PR #36 was already merged, so the fix came as a new PR)
 Fixes: task 016 (PR #36). Push to the same branch `task/016-tabs`; no new pull request.
 
 ## Problem
