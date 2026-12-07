@@ -64,7 +64,7 @@ StateStore::LoadResult StateStore::load(const SavedState &defaults)
     json::StateReadResult read = json::StateReadResult::Invalid;
     SavedState state = defaults;
     if (file.open(QIODevice::ReadOnly)) {
-        QJsonParseError error{};
+        QJsonParseError error; // set by fromJson()
         const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
         file.close();
         if (error.error == QJsonParseError::NoError && document.isObject())

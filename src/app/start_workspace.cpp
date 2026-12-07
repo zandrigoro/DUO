@@ -62,9 +62,14 @@ StartFolders parseStartFolders(const QStringList &arguments)
         return parser.value(option) == QLatin1String("icons") ? core::ViewMode::Icons
                                                               : core::ViewMode::Table;
     };
-    StartFolders result{absolute(parser.value(left)), absolute(parser.value(right)),
-                        mode(leftView), mode(rightView), parser.isSet(allColumns),
-                        parser.isSet(tree), std::clamp(parser.value(tabs).toInt(), 1, 500)};
+    StartFolders result;
+    result.left = absolute(parser.value(left));
+    result.right = absolute(parser.value(right));
+    result.leftView = mode(leftView);
+    result.rightView = mode(rightView);
+    result.allColumns = parser.isSet(allColumns);
+    result.tree = parser.isSet(tree);
+    result.tabs = std::clamp(parser.value(tabs).toInt(), 1, 500);
     result.stateFile = absolute(parser.value(state));
     result.noState = parser.isSet(noState);
     for (const QCommandLineOption *option :
