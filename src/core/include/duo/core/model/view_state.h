@@ -33,15 +33,6 @@ struct ColumnState
     bool operator==(const ColumnState &) const = default;
 };
 
-struct TreeState
-{
-    bool visible = false;
-    int width = 0;
-    QStringList expandedPaths;
-
-    bool operator==(const TreeState &) const = default;
-};
-
 // How a tab shows its target. Plain data. Navigation does not change it (that rule is C4's).
 // operator== is plain data equality (same stored values), used to check that state is kept;
 // it is not a "same folder" decision.
@@ -53,7 +44,6 @@ struct ViewState
     int scrollOffset = 0;
     QStringList selectedNames;
     QString focusedName;
-    TreeState tree;
 
     bool operator==(const ViewState &) const = default;
 };

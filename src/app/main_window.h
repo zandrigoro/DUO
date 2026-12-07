@@ -7,6 +7,7 @@
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/tree/pane_tree.h"
 
 class QAction;
 class QBoxLayout;
@@ -25,7 +26,8 @@ class MainWindow : public QMainWindow
 
 public:
     MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
-               core::PaneList &leftList, core::PaneList &rightList, QWidget *parent = nullptr);
+               core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
+               core::PaneTree &rightTree, QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
     {
@@ -48,6 +50,8 @@ private:
     core::ListSettings &m_listSettings;
     core::PaneList &m_leftList;
     core::PaneList &m_rightList;
+    core::PaneTree &m_leftTree;
+    core::PaneTree &m_rightTree;
     QPushButton *m_workspaceButton = nullptr;
     QPushButton *m_layoutButton = nullptr;
     QPushButton *m_onePaneButton = nullptr;

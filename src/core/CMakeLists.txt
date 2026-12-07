@@ -46,6 +46,14 @@ add_library(duo_core STATIC
     list/list_settings.cpp
     list/pane_list.cpp
 
+    # Folder tree of a pane: roots, model (lazy reading), state and following
+    include/duo/core/tree/folder_tree_roots.h
+    include/duo/core/tree/folder_tree_model.h
+    include/duo/core/tree/pane_tree.h
+    tree/folder_tree_roots.cpp
+    tree/folder_tree_model.cpp
+    tree/pane_tree.cpp
+
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h
     include/duo/core/platform/path_case.h
@@ -54,6 +62,7 @@ add_library(duo_core STATIC
     include/duo/core/platform/default_app_launcher.h
     include/duo/core/platform/file_icon_provider.h
     include/duo/core/platform/volume_provider.h
+    include/duo/core/platform/known_folders.h
     include/duo/core/platform/credential_store.h
     include/duo/core/platform/file_identity_provider.h
     include/duo/core/platform/cloud_file_state_provider.h
@@ -66,7 +75,9 @@ add_library(duo_core STATIC
     platform/not_implemented_stubs.h
     platform/not_implemented_stubs.cpp
     platform/qt_volume_provider.h
-    platform/qt_volume_provider.cpp)
+    platform/qt_volume_provider.cpp
+    platform/qt_known_folders_provider.h
+    platform/qt_known_folders_provider.cpp)
 
 if(WIN32)
     target_sources(duo_core PRIVATE

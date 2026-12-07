@@ -38,7 +38,8 @@ StartFolders parseStartFolders(const QStringList &arguments)
     const QCommandLineOption rightView(QStringLiteral("right-view"), QString(),
                                        QStringLiteral("mode"));
     const QCommandLineOption allColumns(QStringLiteral("all-columns"));
-    parser.addOptions({left, right, leftView, rightView, allColumns});
+    const QCommandLineOption tree(QStringLiteral("tree"));
+    parser.addOptions({left, right, leftView, rightView, allColumns, tree});
     // parse(), not process(): unknown options are ignored, no message box, no exit.
     parser.parse(arguments);
     const auto absolute = [](const QString &path) {
@@ -49,7 +50,7 @@ StartFolders parseStartFolders(const QStringList &arguments)
                                                               : core::ViewMode::Table;
     };
     return {absolute(parser.value(left)), absolute(parser.value(right)), mode(leftView),
-            mode(rightView), parser.isSet(allColumns)};
+            mode(rightView), parser.isSet(allColumns), parser.isSet(tree)};
 }
 
 core::Workspace createStartWorkspace(const StartFolders &folders)
@@ -60,6 +61,8 @@ core::Workspace createStartWorkspace(const StartFolders &folders)
                                     folders.leftView, folders.allColumns);
     workspace.right = paneWithFolder(folders.right.isEmpty() ? QDir::tempPath() : folders.right,
                                      folders.rightView, folders.allColumns);
+    workspace.left.tree.visible = folders.tree;
+    workspace.right.tree.visible = folders.tree;
     return workspace;
 }
 

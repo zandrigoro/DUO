@@ -21,7 +21,7 @@ namespace duo::app {
 // change: the table's columns keep their width and a tile only moves. Drawing a cell through
 // the style lays its text out twice each time; copying a picture of it is many times cheaper.
 //
-// The key is the cell (row, column) and what the view adds to its look (size, state,
+// The key is the cell (row, column, and the model's internal id: a node of a tree) and what the view adds to its look (size, state,
 // position in the row, screen scale, palette). The pictures are dropped when the model's rows or
 // texts change and when the view's font, style or palette changes, so an entry is never
 // out of date; a cached cell is drawn without asking the model for its data. Only plain
@@ -34,7 +34,8 @@ class CellPixmapCache : public QObject
 public:
     explicit CellPixmapCache(QAbstractItemView &view);
 
-    // Sets the size limit for the view's new size (call from the view's resizeEvent()).
+    // Sets the size limit for the view's new size (call from the view's resizeEvent() and
+    // when the width of its content changes).
     void viewResized();
 
     // Draws the cell `index` with the view's `option` (before the delegate adds the cell's
@@ -47,6 +48,7 @@ public:
     {
         int row = 0;
         int column = 0;
+        quintptr id = 0; // QModelIndex::internalId(): tells apart rows of different parents
         int width = 0;
         int height = 0;
         int state = 0;

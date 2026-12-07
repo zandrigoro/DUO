@@ -1,6 +1,7 @@
 #include "duo/core/platform/platform_services.h"
 
 #include "not_implemented_stubs.h"
+#include "qt_known_folders_provider.h"
 #include "qt_volume_provider.h"
 
 #if defined(Q_OS_WIN)
@@ -18,6 +19,7 @@ PlatformServices PlatformServices::createForCurrentOs()
 
     // Implemented on every OS.
     services.m_volumes = std::make_unique<QtVolumeProvider>();
+    services.m_knownFolders = std::make_unique<QtKnownFoldersProvider>();
 #if defined(Q_OS_WIN)
     services.m_attributes = std::make_unique<WindowsFileAttributesProvider>();
 #else

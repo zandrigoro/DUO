@@ -3,6 +3,7 @@
 #include <QAbstractItemView>
 #include <QEvent>
 #include <QPainter>
+#include <QScrollBar>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 
@@ -24,7 +25,7 @@ bool isPlain(const QStyleOptionViewItem &option)
 
 size_t qHash(const CellPixmapCache::Key &key, size_t seed) noexcept
 {
-    return qHashMulti(seed, key.row, key.column, key.width, key.height, key.state,
+    return qHashMulti(seed, key.row, key.column, key.id, key.width, key.height, key.state,
                       key.position, key.ratio, key.palette);
 }
 
@@ -38,9 +39,12 @@ CellPixmapCache::CellPixmapCache(QAbstractItemView &view)
 
 void CellPixmapCache::viewResized()
 {
+    // The visible rows can be wider than the viewport (horizontal scrolling): their whole
+    // width counts.
     const QSize size = m_view.viewport()->size();
+    const int width = size.width() + m_view.horizontalScrollBar()->maximum();
     const qreal ratio = m_view.devicePixelRatio();
-    const qreal kilobytes = 2.0 * size.width() * size.height() * ratio * ratio * 4 / 1024;
+    const qreal kilobytes = 2.0 * width * size.height() * ratio * ratio * 4 / 1024;
     m_pixmaps.setMaxCost(std::max(64, static_cast<int>(kilobytes)));
 }
 
@@ -102,6 +106,7 @@ void CellPixmapCache::paint(QPainter *painter, const QStyleOptionViewItem &optio
     const qreal ratio = painter->device()->devicePixelRatio();
     const Key key{index.row(),
                   index.column(),
+                  index.internalId(),
                   option.rect.width(),
                   option.rect.height(),
                   static_cast<int>(option.state),

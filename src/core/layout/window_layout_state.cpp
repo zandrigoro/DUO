@@ -126,6 +126,39 @@ void WindowLayoutState::setActiveTabView(PaneSide side, const ViewState &view)
     emit tabViewChanged(side);
 }
 
+NavigationResult WindowLayoutState::navigateActiveTab(PaneSide side, const Target &target)
+{
+    Tab *tab = mutableActiveTab(side == PaneSide::Left ? m_workspace.left : m_workspace.right);
+    if (!tab)
+        return NavigationResult::SameTarget;
+    const NavigationResult result = tab->navigate(target);
+    if (result == NavigationResult::Navigated)
+        emit changed();
+    return result;
+}
+
+void WindowLayoutState::setActiveTabIndex(PaneSide side, int index)
+{
+    PaneState &pane = side == PaneSide::Left ? m_workspace.left : m_workspace.right;
+    const int setIndex = pane.activeTabSetIndex;
+    if (setIndex < 0 || setIndex >= static_cast<int>(pane.tabSets.size()))
+        return;
+    TabSet &set = pane.tabSets[static_cast<std::size_t>(setIndex)];
+    if (index < 0 || index >= static_cast<int>(set.tabs.size()) || index == set.activeTabIndex)
+        return;
+    set.activeTabIndex = index;
+    emit changed();
+}
+
+void WindowLayoutState::setTreeState(PaneSide side, const TreeState &tree)
+{
+    PaneState &pane = side == PaneSide::Left ? m_workspace.left : m_workspace.right;
+    if (pane.tree == tree)
+        return;
+    pane.tree = tree;
+    emit treeStateChanged(side);
+}
+
 ViewMode WindowLayoutState::activeTabViewMode(PaneSide side) const
 {
     const Tab *tab = activeTab(side);
