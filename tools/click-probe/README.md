@@ -19,7 +19,7 @@ below), `--keep-logs` (keep each run's log even when all cases passed).
 
 ## What it does
 
-1. Makes `work\folder` with `target\inner`, `another` and `file.txt`.
+1. Makes `work\folder` with `target\inner`, `another`, `third`, a deep folder under `target\inner` and `file.txt`.
 2. For each mode it starts DUO with `--left work\folder --right work\folder` and the environment
    variable `DUO_CLICK_PROBE` (a log file). With it, DUO (`src/app/click_probe.cpp`) logs every
    mouse press, release and double-click it gets and runs these cases: the `target` row in the
@@ -47,7 +47,15 @@ below), `--keep-logs` (keep each run's log even when all cases passed).
        - `popup-shift-middle`: Shift and a middle click; a new tab in front.
      - In the "All tabs" list a left click (any modifiers) only switches to the tab, and the
        middle button does nothing there.
-     - Every popup must be closed after a click that opens something.
+     - Task 016-fix-2: Ctrl+click and the middle button open a tab behind and keep the
+       drop-down and the « menu open. In those two modes each case goes on in the same open
+       popup:
+       - a second folder (`third` in the drop-down, the hidden segment before the last in «)
+         must give a second tab behind, with the popup still open;
+       - then the popup is closed with Esc (`popup-ctrl-click`) or with a plain click outside
+         it, on the tab after the active one (`popup-middle`). The popup must be closed, and
+         nothing else may change (no tab switch).
+     - Every other click that opens something must close the popup.
 3. DUO writes whether the folder `target` was opened and how many moves there were (popup
    modes: `current`, `behind`, `front`, `switched` or `nothing`, from the pane's tabs before
    and after, and whether the popup is still open); the tool

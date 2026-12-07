@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPolygonF>
+#include <QSet>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -26,6 +27,7 @@
 #include "icon_list_view.h"
 #include "navigation_button.h"
 #include "navigation_keys.h"
+#include "popup_replay.h"
 #include "refresh_button.h"
 #include "segment_bar.h"
 #include "tab_bar.h"
@@ -45,40 +47,79 @@ constexpr int kOverflowPopup = -2;         // the « list in PaneWidget::m_close
 constexpr int kAllTabsPopup = -3;          // the "All tabs" list in PaneWidget::m_closedPopup
 constexpr int kReplayWindowMs = 250;       // a replayed press comes at once
 
-// On a menu whose items carry a segment index (QAction::data): a release over an item with
-// Ctrl, Ctrl+Shift or the middle button calls `open` with that index and where to open it,
-// and closes the menu; the item itself is not triggered. A plain click is left to the menu.
-class MenuOpenInFilter : public QObject
+// The « menu of the hidden segments; each item carries its segment index (QAction::data).
+// QMenu triggers an item on any button and ignores the modifiers, so the release is handled
+// here: a plain click is left to the menu (current tab); Ctrl+click and a middle click call
+// `open` (a new tab behind) and keep the menu open, with a small grey dot at the right edge
+// of the item (painted, no font glyph) until it closes; Ctrl+Shift+click and Shift+middle
+// click close the menu and call `open` (a new tab in front).
+class HiddenSegmentsMenu : public QMenu
 {
 public:
-    MenuOpenInFilter(QMenu *menu, std::function<void(int, OpenIn)> open)
-        : QObject(menu)
+    HiddenSegmentsMenu(std::function<void(int, OpenIn)> open, QWidget *parent)
+        : QMenu(parent)
         , m_open(std::move(open))
     {
     }
 
 protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
+    void mousePressEvent(QMouseEvent *event) override
     {
-        auto *menu = qobject_cast<QMenu *>(watched);
-        if (!menu || event->type() != QEvent::MouseButtonRelease)
-            return false;
-        const auto *mouse = static_cast<QMouseEvent *>(event);
-        const OpenIn openIn = openInFor(mouse->button(), mouse->modifiers());
-        if (openIn == OpenIn::CurrentTab)
-            return false;
-        const QAction *action = menu->actionAt(mouse->position().toPoint());
+        // A click outside only closes the menu (see popup_replay.h).
+        if (!rect().contains(event->position().toPoint()))
+            dropReplayOf(*event);
+        QMenu::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        const OpenIn openIn = openInFor(event->button(), event->modifiers());
+        if (openIn == OpenIn::CurrentTab) {
+            QMenu::mouseReleaseEvent(event);
+            return;
+        }
+        event->accept();
+        QAction *action = actionAt(event->position().toPoint());
         if (!action || !action->isEnabled())
-            return true; // not on an item: nothing, as a click on a separator
+            return; // not on an item: nothing, as a click on a separator
         const int index = action->data().toInt();
-        const auto open = m_open; // the menu (and this filter) may be gone after close()
-        menu->close();
+        if (openIn == OpenIn::NewTabBehind) {
+            m_openedBehind.insert(index);
+            update(actionGeometry(action));
+            m_open(index, openIn);
+            return;
+        }
+        const auto open = m_open; // the menu is deleted later after close()
+        close();
         open(index, openIn);
-        return true;
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QMenu::paintEvent(event);
+        if (m_openedBehind.isEmpty())
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        for (QAction *action : actions()) {
+            if (!m_openedBehind.contains(action->data().toInt()))
+                continue;
+            const QRect item = actionGeometry(action);
+            QColor color = palette().color(QPalette::PlaceholderText);
+            if (action == activeAction()) {
+                color = palette().color(QPalette::HighlightedText);
+                color.setAlphaF(0.7f);
+            }
+            painter.setBrush(color);
+            const qreal radius = 2.5;
+            painter.drawEllipse(QPointF(item.right() - 8, QRectF(item).center().y()), radius, radius);
+        }
     }
 
 private:
     std::function<void(int, OpenIn)> m_open;
+    QSet<int> m_openedBehind;
 };
 
 // The ▾ "All tabs" button. The triangle is painted here in the text colour of the palette:
@@ -485,7 +526,8 @@ void PaneWidget::showSegmentDropDown(int index)
     });
     connect(popup, &FolderPopup::activated, this, [this](const QString &path, OpenIn openIn) {
         openPath(path, openIn);
-        currentView()->setFocus();
+        if (openIn != OpenIn::NewTabBehind) // else the list stays open and keeps the focus
+            currentView()->setFocus();
     });
     popup->popup(belowAddress(segments->arrowRect(index).left()));
 }
@@ -500,7 +542,11 @@ void PaneWidget::showHiddenSegmentsMenu()
     const int hidden = std::min<int>(segments->hiddenCount(), static_cast<int>(all.size()));
     if (hidden <= 0)
         return;
-    auto *menu = new QMenu(this);
+    auto *menu = new HiddenSegmentsMenu(
+        [this](int segment, OpenIn openIn) {
+            m_navigator.openSegmentInNewTab(segment, openIn == OpenIn::NewTabInFront);
+        },
+        this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     for (int i = 0; i < hidden; ++i) {
         QString text = all[i].name;
@@ -508,11 +554,6 @@ void PaneWidget::showHiddenSegmentsMenu()
         QAction *action = menu->addAction(text, this, [this, i] { m_navigator.openSegment(i); });
         action->setData(i);
     }
-    // QMenu triggers an item on any button and ignores the modifiers: Ctrl+click, Ctrl+Shift+click
-    // and the middle button open the segment in a new tab instead.
-    menu->installEventFilter(new MenuOpenInFilter(menu, [this](int segment, OpenIn openIn) {
-        m_navigator.openSegmentInNewTab(segment, openIn == OpenIn::NewTabInFront);
-    }));
     connect(menu, &QMenu::aboutToHide, this, [this] { notePopupClosed(kOverflowPopup); });
     menu->popup(belowAddress(segments->overflowRect().left()));
 }
