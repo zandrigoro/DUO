@@ -1,6 +1,6 @@
 # 014: Address bar segments with folder drop-downs
 
-Status: todo
+Status: done (PR #33, accepted 2026-12-07)
 Roadmap item: C4 (Navigation), second part. History journal ▾, refresh (Ctrl+R, watching) and vanished-folder recovery come in later tasks.
 Depends on: 013 (PR #30)
 
