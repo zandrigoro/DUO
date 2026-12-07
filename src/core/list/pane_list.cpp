@@ -115,7 +115,9 @@ void PaneList::syncWithTab()
     if (tab) {
         if (otherTab && showKeptListing(*tab))
             return;
-        startRead(tab->target());
+        // A tab shown after another one (also the first tab at start: a restored workspace)
+        // whose folder is gone is handled as a re-read that finds it gone (task 017).
+        startRead(tab->target(), otherTab);
         m_focusAfterRead = focus;
     } else {
         cancelRead();
@@ -188,9 +190,10 @@ void PaneList::applyTabView()
     emit viewChanged();
 }
 
-void PaneList::startRead(const Target &target)
+void PaneList::startRead(const Target &target, bool followVanished)
 {
     cancelRead();
+    m_followVanished = followVanished;
     m_target = target;
     m_focusAfterRead.clear();
     m_model.clear();
@@ -231,6 +234,7 @@ void PaneList::startRefresh()
     m_hintTimer.stop();
     m_dirty = false;
     m_firstHint.invalidate();
+    m_followVanished = false;
     beginRead(ReadKind::Refresh);
 }
 
@@ -253,7 +257,8 @@ void PaneList::beginRead(ReadKind kind)
     m_readFuture = m_source->read();
     m_preparedFuture = m_readFuture.then(
         QThreadPool::globalInstance(),
-        [locale = m_collationLocale, kind, before = std::move(before),
+        [locale = m_collationLocale, kind, followVanished = m_followVanished,
+         before = std::move(before),
          renames = std::move(renames), path = folderPath(), volumeRoot = m_volumeRoot,
          checks = m_volumeChecks](FolderReadResult result) {
             PreparedRead prepared;
@@ -266,7 +271,7 @@ void PaneList::beginRead(ReadKind kind)
                 return prepared;
             }
             prepared.unavailable = result.reason();
-            if (kind == ReadKind::Refresh && !path.isEmpty()
+            if ((kind == ReadKind::Refresh || followVanished) && !path.isEmpty()
                 && (result.reason() == UnavailableReason::NotFound
                     || result.reason() == UnavailableReason::DeviceNotReady)) {
                 prepared.vanished = planForVanishedFolder(path, volumeRoot, checks);
@@ -322,6 +327,8 @@ void PaneList::onPrepared()
 
     if (kind == ReadKind::Refresh) {
         applyRefreshResult(std::move(prepared));
+    } else if (applyVanished(prepared)) {
+        // the parent folder is being read, or the pane waits for the volume
     } else if (prepared.unavailable) {
         m_status = Status::Unavailable;
         m_reason = prepared.unavailable;
@@ -366,32 +373,8 @@ void PaneList::applyRefreshResult(PreparedRead prepared)
         return;
     }
 
-    if (prepared.vanished && prepared.vanished->volumeUnavailable) {
-        // The drive is gone, not the folder: stay, keep the rows, look again later. The
-        // watch is dropped (it holds the folder open).
-        m_watcher.reset();
-        m_volumeRetryTimer.start();
-        if (m_waitingForVolume)
-            return; // still gone: nothing new to show
-        m_waitingForVolume = true;
-        m_status = Status::Unavailable;
-        m_reason = UnavailableReason::DeviceNotReady;
-        emit statusChanged();
+    if (applyVanished(prepared))
         return;
-    }
-
-    if (prepared.vanished && !prepared.vanished->openPath.isEmpty()) {
-        // The folder is gone: its nearest existing parent, in the same tab, as a normal move
-        // (syncWithTab focuses the child on the way to the vanished folder).
-        const QString vanished = folderPath();
-        const QString opened = prepared.vanished->openPath;
-        m_state.navigateActiveTab(m_side, FolderTarget{opened});
-        QString name = QFileInfo(QDir::cleanPath(vanished)).fileName();
-        if (name.isEmpty())
-            name = QDir::toNativeSeparators(vanished);
-        setNotice(VanishedNotice{name, opened});
-        return;
-    }
 
     // Another reason (access denied, an I/O error): shown like after a first read.
     m_waitingForVolume = false;
@@ -401,6 +384,46 @@ void PaneList::applyRefreshResult(PreparedRead prepared)
     m_reason = prepared.unavailable;
     m_model.clear();
     emit statusChanged();
+}
+
+bool PaneList::applyVanished(const PreparedRead &prepared)
+{
+    if (!prepared.unavailable || !prepared.vanished)
+        return false;
+    if (prepared.vanished->volumeUnavailable) {
+        // The drive is gone, not the folder: stay, keep the rows, look again later. The
+        // watch is dropped (it holds the folder open).
+        m_watcher.reset();
+        m_volumeRetryTimer.start();
+        if (m_waitingForVolume)
+            return true; // still gone: nothing new to show
+        m_waitingForVolume = true;
+        m_status = Status::Unavailable;
+        m_reason = UnavailableReason::DeviceNotReady;
+        emit statusChanged();
+        return true;
+    }
+    if (prepared.vanished->openPath.isEmpty())
+        return false;
+    // The folder is gone: its nearest existing parent, in the same tab, as a normal move
+    // (syncWithTab focuses the child on the way to the vanished folder).
+    const QString vanished = folderPath();
+    const QString opened = prepared.vanished->openPath;
+    m_state.navigateActiveTab(m_side, FolderTarget{opened});
+    QString name = QFileInfo(QDir::cleanPath(vanished)).fileName();
+    if (name.isEmpty())
+        name = QDir::toNativeSeparators(vanished);
+    setNotice(VanishedNotice{name, opened});
+    return true;
+}
+
+void PaneList::rememberShownPlace()
+{
+    if (!m_tabId || m_status != Status::Ready)
+        return; // while reading there is no focused row yet: the kept place stays
+    const int row = m_model.focusedRow();
+    const QString focused = row >= 0 ? m_model.itemAt(row).name : QString();
+    m_state.rememberTabPlace(*m_tabId, focused, m_scrollOffset);
 }
 
 void PaneList::refresh()
@@ -413,7 +436,7 @@ void PaneList::refresh()
     }
     if (m_status == Status::Unavailable || m_status == Status::Stopped) {
         const Target target = *m_target;
-        startRead(target);
+        startRead(target, false);
     }
 }
 

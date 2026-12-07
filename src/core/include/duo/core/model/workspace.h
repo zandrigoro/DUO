@@ -40,7 +40,8 @@ struct ClosedTab
 };
 
 // The tab sets of one pane, which of them is active, the pane's folder tree, and the tabs
-// closed in this pane (newest last; memory only in task 016).
+// closed in this pane (newest last). All of it is saved with the workspace (task 017); the
+// back / forward history of the tabs is not.
 struct PaneState
 {
     std::vector<TabSet> tabSets;

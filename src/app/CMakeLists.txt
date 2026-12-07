@@ -44,6 +44,8 @@ qt_add_executable(duo
     tab_list_popup.cpp
     startup_probe.h
     startup_probe.cpp
+    state_probe.h
+    state_probe.cpp
     titlebar_fonts.h
     titlebar_fonts.cpp
     tree_button.h

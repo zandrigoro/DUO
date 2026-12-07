@@ -60,6 +60,12 @@ add_library(duo_core STATIC
     include/duo/core/tabs/tab_list.h
     tabs/tab_list.cpp
 
+    # Saved state: workspace, layout, window, settings in one file (task 017)
+    include/duo/core/state/saved_state.h
+    include/duo/core/state/state_store.h
+    state/saved_state.cpp
+    state/state_store.cpp
+
     # Navigation of a pane: open, back, forward, up, typed path, address segments
     include/duo/core/navigation/pane_navigator.h
     include/duo/core/navigation/typed_path.h
@@ -88,7 +94,9 @@ add_library(duo_core STATIC
     include/duo/core/platform/directory_lister.h
     include/duo/core/platform/folder_watcher.h
     include/duo/core/platform/volume_root.h
+    include/duo/core/platform/app_data_folder.h
     platform/platform_os.cpp
+    platform/qt_app_data_folder.cpp
     platform/platform_services.cpp
     platform/not_implemented_stubs.h
     platform/not_implemented_stubs.cpp

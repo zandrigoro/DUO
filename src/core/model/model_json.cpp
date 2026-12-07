@@ -109,6 +109,60 @@ std::optional<QUuid> uuid(const QJsonObject &object, QLatin1StringView key)
     return id;
 }
 
+// A field that may be missing (then `fallback`) but, when present, must have the right type.
+// Returns nothing only for a wrong type. Used for fields that later versions added or that
+// have an obvious default, so an older or hand-edited file still loads.
+template <typename T, typename Read>
+std::optional<T> orDefault(const QJsonObject &object, QLatin1StringView key, T fallback,
+                           Read read)
+{
+    if (!object.contains(key))
+        return fallback;
+    return read(object, key);
+}
+
+std::optional<QString> optionalString(const QJsonObject &o, QLatin1StringView key,
+                                      const QString &fallback = {})
+{
+    return orDefault<QString>(o, key, fallback, string);
+}
+
+std::optional<int> optionalInteger(const QJsonObject &o, QLatin1StringView key, int fallback)
+{
+    return orDefault<int>(o, key, fallback, integer);
+}
+
+std::optional<bool> optionalBoolean(const QJsonObject &o, QLatin1StringView key, bool fallback)
+{
+    return orDefault<bool>(o, key, fallback, boolean);
+}
+
+std::optional<QStringList> optionalStringList(const QJsonObject &o, QLatin1StringView key)
+{
+    if (!o.contains(key))
+        return QStringList();
+    return stringList(o.value(key));
+}
+
+// A sub-object that may be missing (an empty object then: its fields get their defaults).
+std::optional<QJsonObject> optionalObject(const QJsonObject &o, QLatin1StringView key)
+{
+    if (!o.contains(key))
+        return QJsonObject();
+    const QJsonValue value = o.value(key);
+    if (!value.isObject())
+        return std::nullopt;
+    return value.toObject();
+}
+
+// An id that may be missing (a new one then).
+std::optional<QUuid> optionalUuid(const QJsonObject &o, QLatin1StringView key)
+{
+    if (!o.contains(key))
+        return QUuid::createUuid();
+    return uuid(o, key);
+}
+
 QString uuidText(const QUuid &id)
 {
     return id.toString(QUuid::WithoutBraces);
@@ -225,28 +279,37 @@ QJsonObject toJson(const ViewState &view)
 
 std::optional<ViewState> viewStateFromJson(const QJsonObject &o)
 {
+    // Every field may be missing (its default then); a field of the wrong type is an error.
+    const ViewState defaults;
     ViewState view;
 
-    const auto mode = valueOf(kViewModes, o.value(QLatin1StringView("mode")));
-    const QJsonObject sort = o.value(QLatin1StringView("sort")).toObject();
-    const auto sortColumn = string(sort, QLatin1StringView("column"));
-    const auto sortDirection =
-        valueOf(kSortDirections, sort.value(QLatin1StringView("direction")));
-    const auto scrollOffset = integer(o, QLatin1StringView("scrollOffset"));
-    const auto selected = stringList(o.value(QLatin1StringView("selectedNames")));
-    const auto focused = string(o, QLatin1StringView("focusedName"));
+    std::optional<ViewMode> mode = defaults.mode;
+    if (o.contains(QLatin1StringView("mode")))
+        mode = valueOf(kViewModes, o.value(QLatin1StringView("mode")));
+    const auto sort = optionalObject(o, QLatin1StringView("sort"));
+    std::optional<QString> sortColumn;
+    std::optional<SortDirection> sortDirection = defaults.sort.direction;
+    if (sort) {
+        sortColumn = optionalString(*sort, QLatin1StringView("column"), defaults.sort.column);
+        if (sort->contains(QLatin1StringView("direction")))
+            sortDirection =
+                valueOf(kSortDirections, sort->value(QLatin1StringView("direction")));
+    }
+    const auto scrollOffset = optionalInteger(o, QLatin1StringView("scrollOffset"), 0);
+    const auto selected = optionalStringList(o, QLatin1StringView("selectedNames"));
+    const auto focused = optionalString(o, QLatin1StringView("focusedName"));
     const QJsonValue columns = o.value(QLatin1StringView("columns"));
 
-    if (!mode || !sortColumn || !sortDirection || !scrollOffset || !selected || !focused
-        || !columns.isArray()) {
+    if (!mode || !sort || !sortColumn || !sortDirection || !scrollOffset || !selected
+        || !focused || !(columns.isUndefined() || columns.isArray())) {
         return std::nullopt;
     }
 
     for (const QJsonValue &item : columns.toArray()) {
         const QJsonObject c = item.toObject();
         const auto id = string(c, QLatin1StringView("id"));
-        const auto width = integer(c, QLatin1StringView("width"));
-        const auto visible = boolean(c, QLatin1StringView("visible"));
+        const auto width = optionalInteger(c, QLatin1StringView("width"), 0);
+        const auto visible = optionalBoolean(c, QLatin1StringView("visible"), true);
         if (!id || !width || !visible)
             return std::nullopt;
         view.columns.append(ColumnState{*id, *width, *visible});
@@ -272,9 +335,11 @@ QJsonObject toJson(const Tab &tab)
 
 std::optional<Tab> tabFromJson(const QJsonObject &o)
 {
-    const auto id = uuid(o, QLatin1StringView("id"));
+    // The target is required; a missing id or view gets a new id or the default view.
+    const auto id = optionalUuid(o, QLatin1StringView("id"));
     const auto target = targetFromJson(o.value(QLatin1StringView("target")).toObject());
-    const auto view = viewStateFromJson(o.value(QLatin1StringView("view")).toObject());
+    const auto viewObject = optionalObject(o, QLatin1StringView("view"));
+    const auto view = viewObject ? viewStateFromJson(*viewObject) : std::nullopt;
     if (!id || !target || !view)
         return std::nullopt;
     return Tab(*target, *view, *id);
@@ -295,9 +360,10 @@ QJsonObject toJson(const TabSet &tabSet)
 
 std::optional<TabSet> tabSetFromJson(const QJsonObject &o)
 {
-    const auto id = uuid(o, QLatin1StringView("id"));
-    const auto name = string(o, QLatin1StringView("name"));
-    const auto active = integer(o, QLatin1StringView("activeTabIndex"));
+    // The tabs are required; the rest gets defaults when missing.
+    const auto id = optionalUuid(o, QLatin1StringView("id"));
+    const auto name = optionalString(o, QLatin1StringView("name"));
+    const auto active = optionalInteger(o, QLatin1StringView("activeTabIndex"), 0);
     const QJsonValue tabs = o.value(QLatin1StringView("tabs"));
     if (!id || !name || !active || !tabs.isArray())
         return std::nullopt;
@@ -320,6 +386,13 @@ QJsonObject toJson(const PaneState &pane)
     QJsonArray sets;
     for (const TabSet &set : pane.tabSets)
         sets.append(toJson(set));
+    QJsonArray closed;
+    for (const ClosedTab &tab : pane.closedTabs) {
+        closed.append(QJsonObject{
+            {QLatin1StringView("index"), tab.index},
+            {QLatin1StringView("tab"), toJson(tab.tab)},
+        });
+    }
     return QJsonObject{
         {QLatin1StringView("tabSets"), sets},
         {QLatin1StringView("activeTabSetIndex"), pane.activeTabSetIndex},
@@ -330,19 +403,27 @@ QJsonObject toJson(const PaneState &pane)
              {QLatin1StringView("expandedPaths"), toArray(pane.tree.expandedPaths)},
              {QLatin1StringView("selectedPath"), pane.tree.selectedPath},
          }},
+        {QLatin1StringView("closedTabs"), closed},
     };
 }
 
 std::optional<PaneState> paneStateFromJson(const QJsonObject &o)
 {
-    const auto active = integer(o, QLatin1StringView("activeTabSetIndex"));
+    // The tab sets are required; the tree and the closed tabs get defaults when missing.
+    const TreeState defaultTree;
+    const auto active = optionalInteger(o, QLatin1StringView("activeTabSetIndex"), 0);
     const QJsonValue sets = o.value(QLatin1StringView("tabSets"));
-    const QJsonObject tree = o.value(QLatin1StringView("tree")).toObject();
-    const auto treeVisible = boolean(tree, QLatin1StringView("visible"));
-    const auto treeWidth = integer(tree, QLatin1StringView("width"));
-    const auto expanded = stringList(tree.value(QLatin1StringView("expandedPaths")));
-    const auto treeSelected = string(tree, QLatin1StringView("selectedPath"));
-    if (!active || !sets.isArray() || !treeVisible || !treeWidth || !expanded || !treeSelected)
+    const auto tree = optionalObject(o, QLatin1StringView("tree"));
+    if (!active || !sets.isArray() || !tree)
+        return std::nullopt;
+    const auto treeVisible =
+        optionalBoolean(*tree, QLatin1StringView("visible"), defaultTree.visible);
+    const auto treeWidth = optionalInteger(*tree, QLatin1StringView("width"), defaultTree.width);
+    const auto expanded = optionalStringList(*tree, QLatin1StringView("expandedPaths"));
+    const auto treeSelected = optionalString(*tree, QLatin1StringView("selectedPath"));
+    const QJsonValue closed = o.value(QLatin1StringView("closedTabs"));
+    if (!treeVisible || !treeWidth || !expanded || !treeSelected
+        || !(closed.isUndefined() || closed.isArray()))
         return std::nullopt;
 
     PaneState result;
@@ -353,6 +434,14 @@ std::optional<PaneState> paneStateFromJson(const QJsonObject &o)
         if (!set)
             return std::nullopt;
         result.tabSets.push_back(std::move(*set));
+    }
+    for (const QJsonValue &item : closed.toArray()) {
+        const QJsonObject entry = item.toObject();
+        const auto index = optionalInteger(entry, QLatin1StringView("index"), 0);
+        auto tab = tabFromJson(entry.value(QLatin1StringView("tab")).toObject());
+        if (!index || !tab)
+            return std::nullopt;
+        result.closedTabs.push_back(ClosedTab{std::move(*tab), *index});
     }
     return result;
 }
@@ -369,8 +458,9 @@ QJsonObject toJson(const Workspace &workspace)
 
 std::optional<Workspace> workspaceFromJson(const QJsonObject &o)
 {
-    const auto id = uuid(o, QLatin1StringView("id"));
-    const auto name = string(o, QLatin1StringView("name"));
+    // Both panes are required; the id and the name get defaults when missing.
+    const auto id = optionalUuid(o, QLatin1StringView("id"));
+    const auto name = optionalString(o, QLatin1StringView("name"));
     auto left = paneStateFromJson(o.value(QLatin1StringView("left")).toObject());
     auto right = paneStateFromJson(o.value(QLatin1StringView("right")).toObject());
     if (!id || !name || !left || !right)
