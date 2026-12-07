@@ -51,6 +51,8 @@ public:
     ~PaneList() override;
 
     PaneSide side() const { return m_side; }
+    ListSettings &settings() const { return m_settings; }
+    const FolderSourceRegistry &registry() const { return m_registry; }
     FileListModel *model() { return &m_model; }
     const FileListModel *model() const { return &m_model; }
 

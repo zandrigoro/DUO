@@ -2,9 +2,13 @@
 
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/navigation/address_segments.h"
+#include "duo/core/navigation/folder_drop_down.h"
 
 #include <QString>
 #include <QStringList>
+
+#include <memory>
 
 namespace duo::core {
 
@@ -58,6 +62,19 @@ public:
     // shown; for an existing file its folder is shown and the file is focused. The path takes
     // the disk's own letter case where the disk ignores case ("c:\windows" -> "C:\Windows").
     TypedPathResult navigateToTypedPath(const QString &text);
+
+    // The address segments of the active tab's folder (see addressSegments), for this OS.
+    QList<AddressSegment> segments() const;
+    // A click on a segment: that folder in the current tab, one move. The last segment (the
+    // current folder) and an index out of range do nothing. Going to an ancestor focuses the
+    // folder the tab came out of (PaneList).
+    void openSegment(int index);
+    // A folder chosen in a segment's drop-down (or any folder path): one move, in the current
+    // tab. An empty path does nothing.
+    void openFolder(const QString &path);
+    // The drop-down of segment `index`: its folders are being read; the folder that is the
+    // next segment of the current path is marked. nullptr for an index out of range.
+    std::unique_ptr<FolderDropDown> dropDownFor(int index, QObject *parent = nullptr) const;
 
 private:
     QString currentFolder() const;

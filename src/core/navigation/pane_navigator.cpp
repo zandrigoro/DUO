@@ -2,6 +2,7 @@
 
 #include "duo/core/navigation/typed_path.h"
 #include "duo/core/platform/path_case.h"
+#include "duo/core/platform/platform_os.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -181,6 +182,39 @@ TypedPathResult PaneNavigator::navigateToTypedPath(const QString &text)
     m_state.navigateActiveTab(side(), FolderTarget{file.path()});
     m_list.focusItemNamed(file.fileName());
     return TypedPathResult::File;
+}
+
+QList<AddressSegment> PaneNavigator::segments() const
+{
+    return addressSegments(currentFolder(), platform::currentOs());
+}
+
+void PaneNavigator::openSegment(int index)
+{
+    const QList<AddressSegment> all = segments();
+    if (index < 0 || index >= all.size() - 1)
+        return; // out of range, or the current folder
+    openFolder(all[index].path);
+}
+
+void PaneNavigator::openFolder(const QString &path)
+{
+    if (!path.isEmpty())
+        m_state.navigateActiveTab(side(), FolderTarget{path});
+}
+
+std::unique_ptr<FolderDropDown> PaneNavigator::dropDownFor(int index, QObject *parent) const
+{
+    const QList<AddressSegment> all = segments();
+    if (index < 0 || index >= all.size())
+        return nullptr;
+    auto dropDown = std::make_unique<FolderDropDown>(m_list.registry(), m_list.settings(), parent);
+    // The marked folder: the next segment's name as on disk (the shown name is NFC).
+    QString marked;
+    if (index + 1 < all.size())
+        marked = QFileInfo(all[index + 1].path).fileName();
+    dropDown->open(all[index].path, marked);
+    return dropDown;
 }
 
 } // namespace duo::core

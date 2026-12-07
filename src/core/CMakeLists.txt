@@ -54,11 +54,15 @@ add_library(duo_core STATIC
     tree/folder_tree_model.cpp
     tree/pane_tree.cpp
 
-    # Navigation of a pane: open, back, forward, up, typed path
+    # Navigation of a pane: open, back, forward, up, typed path, address segments
     include/duo/core/navigation/pane_navigator.h
     include/duo/core/navigation/typed_path.h
+    include/duo/core/navigation/address_segments.h
+    include/duo/core/navigation/folder_drop_down.h
     navigation/pane_navigator.cpp
     navigation/typed_path.cpp
+    navigation/address_segments.cpp
+    navigation/folder_drop_down.cpp
 
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h
