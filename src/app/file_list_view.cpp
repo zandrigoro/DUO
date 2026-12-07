@@ -276,6 +276,7 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
                     m_list.model()->setFocusedRow(current.isValid() ? current.row() : -1);
             });
     connect(model, &QAbstractItemModel::modelReset, this, &FileListView::restoreFocus);
+    connect(m_list.model(), &core::FileListModel::refreshed, this, &FileListView::followRefresh);
     connect(&m_list, &core::PaneList::viewChanged, this, &FileListView::applyView);
 
     applyView();
@@ -424,6 +425,25 @@ void FileListView::applyView()
                                   ? Qt::AscendingOrder
                                   : Qt::DescendingOrder);
     m_applyingView = false;
+}
+
+void FileListView::followRefresh()
+{
+    if (m_list.viewMode() != core::ViewMode::Table)
+        return;
+    const int row = m_list.model()->focusedRow();
+    if (row == currentIndex().row() && (row < 0 || selectionModel()->isRowSelected(row)))
+        return;
+    m_restoringFocus = true;
+    const bool scroll = hasAutoScroll();
+    setAutoScroll(false); // a new current row would scroll to it
+    if (row < 0)
+        selectionModel()->clearCurrentIndex();
+    else
+        selectionModel()->setCurrentIndex(model()->index(row, 0), QItemSelectionModel::ClearAndSelect
+                                                                       | QItemSelectionModel::Rows);
+    setAutoScroll(scroll);
+    m_restoringFocus = false;
 }
 
 void FileListView::restoreFocus()

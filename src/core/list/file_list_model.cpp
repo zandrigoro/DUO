@@ -319,6 +319,8 @@ int FileListModel::focusedRow() const
 
 void FileListModel::setFocusedRow(int row)
 {
+    if (m_refreshing)
+        return; // a view following the row changes; applyRefresh() sets the focus itself
     m_focusedItem = row >= 0 && row < rowCount() ? itemOfRow(row) : -1;
 }
 
@@ -329,18 +331,23 @@ const FolderItem &FileListModel::itemAt(int row) const
 
 void FileListModel::rebuildRows()
 {
-    const std::size_t count = static_cast<std::size_t>(m_listing.items.size());
+    m_rows = sortedRows(m_listing, static_cast<std::size_t>(m_listing.items.size()), m_hiddenCount);
+}
+
+std::vector<int> FileListModel::sortedRows(const PreparedListing &listing, std::size_t count,
+                                           qsizetype &hiddenCount) const
+{
     const FileListColumn column =
         fileListColumnFromId(m_sort.column).value_or(FileListColumn::Name);
     const bool ascending = m_sort.direction == SortDirection::Ascending;
 
     std::vector<RowKey> keys(count);
-    m_hiddenCount = 0;
+    hiddenCount = 0;
     for (std::size_t i = 0; i < count; ++i) {
-        const FolderItem &item = m_listing.items.at(static_cast<qsizetype>(i));
+        const FolderItem &item = listing.items.at(static_cast<qsizetype>(i));
         RowKey &key = keys[i];
         key.item = static_cast<int>(i);
-        key.nameRank = m_listing.nameRank[i];
+        key.nameRank = listing.nameRank[i];
         key.isFile = !item.isFolder;
         switch (column) {
         case FileListColumn::Name:
@@ -351,8 +358,8 @@ void FileListModel::rebuildRows()
             key.primary = item.size.value_or(0);
             break;
         case FileListColumn::Ext:
-            key.empty = m_listing.extRank[i] < 0;
-            key.primary = m_listing.extRank[i];
+            key.empty = listing.extRank[i] < 0;
+            key.primary = listing.extRank[i];
             break;
         case FileListColumn::Modified:
         case FileListColumn::Created:
@@ -372,7 +379,7 @@ void FileListModel::rebuildRows()
             break;
         }
         if (item.isHidden)
-            ++m_hiddenCount;
+            ++hiddenCount;
     }
 
     std::sort(keys.begin(), keys.end(), [ascending](const RowKey &a, const RowKey &b) {
@@ -385,12 +392,186 @@ void FileListModel::rebuildRows()
         return a.nameRank < b.nameRank;
     });
 
-    m_rows.clear();
-    m_rows.reserve(count);
+    std::vector<int> rows;
+    rows.reserve(count);
     for (const RowKey &key : keys) {
-        if (m_showHidden || !m_listing.items.at(key.item).isHidden)
-            m_rows.push_back(key.item);
+        if (m_showHidden || !listing.items.at(key.item).isHidden)
+            rows.push_back(key.item);
     }
+    return rows;
+}
+
+void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &diff)
+{
+    if (!diff.anyChange)
+        return;
+    const auto oldCount = static_cast<std::size_t>(m_listing.items.size());
+    const auto newCount = static_cast<std::size_t>(listing.items.size());
+
+    // Every item gets one id in a merged listing: the new items as read, then the removed
+    // ones, which stay there (with their data) until their rows are gone.
+    std::vector<int> oldToMerged(oldCount, -1);
+    for (std::size_t i = 0; i < newCount; ++i) {
+        if (diff.previous[i] >= 0)
+            oldToMerged[static_cast<std::size_t>(diff.previous[i])] = static_cast<int>(i);
+    }
+    PreparedListing merged = std::move(listing);
+    for (std::size_t j = 0; j < oldCount; ++j) {
+        if (oldToMerged[j] >= 0)
+            continue;
+        oldToMerged[j] = static_cast<int>(merged.items.size());
+        merged.items.append(m_listing.items.at(static_cast<qsizetype>(j)));
+        merged.nameRank.push_back(m_listing.nameRank[j]);
+        merged.extRank.push_back(m_listing.extRank[j]);
+        merged.baseLength.push_back(m_listing.baseLength[j]);
+    }
+    const std::size_t mergedCount = static_cast<std::size_t>(merged.items.size());
+
+    std::vector<int> before(m_rows.size());
+    for (std::size_t r = 0; r < m_rows.size(); ++r)
+        before[r] = oldToMerged[static_cast<std::size_t>(m_rows[r])];
+    const int focusedBefore = focusedRow();
+
+    qsizetype hiddenCount = 0;
+    std::vector<int> after = sortedRows(merged, newCount, hiddenCount);
+
+    std::vector<char> inBefore(mergedCount, 0);
+    std::vector<char> inAfter(mergedCount, 0);
+    for (const int id : before)
+        inBefore[static_cast<std::size_t>(id)] = 1;
+    for (const int id : after)
+        inAfter[static_cast<std::size_t>(id)] = 1;
+
+    // The focus after the change: the same item, else the next remaining one below it, else
+    // the one above, else the first row.
+    int focusId = -1;
+    if (focusedBefore >= 0) {
+        for (int r = focusedBefore; r < static_cast<int>(before.size()) && focusId < 0; ++r) {
+            if (inAfter[static_cast<std::size_t>(before[static_cast<std::size_t>(r)])])
+                focusId = before[static_cast<std::size_t>(r)];
+        }
+        for (int r = focusedBefore - 1; r >= 0 && focusId < 0; --r) {
+            if (inAfter[static_cast<std::size_t>(before[static_cast<std::size_t>(r)])])
+                focusId = before[static_cast<std::size_t>(r)];
+        }
+    }
+    if (focusId < 0 && !after.empty())
+        focusId = after.front();
+
+    // Row signals while the remaining rows keep their order and the changes come in a few
+    // runs (each run costs the views a pass over their rows); else one layout change.
+    bool sameOrder = true;
+    {
+        std::size_t a = 0;
+        for (const int id : before) {
+            if (!inAfter[static_cast<std::size_t>(id)])
+                continue;
+            while (a < after.size() && !inBefore[static_cast<std::size_t>(after[a])])
+                ++a;
+            if (a == after.size() || after[a] != id) {
+                sameOrder = false;
+                break;
+            }
+            ++a;
+        }
+    }
+    int runs = 0;
+    for (std::size_t r = 0; r < before.size(); ++r) {
+        if (!inAfter[static_cast<std::size_t>(before[r])]
+            && (r == 0 || inAfter[static_cast<std::size_t>(before[r - 1])]))
+            ++runs;
+    }
+    for (std::size_t r = 0; r < after.size(); ++r) {
+        if (!inBefore[static_cast<std::size_t>(after[r])]
+            && (r == 0 || inBefore[static_cast<std::size_t>(after[r - 1])]))
+            ++runs;
+    }
+    constexpr int kMaxRowRuns = 32;
+
+    m_refreshing = true;
+    if (sameOrder && runs <= kMaxRowRuns) {
+        m_listing = std::move(merged);
+        m_rows = std::move(before);
+        // Removals, last run first.
+        int i = static_cast<int>(m_rows.size()) - 1;
+        while (i >= 0) {
+            if (inAfter[static_cast<std::size_t>(m_rows[static_cast<std::size_t>(i)])]) {
+                --i;
+                continue;
+            }
+            const int last = i;
+            while (i >= 0 && !inAfter[static_cast<std::size_t>(m_rows[static_cast<std::size_t>(i)])])
+                --i;
+            const int first = i + 1;
+            beginRemoveRows({}, first, last);
+            m_rows.erase(m_rows.begin() + first, m_rows.begin() + last + 1);
+            endRemoveRows();
+        }
+        // Insertions: the remaining rows are in the order of `after`.
+        std::size_t k = 0;
+        while (k < after.size()) {
+            if (inBefore[static_cast<std::size_t>(after[k])]) {
+                ++k;
+                continue;
+            }
+            const std::size_t start = k;
+            while (k < after.size() && !inBefore[static_cast<std::size_t>(after[k])])
+                ++k;
+            beginInsertRows({}, static_cast<int>(start), static_cast<int>(k) - 1);
+            m_rows.insert(m_rows.begin() + static_cast<std::ptrdiff_t>(start),
+                          after.begin() + static_cast<std::ptrdiff_t>(start),
+                          after.begin() + static_cast<std::ptrdiff_t>(k));
+            endInsertRows();
+        }
+        // No row shows a removed item any more.
+        m_listing.items.resize(static_cast<qsizetype>(newCount));
+        m_listing.nameRank.resize(newCount);
+        m_listing.extRank.resize(newCount);
+        m_listing.baseLength.resize(newCount);
+    } else {
+        emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+        std::vector<int> rowOf(mergedCount, -1);
+        for (std::size_t r = 0; r < after.size(); ++r)
+            rowOf[static_cast<std::size_t>(after[r])] = static_cast<int>(r);
+        const QModelIndexList from = persistentIndexList();
+        merged.items.resize(static_cast<qsizetype>(newCount));
+        merged.nameRank.resize(newCount);
+        merged.extRank.resize(newCount);
+        merged.baseLength.resize(newCount);
+        m_listing = std::move(merged);
+        m_rows = std::move(after);
+        QModelIndexList to;
+        to.reserve(from.size());
+        for (const QModelIndex &index : from) {
+            const int row = index.row() >= 0 && index.row() < static_cast<int>(before.size())
+                                ? rowOf[static_cast<std::size_t>(before[static_cast<std::size_t>(index.row())])]
+                                : -1;
+            to.append(row >= 0 ? createIndex(row, index.column()) : QModelIndex());
+        }
+        changePersistentIndexList(from, to);
+        emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+    }
+    m_hiddenCount = hiddenCount;
+    m_focusedItem = focusId >= 0 && static_cast<std::size_t>(focusId) < newCount ? focusId : -1;
+
+    // Changed items that stay: their cells.
+    int runStart = -1;
+    const auto flush = [&](int end) {
+        if (runStart >= 0)
+            emit dataChanged(index(runStart, 0), index(end - 1, kFileListColumnCount - 1));
+        runStart = -1;
+    };
+    for (int r = 0; r < static_cast<int>(m_rows.size()); ++r) {
+        const auto id = static_cast<std::size_t>(m_rows[static_cast<std::size_t>(r)]);
+        const bool changed = inBefore[id] && diff.changed[id];
+        if (changed && runStart < 0)
+            runStart = r;
+        else if (!changed)
+            flush(r);
+    }
+    flush(static_cast<int>(m_rows.size()));
+    m_refreshing = false;
+    emit refreshed();
 }
 
 int FileListModel::rowCount(const QModelIndex &parent) const

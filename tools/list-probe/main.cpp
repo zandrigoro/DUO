@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -339,6 +340,123 @@ bool printRun(const char *title, const Run &run, Pinger &pinger, const fs::path 
     return true;
 }
 
+// Task 015 (--refresh): DUO shows the test folder as a table; a click on its refresh button is
+// timed; then 1,000 files are created in the folder from here, then deleted. For each step:
+// the time from the last file to the list showing the right row count, the longest UI-thread
+// stall from the first file until kSettleMicros after that, and the scroll position.
+bool runRefreshProbe(const fs::path &exe, const fs::path &folder, const fs::path &empty,
+                     const fs::path &log, int count)
+{
+    std::error_code ignored;
+    fs::remove(log, ignored);
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE", log.c_str());
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE_REFRESH", L"1");
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring commandLine = L"\"" + exe.wstring() + L"\" --left \"" + folder.wstring()
+                               + L"\" --right \"" + empty.wstring() + L"\"";
+    const std::wstring workDir = exe.parent_path().wstring();
+    const long long start = nowMicros();
+    if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                        workDir.c_str(), &si, &pi)) {
+        std::fprintf(stderr, "cannot start %ls (error %lu)\n", exe.c_str(), GetLastError());
+        return false;
+    }
+    Pinger pinger;
+    pinger.start(pi.dwProcessId);
+
+    const auto waitFor = [&](const std::function<const LogEvent *(const std::vector<LogEvent> &)> &find,
+                             LogEvent &found) {
+        const ULONGLONG deadline = GetTickCount64() + 120000;
+        while (GetTickCount64() < deadline) {
+            if (WaitForSingleObject(pi.hProcess, 5) == WAIT_OBJECT_0)
+                return false;
+            const auto events = readLog(log);
+            if (const LogEvent *event = find(events)) {
+                found = *event;
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto named = [](const char *name) {
+        return [name](const std::vector<LogEvent> &events) { return findEvent(events, name); };
+    };
+    // The first "rows" event after `after` whose count is `rows`.
+    const auto rowsAre = [](long long after, int rows) {
+        return [after, rows](const std::vector<LogEvent> &events) -> const LogEvent * {
+            for (const LogEvent &event : events) {
+                if (event.name == "rows" && event.time > after
+                    && std::atoi(event.rest.c_str()) == rows)
+                    return &event;
+            }
+            return nullptr;
+        };
+    };
+
+    bool ok = true;
+    LogEvent fullList;
+    LogEvent refreshEnd;
+    LogEvent ready;
+    LogEvent scroll;
+    if (!waitFor(named("full_list"), fullList) || !waitFor(named("watch_ready"), ready)
+        || !waitFor(named("refresh_end"), refreshEnd) || !waitFor(named("scroll_value"), scroll)) {
+        std::fprintf(stderr, "refresh run: the app did not reach watch_ready (see %ls)\n",
+                     log.c_str());
+        ok = false;
+    }
+    if (ok) {
+        const int base = std::atoi(fullList.rest.c_str());
+        const LogEvent *begin = findEvent(readLog(log), "refresh_begin");
+        std::printf("\n=== refresh (table view, %d objects) ===\n", base);
+        std::printf("scroll position before: %s\n", scroll.rest.c_str());
+        std::printf("(f) manual refresh: click to merged and painted: %s\n", refreshEnd.rest.c_str());
+        std::printf("    longest stall from the click until 500 ms after: %.1f ms\n",
+                    pinger.longest(begin ? begin->time : refreshEnd.time,
+                                   refreshEnd.time + kSettleMicros));
+
+        for (int phase = 0; phase < 2 && ok; ++phase) {
+            const bool create = phase == 0;
+            const long long first = nowMicros();
+            for (int i = 0; i < count; ++i) {
+                const fs::path path = folder / (L"probe-new-" + std::to_wstring(i) + L".txt");
+                if (create)
+                    createEmptyFile(path);
+                else
+                    DeleteFileW(path.c_str());
+            }
+            const long long last = nowMicros();
+            LogEvent right;
+            const int wanted = create ? base + count : base;
+            if (!waitFor(rowsAre(first, wanted), right)) {
+                std::fprintf(stderr, "refresh run: the list never showed %d rows\n", wanted);
+                ok = false;
+                break;
+            }
+            Sleep(static_cast<DWORD>(kSettleMicros / 1000) + 200);
+            int reads = 0;
+            for (const LogEvent &event : readLog(log)) {
+                if (event.name == "rows" && event.time > first)
+                    ++reads;
+            }
+            std::printf("(%s) %d files %s from outside in %.0f ms; last file to the list right: "
+                        "%.0f ms; row changes shown: %d; longest stall %.1f ms; now: %s\n",
+                        create ? "g" : "h", count, create ? "created" : "deleted",
+                        msBetween(first, last), msBetween(last, right.time), reads,
+                        pinger.longest(first, right.time + kSettleMicros), right.rest.c_str());
+        }
+    }
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 5000);
+    pinger.stop();
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE_REFRESH", nullptr);
+    std::printf("    (window found %.0f ms after start)\n", msBetween(start, pinger.windowFound()));
+    return ok;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t **argv)
@@ -351,6 +469,7 @@ int wmain(int argc, wchar_t **argv)
     bool keep = false;
     bool enter = false; // start in the parent folder and open the test folder with Enter
     bool allColumns = false; // the table run shows every column
+    bool refresh = false; // task 015: the refresh and watching run only
     std::wstring only; // "table", "icons" or empty (both)
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg = argv[i];
@@ -368,6 +487,8 @@ int wmain(int argc, wchar_t **argv)
             allColumns = true;
         } else if (arg == L"--enter") {
             enter = true;
+        } else if (arg == L"--refresh") {
+            refresh = true;
         } else if (arg == L"--keep") {
             keep = true;
         } else if (exe.empty()) {
@@ -377,7 +498,7 @@ int wmain(int argc, wchar_t **argv)
     if (exe.empty()) {
         std::fprintf(stderr, "usage: list-probe <path to duo.exe> [--files N] [--folders N] "
                              "[--work DIR] [--folder DIR] [--keep] [--only table|icons] "
-                             "[--all-columns] [--enter]\n");
+                             "[--all-columns] [--enter] [--refresh]\n");
         return 2;
     }
 
@@ -401,6 +522,16 @@ int wmain(int argc, wchar_t **argv)
             return 1;
         }
         std::printf("created in %.1f s\n", msBetween(t, nowMicros()) / 1000.0);
+    }
+
+    if (refresh) {
+        const bool ok = runRefreshProbe(exe, folder, empty, log, 1000);
+        if (made && !keep) {
+            std::error_code error;
+            fs::remove_all(folder, error);
+        }
+        timeEndPeriod(1);
+        return ok ? 0 : 1;
     }
 
     // Baseline: the same app with an empty folder in both panes (memory only).

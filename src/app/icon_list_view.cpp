@@ -144,8 +144,29 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
                     m_list.model()->setFocusedRow(current.isValid() ? current.row() : -1);
             });
     connect(m_list.model(), &QAbstractItemModel::modelReset, this, &IconListView::restoreFocus);
+    connect(m_list.model(), &core::FileListModel::refreshed, this, &IconListView::followRefresh);
 
     restoreFocus();
+}
+
+void IconListView::followRefresh()
+{
+    if (m_list.viewMode() != core::ViewMode::Icons)
+        return;
+    const int row = m_list.model()->focusedRow();
+    if (row == currentIndex().row()
+        && (row < 0 || selectionModel()->isSelected(model()->index(row, modelColumn()))))
+        return;
+    m_restoringFocus = true;
+    const bool scroll = hasAutoScroll();
+    setAutoScroll(false); // a new current row would scroll to it
+    if (row < 0)
+        selectionModel()->clearCurrentIndex();
+    else
+        selectionModel()->setCurrentIndex(model()->index(row, modelColumn()),
+                                          QItemSelectionModel::ClearAndSelect);
+    setAutoScroll(scroll);
+    m_restoringFocus = false;
 }
 
 void IconListView::restoreFocus()

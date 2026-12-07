@@ -23,13 +23,15 @@ class FolderPopup;
 class NavigationButton;
 class FolderTreeView;
 class IconListView;
+class RefreshButton;
 class TreeButton;
 class ViewModeButton;
 
 // One pane: labelled placeholder parts ("Places | Mine", tab row), the navigation row (tree
 // toggle ☷, back ←, forward →, up ↑, the address field), the folder tree (when shown) and the file list of the active tab
 // (table or icons, one model) side by side in a splitter, and the pane status bar with the
-// view mode button.
+// refresh button (■ Stop during a long read) and the view mode button. Above the list, a thin
+// bar says when the shown folder vanished and its parent was opened.
 // Shows the Core state of its side; holds no copy.
 // A mouse press anywhere in the pane, or focus in its list, makes it the active pane.
 class PaneWidget : public QWidget
@@ -45,6 +47,9 @@ public:
     // The view of the active tab's mode (table or icons).
     QAbstractItemView *currentView() const;
     ViewModeButton *viewModeButton() const { return m_viewModeButton; }
+    RefreshButton *refreshButton() const { return m_refreshButton; }
+    // The vanished-folder bar (hidden when there is no message).
+    QWidget *noticeBar() const { return m_noticeBar; }
     FolderTreeView *treeView() const { return m_treeView; }
     TreeButton *treeButton() const { return m_treeButton; }
     NavigationButton *backButton() const { return m_backButton; }
@@ -68,6 +73,8 @@ private:
     void refreshList();
     void refreshTree();
     void refreshNavigation();
+    void refreshNotice();
+    void refreshRefreshButton();
     void runNavigationAction(int action);
     void showHistoryMenu();
     // The drop-down of address segment `index`, under its arrow.
@@ -117,7 +124,10 @@ private:
     IconListView *m_iconView = nullptr;
     QLabel *m_listMessage = nullptr;
     QLabel *m_status = nullptr;
+    RefreshButton *m_refreshButton = nullptr;
     ViewModeButton *m_viewModeButton = nullptr;
+    QWidget *m_noticeBar = nullptr;
+    QLabel *m_noticeText = nullptr;
 };
 
 } // namespace duo::app

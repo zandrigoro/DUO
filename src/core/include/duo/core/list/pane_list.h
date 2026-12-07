@@ -4,12 +4,16 @@
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/file_list_model.h"
+#include "duo/core/list/folder_refresh.h"
 #include "duo/core/list/list_settings.h"
+#include "duo/core/platform/folder_watcher.h"
 
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QLocale>
+#include <QElapsedTimer>
 #include <QObject>
+#include <QTimer>
 #include <QUuid>
 
 #include <array>
@@ -24,6 +28,12 @@ struct PreparedRead
 {
     std::optional<UnavailableReason> unavailable;
     PreparedListing listing;
+    // A re-read: what changed against the rows shown when it started.
+    ListingDiff diff;
+    // The root of the folder's volume (when the folder was there).
+    QString volumeRoot;
+    // A re-read that found the folder gone: what to do.
+    std::optional<VanishedFolderPlan> vanished;
 };
 
 // The list of one pane: follows the pane's active tab, reads its folder in the background and
@@ -31,6 +41,25 @@ struct PreparedRead
 // back, a tree click), the folder it came out of is focused after the read; otherwise the
 // first row. Sort and columns (shown, order, widths) are kept in the tab's
 // ViewState (in memory).
+//
+// Refresh (task 015). The shown folder is watched (platform::FolderWatcher) while it is the
+// active tab's folder; the watch moves with the tab. The watcher's signals are only hints:
+// the list is always read again and merged by difference (FileListModel::applyRefresh), so
+// selection, focus and scrolling stay. Hints are coalesced: the re-read starts when no hint
+// has come for kCoalesceMs, but no later than kMaxHintDelayMs after the first unanswered hint
+// (so a burst of thousands of changes gives one or two re-reads, and a folder that changes
+// all the time is still shown); never while a read runs, and one more re-read follows a read
+// during which hints came. Between the end of one read and the start of the next one there
+// are always at least kCoalesceMs. A watcher failure (lost changes, an error) is a hint too;
+// the folder is watched anew after the next read. refresh() (Ctrl+R, F5, the refresh button)
+// reads again on demand. A read that runs longer than kLongReadMs can be stopped.
+//
+// When a re-read finds the shown folder gone, the same tab moves to the nearest existing
+// parent (one history entry; the child on the way to the vanished folder is focused when it
+// is there) and vanishedNotice() says so for kNoticeMs or until the next navigation. When the
+// volume itself is gone (drive removed, not ready), the pane stays: Unavailable with
+// waitingForVolume(), keeping its rows, and it reads again every kVolumeRetryMs.
+//
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
 {
@@ -42,7 +71,21 @@ public:
         Reading,     // readProgress() objects read so far
         Ready,
         Unavailable, // unavailableReason() says why
+        Stopped,     // the user stopped the first read of the folder (stop())
     };
+
+    // What the vanished-folder message says.
+    struct VanishedNotice
+    {
+        QString folderName; // the name of the folder that is gone
+        QString openedPath; // the folder shown instead
+    };
+
+    static constexpr int kCoalesceMs = 300;
+    static constexpr int kMaxHintDelayMs = 2000;
+    static constexpr int kLongReadMs = 300;
+    static constexpr int kVolumeRetryMs = 2000;
+    static constexpr int kNoticeMs = 10000;
 
     // registry must outlive this object. The first read starts in the constructor.
     PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settings,
@@ -61,6 +104,34 @@ public:
     std::optional<UnavailableReason> unavailableReason() const { return m_reason; }
     // The folder being shown (the active tab's folder path; empty for other targets).
     QString folderPath() const;
+
+    // Reads the shown folder again (Ctrl+R, F5, the refresh button): a re-read merged by
+    // difference. After an unavailable folder or a stopped read: a new first read. Nothing
+    // while a read runs or when no folder is shown.
+    void refresh();
+    // A read is running (a first read or a re-read).
+    bool isReading() const { return m_running.has_value(); }
+    // The running read has taken longer than kLongReadMs: the window offers Stop.
+    bool canStop() const { return m_longRead; }
+    // Cancels the running read. A re-read: the list stays as it was shown. A first read:
+    // Status::Stopped with no rows.
+    void stop();
+    // The shown folder's volume is gone; the pane waits for it (status Unavailable).
+    bool waitingForVolume() const { return m_waitingForVolume; }
+
+    // The vanished-folder message, while it is shown.
+    const std::optional<VanishedNotice> &vanishedNotice() const { return m_notice; }
+    void dismissVanishedNotice();
+
+    // How folders are watched (default: platform::createFolderWatcher) and how volumes are
+    // checked (default: VolumeChecks::system()). For tests; the current folder is watched
+    // anew with the new factory.
+    void setWatcherFactory(platform::FolderWatcherFactory factory);
+    void setVolumeChecks(VolumeChecks checks) { m_volumeChecks = std::move(checks); }
+    // The watcher of the shown folder (nullptr when nothing is watched). For tests.
+    const platform::FolderWatcher *watcher() const { return m_watcher.get(); }
+    // Number of reads started so far, first reads and re-reads. For tests and probes.
+    int readsStarted() const { return m_readsStarted; }
 
     // Puts the focus on the item called `name` in the shown folder: now when the list is
     // ready, after the read when it is still being read. Nothing when there is no such item.
@@ -104,14 +175,31 @@ signals:
     // The shown view state changed: another tab, or its sort, columns or view mode.
     // Once per real change; never for a change that changes nothing.
     void viewChanged();
+    // canStop() changed.
+    void canStopChanged();
+    // vanishedNotice() appeared or went away.
+    void vanishedNoticeChanged();
 
 private:
     void syncWithTab();
     void applyTabView();
+    enum class ReadKind {
+        First,   // the folder's rows are replaced (Status::Reading)
+        Refresh, // merged by difference into the rows shown
+    };
+
     void startRead(const Target &target);
+    void beginRead(ReadKind kind);
+    void startRefresh();
     void cancelRead();
+    void setLongRead(bool longRead);
     void onReadProgress(int value);
     void onPrepared();
+    void applyRefreshResult(PreparedRead prepared);
+    void watchFolder();
+    void onHint();
+    void scheduleRefresh();
+    void setNotice(std::optional<VanishedNotice> notice);
     ViewState currentView() const;
     // Applies `change` to the complete column list; stores it only if that changes something.
     void changeColumns(const std::function<void(QList<ColumnState> &)> &change);
@@ -136,6 +224,27 @@ private:
 
     // The item to focus when the running read is done (see syncWithTab); empty = first row.
     QString m_focusAfterRead;
+
+    std::optional<ReadKind> m_running;
+    bool m_longRead = false;
+    QTimer m_longReadTimer;
+    int m_readsStarted = 0;
+
+    platform::FolderWatcherFactory m_watcherFactory;
+    std::unique_ptr<platform::FolderWatcher> m_watcher;
+    bool m_watcherFailed = false;
+    bool m_dirty = false; // a hint came that no read has answered yet
+    QList<ReportedRename> m_renames; // reported since the running or last read started
+    QTimer m_hintTimer;
+    QElapsedTimer m_firstHint; // since the first hint no read has answered
+
+    VolumeChecks m_volumeChecks = VolumeChecks::system();
+    QString m_volumeRoot; // of the shown folder, from its last read
+    bool m_waitingForVolume = false;
+    QTimer m_volumeRetryTimer;
+
+    std::optional<VanishedNotice> m_notice;
+    QTimer m_noticeTimer;
 
     Status m_status = Status::NoFolder;
     qsizetype m_progress = 0;

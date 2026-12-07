@@ -25,6 +25,21 @@ task 011).
 (plus 1 s) DUO focuses the test folder and sends Enter to the list (environment variable
 `DUO_LIST_PROBE_ENTER` = the folder's name), so the folder is opened by the navigation code.
 Times (a) and (b) and stall (c) are then counted from that Enter press.
+`--refresh` (task 015): only the refresh run below (no baseline, no sorts or scrolling).
+
+## The refresh run (`--refresh`, task 015)
+
+DUO starts with the test folder in the left pane as a table and `DUO_LIST_PROBE_REFRESH` set.
+When the list is shown (plus 2 s), DUO scrolls the table to the middle, focuses the row there
+and clicks its refresh button (↻); the probe prints the time from the click to the re-read
+being merged and painted, and the longest UI-thread stall from the click until 500 ms after.
+Then the probe creates 1,000 empty files `probe-new-N.txt` in the folder (from its own
+process, as any other program would), waits until DUO's list shows them, and deletes them
+again. For each step it prints the time from the last file to the list showing the right row
+count, how many row changes DUO showed, the longest UI-thread stall from the first file until
+500 ms after the list was right, and the scroll position and focused row at that moment (they
+should be the ones from before). DUO logs every change of its rows (`rows <count> scroll
+<value> focused <name>`). The probe ends DUO.
 
 ## What it does
 

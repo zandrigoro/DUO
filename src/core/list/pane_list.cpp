@@ -3,11 +3,15 @@
 #include "duo/core/list/file_list_columns.h"
 
 #include "duo/core/platform/path_case.h"
+#include "duo/core/platform/volume_root.h"
 #include "duo/core/targets/target_comparer.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QThreadPool>
 
 #include <algorithm>
+#include <utility>
 
 namespace duo::core {
 
@@ -18,8 +22,28 @@ PaneList::PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settin
     , m_side(side)
     , m_settings(settings)
     , m_registry(registry)
+    , m_watcherFactory(platform::createFolderWatcher)
 {
     m_model.setShowHidden(m_settings.showHidden());
+
+    m_longReadTimer.setSingleShot(true);
+    m_longReadTimer.setInterval(kLongReadMs);
+    connect(&m_longReadTimer, &QTimer::timeout, this, [this] { setLongRead(isReading()); });
+    m_hintTimer.setSingleShot(true);
+    m_hintTimer.setInterval(kCoalesceMs);
+    connect(&m_hintTimer, &QTimer::timeout, this, [this] {
+        if (m_dirty && !isReading() && !m_waitingForVolume)
+            startRefresh();
+    });
+    m_volumeRetryTimer.setSingleShot(true);
+    m_volumeRetryTimer.setInterval(kVolumeRetryMs);
+    connect(&m_volumeRetryTimer, &QTimer::timeout, this, [this] {
+        if (m_waitingForVolume && !isReading())
+            startRefresh();
+    });
+    m_noticeTimer.setSingleShot(true);
+    m_noticeTimer.setInterval(kNoticeMs);
+    connect(&m_noticeTimer, &QTimer::timeout, this, &PaneList::dismissVanishedNotice);
 
     connect(&m_readWatcher, &QFutureWatcher<FolderReadResult>::progressValueChanged, this,
             &PaneList::onReadProgress);
@@ -73,6 +97,7 @@ void PaneList::syncWithTab()
             focus = TargetComparer::standard().firstSegmentBelow(next->path, previous);
     }
 
+    setNotice(std::nullopt); // a navigation closes the vanished-folder message
     m_tabId = tabId;
     applyTabView();
     if (tab) {
@@ -80,6 +105,7 @@ void PaneList::syncWithTab()
         m_focusAfterRead = focus;
     } else {
         cancelRead();
+        m_watcher.reset();
         m_target.reset();
         m_model.clear();
         m_status = Status::NoFolder;
@@ -101,28 +127,85 @@ void PaneList::startRead(const Target &target)
     m_model.clear();
     m_progress = 0;
     m_reason.reset();
+    m_volumeRoot.clear();
+    m_waitingForVolume = false;
+    m_volumeRetryTimer.stop();
+    m_hintTimer.stop();
+    m_dirty = false;
+    m_firstHint.invalidate();
+    m_renames.clear();
+
+    // The watch follows the shown folder; it starts before the read, so a change made while
+    // the folder is read is not lost (it causes one more read).
+    m_watcher.reset();
+    watchFolder();
 
     m_source = m_registry.open(target);
     if (!m_source) {
+        m_watcher.reset();
         m_status = Status::NoFolder;
         emit statusChanged();
         return;
     }
-
     m_status = Status::Reading;
+    beginRead(ReadKind::First);
+    emit statusChanged();
+}
+
+void PaneList::startRefresh()
+{
+    if (isReading() || !m_target)
+        return;
+    m_source = m_registry.open(*m_target);
+    if (!m_source)
+        return;
+    m_hintTimer.stop();
+    m_dirty = false;
+    m_firstHint.invalidate();
+    beginRead(ReadKind::Refresh);
+}
+
+void PaneList::beginRead(ReadKind kind)
+{
+    m_running = kind;
+    ++m_readsStarted;
+    m_longReadTimer.start();
+
+    // A re-read is compared with the rows shown now; reported renames help to match them.
+    QList<FolderItem> before;
+    QList<ReportedRename> renames;
+    if (kind == ReadKind::Refresh) {
+        before = m_model.items();
+        renames = std::exchange(m_renames, {});
+    } else {
+        m_renames.clear();
+    }
+
     m_readFuture = m_source->read();
     m_preparedFuture = m_readFuture.then(
-        QThreadPool::globalInstance(), [locale = m_collationLocale](FolderReadResult result) {
+        QThreadPool::globalInstance(),
+        [locale = m_collationLocale, kind, before = std::move(before),
+         renames = std::move(renames), path = folderPath(), volumeRoot = m_volumeRoot,
+         checks = m_volumeChecks](FolderReadResult result) {
             PreparedRead prepared;
-            if (result.isAvailable())
+            if (result.isAvailable()) {
+                if (kind == ReadKind::Refresh)
+                    prepared.diff = diffListings(before, result.itemList(), renames);
                 prepared.listing = prepareListing(result.itemList(), locale);
-            else
-                prepared.unavailable = result.reason();
+                if (!path.isEmpty())
+                    prepared.volumeRoot = platform::volumeRootOf(path);
+                return prepared;
+            }
+            prepared.unavailable = result.reason();
+            if (kind == ReadKind::Refresh && !path.isEmpty()
+                && (result.reason() == UnavailableReason::NotFound
+                    || result.reason() == UnavailableReason::DeviceNotReady)) {
+                prepared.vanished = planForVanishedFolder(path, volumeRoot, checks);
+            }
             return prepared;
         });
     m_readWatcher.setFuture(m_readFuture);
     m_preparedWatcher.setFuture(m_preparedFuture);
-    emit statusChanged();
 }
 
 void PaneList::cancelRead()
@@ -134,6 +217,17 @@ void PaneList::cancelRead()
     m_readFuture = {};
     m_preparedFuture = {};
     m_source.reset();
+    m_running.reset();
+    m_longReadTimer.stop();
+    setLongRead(false);
+}
+
+void PaneList::setLongRead(bool longRead)
+{
+    if (m_longRead == longRead)
+        return;
+    m_longRead = longRead;
+    emit canStopChanged();
 }
 
 void PaneList::onReadProgress(int value)
@@ -148,29 +242,185 @@ void PaneList::onPrepared()
 {
     QFuture<PreparedRead> future = m_preparedWatcher.future();
     // A replaced read never gets here: setFuture() drops the old future's pending signals.
-    if (m_status != Status::Reading || future.isCanceled() || future.resultCount() == 0)
+    if (!m_running || future.isCanceled() || future.resultCount() == 0)
         return;
+    const ReadKind kind = *m_running;
     // Taken, not copied: the rows must not stay shared with the future (a shared list would be
     // copied on the first write).
     PreparedRead prepared = future.takeResult();
     future = {};
-    m_readWatcher.setFuture({});
-    m_preparedWatcher.setFuture({});
-    m_readFuture = {};
-    m_preparedFuture = {};
-    m_source.reset();
+    cancelRead(); // only clears: the read is done
 
-    if (prepared.unavailable) {
+    if (kind == ReadKind::Refresh) {
+        applyRefreshResult(std::move(prepared));
+    } else if (prepared.unavailable) {
         m_status = Status::Unavailable;
         m_reason = prepared.unavailable;
         m_model.clear();
+        emit statusChanged();
     } else {
         m_status = Status::Ready;
+        m_volumeRoot = prepared.volumeRoot;
         m_progress = prepared.listing.items.size();
         m_model.setListing(std::move(prepared.listing), m_focusAfterRead,
                            platform::defaultPathCaseSensitivity(folderPath()));
+        watchFolder(); // when the folder could not be watched before the read
+        emit statusChanged();
     }
+    scheduleRefresh(); // hints that came during the read
+}
+
+void PaneList::applyRefreshResult(PreparedRead prepared)
+{
+    if (!prepared.unavailable) {
+        const bool statusChanges = m_status != Status::Ready;
+        m_status = Status::Ready;
+        m_reason.reset();
+        m_waitingForVolume = false;
+        m_volumeRetryTimer.stop();
+        m_volumeRoot = prepared.volumeRoot;
+        m_progress = prepared.listing.items.size();
+        const bool rowsChange = prepared.diff.anyChange;
+        m_model.applyRefresh(std::move(prepared.listing), prepared.diff);
+        watchFolder();
+        if (statusChanges || rowsChange)
+            emit statusChanged(); // counts, or the list is back
+        return;
+    }
+
+    if (prepared.vanished && prepared.vanished->volumeUnavailable) {
+        // The drive is gone, not the folder: stay, keep the rows, look again later. The
+        // watch is dropped (it holds the folder open).
+        m_watcher.reset();
+        m_volumeRetryTimer.start();
+        if (m_waitingForVolume)
+            return; // still gone: nothing new to show
+        m_waitingForVolume = true;
+        m_status = Status::Unavailable;
+        m_reason = UnavailableReason::DeviceNotReady;
+        emit statusChanged();
+        return;
+    }
+
+    if (prepared.vanished && !prepared.vanished->openPath.isEmpty()) {
+        // The folder is gone: its nearest existing parent, in the same tab, as a normal move
+        // (syncWithTab focuses the child on the way to the vanished folder).
+        const QString vanished = folderPath();
+        const QString opened = prepared.vanished->openPath;
+        m_state.navigateActiveTab(m_side, FolderTarget{opened});
+        QString name = QFileInfo(QDir::cleanPath(vanished)).fileName();
+        if (name.isEmpty())
+            name = QDir::toNativeSeparators(vanished);
+        setNotice(VanishedNotice{name, opened});
+        return;
+    }
+
+    // Another reason (access denied, an I/O error): shown like after a first read.
+    m_waitingForVolume = false;
+    if (m_status == Status::Unavailable && m_reason == prepared.unavailable)
+        return;
+    m_status = Status::Unavailable;
+    m_reason = prepared.unavailable;
+    m_model.clear();
     emit statusChanged();
+}
+
+void PaneList::refresh()
+{
+    if (!m_target || isReading())
+        return;
+    if (m_status == Status::Ready || m_waitingForVolume) {
+        startRefresh();
+        return;
+    }
+    if (m_status == Status::Unavailable || m_status == Status::Stopped) {
+        const Target target = *m_target;
+        startRead(target);
+    }
+}
+
+void PaneList::stop()
+{
+    if (!m_running)
+        return;
+    const ReadKind kind = *m_running;
+    cancelRead();
+    m_dirty = false;
+    m_firstHint.invalidate();
+    if (kind == ReadKind::First) {
+        m_status = Status::Stopped;
+        m_model.clear();
+        emit statusChanged();
+    }
+}
+
+void PaneList::setWatcherFactory(platform::FolderWatcherFactory factory)
+{
+    m_watcherFactory = std::move(factory);
+    m_watcher.reset();
+    if (m_status != Status::NoFolder)
+        watchFolder();
+}
+
+void PaneList::watchFolder()
+{
+    const QString path = folderPath();
+    if (path.isEmpty() || !m_watcherFactory)
+        return;
+    if (m_watcher && m_watcher->isWatching() && !m_watcherFailed)
+        return;
+    m_watcher.reset();
+    m_watcherFailed = false;
+    m_watcher = m_watcherFactory(path);
+    if (!m_watcher)
+        return;
+    connect(m_watcher.get(), &platform::FolderWatcher::changed, this, &PaneList::onHint);
+    connect(m_watcher.get(), &platform::FolderWatcher::renamed, this,
+            [this](const QString &oldName, const QString &newName) {
+                m_renames.append({oldName, newName});
+            });
+    connect(m_watcher.get(), &platform::FolderWatcher::failed, this, [this] {
+        m_watcherFailed = true; // watched anew after the next read
+        onHint();
+    });
+}
+
+void PaneList::onHint()
+{
+    if (!m_dirty)
+        m_firstHint.start();
+    m_dirty = true;
+    scheduleRefresh();
+}
+
+void PaneList::scheduleRefresh()
+{
+    if (!m_dirty || isReading() || m_waitingForVolume)
+        return;
+    if (m_status != Status::Ready && m_status != Status::Unavailable)
+        return;
+    // Waits for a quiet moment (restarted by every hint), but not for ever.
+    if (m_hintTimer.isActive() && m_firstHint.isValid()
+        && m_firstHint.elapsed() >= kMaxHintDelayMs)
+        return;
+    m_hintTimer.start();
+}
+
+void PaneList::setNotice(std::optional<VanishedNotice> notice)
+{
+    if (!notice && !m_notice)
+        return;
+    m_notice = std::move(notice);
+    if (m_notice)
+        m_noticeTimer.start();
+    else
+        m_noticeTimer.stop();
+    emit vanishedNoticeChanged();
+}
+
+void PaneList::dismissVanishedNotice()
+{
+    setNotice(std::nullopt);
 }
 
 void PaneList::focusItemNamed(const QString &name)

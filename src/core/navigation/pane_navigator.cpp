@@ -1,5 +1,6 @@
 #include "duo/core/navigation/pane_navigator.h"
 
+#include "duo/core/list/folder_refresh.h"
 #include "duo/core/navigation/typed_path.h"
 #include "duo/core/platform/path_case.h"
 #include "duo/core/platform/platform_os.h"
@@ -116,16 +117,7 @@ QStringList PaneNavigator::previousPlaces() const
 
 QString PaneNavigator::parentFolder(const QString &path)
 {
-    if (path.isEmpty())
-        return {};
-    const QString clean = QDir::cleanPath(path);
-    const QString parent = QFileInfo(clean).path();
-    if (parent.isEmpty() || parent == QLatin1String(".") || parent == clean)
-        return {};
-    // "//server/share" is the root of a network share: "//server" is not a folder.
-    if (parent.startsWith(QLatin1String("//")) && parent.indexOf(QLatin1Char('/'), 2) < 0)
-        return {};
-    return parent;
+    return parentFolderPath(path);
 }
 
 QString PaneNavigator::diskCase(const QString &path)

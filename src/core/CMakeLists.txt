@@ -41,6 +41,8 @@ add_library(duo_core STATIC
     include/duo/core/list/file_list_columns.h
     include/duo/core/list/list_settings.h
     include/duo/core/list/pane_list.h
+    include/duo/core/list/folder_refresh.h
+    list/folder_refresh.cpp
     list/file_list_model.cpp
     list/file_list_columns.cpp
     list/list_settings.cpp
@@ -80,6 +82,8 @@ add_library(duo_core STATIC
     include/duo/core/platform/shell_integration.h
     include/duo/core/platform/platform_services.h
     include/duo/core/platform/directory_lister.h
+    include/duo/core/platform/folder_watcher.h
+    include/duo/core/platform/volume_root.h
     platform/platform_os.cpp
     platform/platform_services.cpp
     platform/not_implemented_stubs.h
@@ -87,18 +91,21 @@ add_library(duo_core STATIC
     platform/qt_volume_provider.h
     platform/qt_volume_provider.cpp
     platform/qt_known_folders_provider.h
-    platform/qt_known_folders_provider.cpp)
+    platform/qt_known_folders_provider.cpp
+    platform/qt_volume_root.cpp)
 
 if(WIN32)
     target_sources(duo_core PRIVATE
         platform/windows/windows_file_attributes_provider.h
         platform/windows/windows_file_attributes_provider.cpp
-        platform/windows/windows_directory_lister.cpp)
+        platform/windows/windows_directory_lister.cpp
+        platform/windows/windows_folder_watcher.cpp)
 else()
     target_sources(duo_core PRIVATE
         platform/qt_file_attributes_provider.h
         platform/qt_file_attributes_provider.cpp
-        platform/qt_directory_lister.cpp)
+        platform/qt_directory_lister.cpp
+        platform/qt_folder_watcher.cpp)
 endif()
 
 target_include_directories(duo_core PUBLIC include)
