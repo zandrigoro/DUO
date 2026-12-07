@@ -83,6 +83,21 @@ bool TargetComparer::pathsEqual(const QString &a, const QString &b) const
     return QString::compare(na, nb, sensitive ? Qt::CaseSensitive : Qt::CaseInsensitive) == 0;
 }
 
+QString TargetComparer::firstSegmentBelow(const QString &ancestor, const QString &path) const
+{
+    const QString na = normalizedPath(ancestor);
+    const QString np = normalizedPath(path);
+    if (na.isEmpty() || np.isEmpty())
+        return {};
+    const QString prefix = na.endsWith(QLatin1Char('/')) ? na : na + QLatin1Char('/');
+    const bool sensitive =
+        m_caseRule(na) == Qt::CaseSensitive || m_caseRule(np) == Qt::CaseSensitive;
+    if (np.size() <= prefix.size()
+        || !np.startsWith(prefix, sensitive ? Qt::CaseSensitive : Qt::CaseInsensitive))
+        return {};
+    return np.mid(prefix.size()).section(QLatin1Char('/'), 0, 0);
+}
+
 QString TargetComparer::normalizedPath(const QString &path) const
 {
     // cleanPath: resolves "." and "..", unifies separators, drops trailing separators

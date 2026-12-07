@@ -233,15 +233,47 @@ void FileListModel::setTexts(FileListTexts texts)
     emit headerDataChanged(Qt::Horizontal, 0, kFileListColumnCount - 1);
 }
 
-void FileListModel::setListing(PreparedListing listing)
+void FileListModel::setListing(PreparedListing listing, const QString &focusName,
+                               Qt::CaseSensitivity nameCase)
 {
     beginResetModel();
     m_listing = std::move(listing);
     m_focusedItem = -1;
     rebuildRows();
-    if (!m_rows.empty())
+    if (!focusName.isEmpty())
+        m_focusedItem = shownItemNamed(focusName, nameCase);
+    if (m_focusedItem < 0 && !m_rows.empty())
         m_focusedItem = m_rows.front();
     endResetModel();
+}
+
+int FileListModel::shownItemNamed(const QString &name, Qt::CaseSensitivity nameCase) const
+{
+    if (name.isEmpty())
+        return -1;
+    const QString wanted = name.normalized(QString::NormalizationForm_C);
+    // As written first (the usual case, cheap for 100,000 rows), then in NFC.
+    for (const int item : m_rows) {
+        if (QString::compare(m_listing.items[item].name, wanted, nameCase) == 0)
+            return item;
+    }
+    for (const int item : m_rows) {
+        const QString &candidate = m_listing.items[item].name;
+        if (QString::compare(candidate.normalized(QString::NormalizationForm_C), wanted, nameCase)
+            == 0)
+            return item;
+    }
+    return -1;
+}
+
+bool FileListModel::focusItemNamed(const QString &name, Qt::CaseSensitivity nameCase)
+{
+    const int item = shownItemNamed(name, nameCase);
+    if (item < 0)
+        return false;
+    m_focusedItem = item;
+    emit focusMoved();
+    return true;
 }
 
 void FileListModel::clear()

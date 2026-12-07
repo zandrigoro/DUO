@@ -25,8 +25,13 @@ public:
     // Returns false and changes nothing if it is the same target (TargetComparer::standard()).
     bool navigate(const Target &target);
 
-    bool goBack();
+    // Moves `steps` entries back (1 = the previous place). Returns false and changes nothing
+    // when there are fewer entries than that (or steps < 1).
+    bool goBack(qsizetype steps = 1);
     bool goForward();
+
+    // The places before the current one, newest first (the first is where goBack() leads).
+    std::vector<Target> backTargets() const;
 
 private:
     std::vector<Target> m_entries;

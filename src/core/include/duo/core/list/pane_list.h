@@ -27,7 +27,9 @@ struct PreparedRead
 };
 
 // The list of one pane: follows the pane's active tab, reads its folder in the background and
-// fills the FileListModel. Sort and columns (shown, order, widths) are kept in the tab's
+// fills the FileListModel. When the tab moves out of a folder to one that contains it (up,
+// back, a tree click), the folder it came out of is focused after the read; otherwise the
+// first row. Sort and columns (shown, order, widths) are kept in the tab's
 // ViewState (in memory).
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
@@ -57,6 +59,10 @@ public:
     std::optional<UnavailableReason> unavailableReason() const { return m_reason; }
     // The folder being shown (the active tab's folder path; empty for other targets).
     QString folderPath() const;
+
+    // Puts the focus on the item called `name` in the shown folder: now when the list is
+    // ready, after the read when it is still being read. Nothing when there is no such item.
+    void focusItemNamed(const QString &name);
 
     // The alphabet for sorting names (default: the system locale). Used by the next read.
     void setCollationLocale(const QLocale &locale) { m_collationLocale = locale; }
@@ -125,6 +131,9 @@ private:
     QFuture<PreparedRead> m_preparedFuture;
     QFutureWatcher<FolderReadResult> m_readWatcher;
     QFutureWatcher<PreparedRead> m_preparedWatcher;
+
+    // The item to focus when the running read is done (see syncWithTab); empty = first row.
+    QString m_focusAfterRead;
 
     Status m_status = Status::NoFolder;
     qsizetype m_progress = 0;

@@ -1,0 +1,74 @@
+#pragma once
+
+#include "duo/core/layout/window_layout_state.h"
+#include "duo/core/list/pane_list.h"
+
+#include <QString>
+#include <QStringList>
+
+namespace duo::core {
+
+// What navigateToTypedPath() did.
+enum class TypedPathResult {
+    Folder,   // the folder is shown (it may already have been shown)
+    File,     // the file's folder is shown and the file is focused
+    NotFound, // nothing exists there (or the text is empty): history unchanged
+};
+
+// Navigation of one pane, always in its active tab ("navigation always in the current tab"):
+// open a folder of the list, back, forward, up, a previous place, a typed path. All moves go
+// through the tab's history (WindowLayoutState), which emits changed() once for a real move and
+// nothing for a move that is not possible. The list (PaneList) focuses the folder the tab came
+// out of after going back or up; the tree (PaneTree) follows on its own.
+// The window only shows the state and calls these operations.
+class PaneNavigator
+{
+public:
+    // `home` is the folder "~" means (default: QDir::homePath()).
+    PaneNavigator(WindowLayoutState &state, PaneList &list, QString home = {});
+
+    PaneSide side() const { return m_list.side(); }
+
+    // Enter or a double-click on a row of the list: a folder opens in the current tab; a file
+    // does nothing (opening files comes with the default-app launcher).
+    void openItem(int row);
+
+    void goBack();
+    void goForward();
+    // To the parent folder; at a drive or file-system root (or for a tab without a folder)
+    // nothing.
+    void goUp();
+    // To the n-th previous place (0 = the one goBack() leads to), as previousPlaces() lists
+    // them. An index out of range does nothing.
+    void goToHistoryEntry(int n);
+
+    bool canGoBack() const;
+    bool canGoForward() const;
+    bool canGoUp() const;
+
+    // The previous places of the active tab, newest first: the display path of each
+    // (native separators; empty for a target without a path).
+    QStringList previousPlaces() const;
+
+    // The folder the address field shows: the active tab's folder path with native separators,
+    // or empty when the tab shows no folder.
+    QString currentDisplayPath() const;
+
+    // The address field: see resolveTypedPath() for what is accepted. An existing folder is
+    // shown; for an existing file its folder is shown and the file is focused. The path takes
+    // the disk's own letter case where the disk ignores case ("c:\windows" -> "C:\Windows").
+    TypedPathResult navigateToTypedPath(const QString &text);
+
+private:
+    QString currentFolder() const;
+    // The parent folder of `path`, or empty at a root.
+    static QString parentFolder(const QString &path);
+    // The path with each part spelled as on disk (case-insensitive disks only).
+    static QString diskCase(const QString &path);
+
+    WindowLayoutState &m_state;
+    PaneList &m_list;
+    QString m_home;
+};
+
+} // namespace duo::core

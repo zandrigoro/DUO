@@ -1,7 +1,11 @@
 qt_add_executable(duo
     main.cpp
+    address_field.h
+    address_field.cpp
     cell_pixmap_cache.h
     cell_pixmap_cache.cpp
+    click_probe.h
+    click_probe.cpp
     font_warmup.h
     font_warmup.cpp
     file_list_view.h
@@ -18,6 +22,10 @@ qt_add_executable(duo
     list_probe.cpp
     main_window.h
     main_window.cpp
+    navigation_button.h
+    navigation_button.cpp
+    navigation_keys.h
+    navigation_keys.cpp
     pane_widget.h
     pane_widget.cpp
     resize_probe.h

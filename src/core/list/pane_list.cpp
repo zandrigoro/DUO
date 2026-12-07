@@ -2,6 +2,7 @@
 
 #include "duo/core/list/file_list_columns.h"
 
+#include "duo/core/platform/path_case.h"
 #include "duo/core/targets/target_comparer.h"
 
 #include <QThreadPool>
@@ -62,10 +63,21 @@ void PaneList::syncWithTab()
     if (tabId == m_tabId && (sameTarget || (!tab && !m_target)))
         return; // the same tab shows the same target: nothing to do
 
+    // Coming out of a folder in the same tab: focus the folder it came out of (the first one
+    // below the new folder on the way back to the old one).
+    QString focus;
+    if (tab && tabId == m_tabId) {
+        const FolderTarget *next = tab->target().as<FolderTarget>();
+        const QString previous = folderPath();
+        if (next && !previous.isEmpty())
+            focus = TargetComparer::standard().firstSegmentBelow(next->path, previous);
+    }
+
     m_tabId = tabId;
     applyTabView();
     if (tab) {
         startRead(tab->target());
+        m_focusAfterRead = focus;
     } else {
         cancelRead();
         m_target.reset();
@@ -85,6 +97,7 @@ void PaneList::startRead(const Target &target)
 {
     cancelRead();
     m_target = target;
+    m_focusAfterRead.clear();
     m_model.clear();
     m_progress = 0;
     m_reason.reset();
@@ -154,9 +167,18 @@ void PaneList::onPrepared()
     } else {
         m_status = Status::Ready;
         m_progress = prepared.listing.items.size();
-        m_model.setListing(std::move(prepared.listing));
+        m_model.setListing(std::move(prepared.listing), m_focusAfterRead,
+                           platform::defaultPathCaseSensitivity(folderPath()));
     }
     emit statusChanged();
+}
+
+void PaneList::focusItemNamed(const QString &name)
+{
+    if (m_status == Status::Reading)
+        m_focusAfterRead = name;
+    else if (m_status == Status::Ready)
+        m_model.focusItemNamed(name, platform::defaultPathCaseSensitivity(folderPath()));
 }
 
 void PaneList::sortBy(FileListColumn column)
