@@ -69,6 +69,29 @@
     </message>
 </context>
 <context>
+    <name>duo::app::FolderPopup</name>
+    <message>
+        <location filename="../src/app/folder_popup.cpp" line="53"/>
+        <source>Start typing a name…</source>
+        <translation>Почніть вводити назву…</translation>
+    </message>
+    <message>
+        <location filename="../src/app/folder_popup.cpp" line="54"/>
+        <source>Search folders</source>
+        <translation>Пошук папок</translation>
+    </message>
+    <message>
+        <location filename="../src/app/folder_popup.cpp" line="108"/>
+        <source>No access</source>
+        <translation>Немає доступу</translation>
+    </message>
+    <message>
+        <location filename="../src/app/folder_popup.cpp" line="114"/>
+        <source>No folders</source>
+        <translation>Немає папок</translation>
+    </message>
+</context>
+<context>
     <name>duo::app::FolderTreeView</name>
     <message>
         <location filename="../src/app/folder_tree_view.cpp" line="119"/>
@@ -198,62 +221,62 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="199"/>
+        <location filename="../src/app/pane_widget.cpp" line="211"/>
         <source>Left pane</source>
         <translation>Ліва панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="199"/>
+        <location filename="../src/app/pane_widget.cpp" line="211"/>
         <source>Right pane</source>
         <translation>Права панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="206"/>
+        <location filename="../src/app/pane_widget.cpp" line="218"/>
         <source>(no folder)</source>
         <translation>(немає папки)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="208"/>
+        <location filename="../src/app/pane_widget.cpp" line="220"/>
         <source>%1: Places | Mine</source>
         <translation>%1: Місця | Мої</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="209"/>
+        <location filename="../src/app/pane_widget.cpp" line="221"/>
         <source>%1: Tabs: %2</source>
         <translation>%1: Вкладки: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="72"/>
+        <location filename="../src/app/pane_widget.cpp" line="76"/>
         <source>Back (%1)</source>
         <translation>Назад (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="74"/>
+        <location filename="../src/app/pane_widget.cpp" line="78"/>
         <source>Forward (%1)</source>
         <translation>Вперед (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="75"/>
+        <location filename="../src/app/pane_widget.cpp" line="79"/>
         <source>Up (%1)</source>
         <translation>Вгору (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="80"/>
+        <location filename="../src/app/pane_widget.cpp" line="84"/>
         <source>Address</source>
         <translation>Адреса</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="267"/>
+        <location filename="../src/app/pane_widget.cpp" line="348"/>
         <source>Folder not found</source>
         <translation>Папку не знайдено</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="323"/>
+        <location filename="../src/app/pane_widget.cpp" line="404"/>
         <source>No folder</source>
         <translation>Немає папки</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="326"/>
+        <location filename="../src/app/pane_widget.cpp" line="407"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Читання... %n об&apos;єкт</numerusform>
@@ -262,7 +285,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="329"/>
+        <location filename="../src/app/pane_widget.cpp" line="410"/>
         <source>%n object(s)</source>
         <translation>
             <numerusform>%n об&apos;єкт</numerusform>
@@ -271,13 +294,13 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="332"/>
+        <location filename="../src/app/pane_widget.cpp" line="413"/>
         <source>%1, %2</source>
         <comment>objects, hidden</comment>
         <translation>%1, %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="332"/>
+        <location filename="../src/app/pane_widget.cpp" line="413"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n прихований</numerusform>
@@ -286,32 +309,32 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="336"/>
+        <location filename="../src/app/pane_widget.cpp" line="417"/>
         <source>Unavailable</source>
         <translation>Недоступно</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="345"/>
+        <location filename="../src/app/pane_widget.cpp" line="426"/>
         <source>This folder does not exist.</source>
         <translation>Цієї папки не існує.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="348"/>
+        <location filename="../src/app/pane_widget.cpp" line="429"/>
         <source>Access to this folder is denied.</source>
         <translation>Доступ до цієї папки заборонено.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="351"/>
+        <location filename="../src/app/pane_widget.cpp" line="432"/>
         <source>The device is not ready.</source>
         <translation>Пристрій не готовий.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="354"/>
+        <location filename="../src/app/pane_widget.cpp" line="435"/>
         <source>This location is offline.</source>
         <translation>Це розташування поза мережею.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="357"/>
+        <location filename="../src/app/pane_widget.cpp" line="438"/>
         <source>This folder cannot be read.</source>
         <translation>Цю папку неможливо прочитати.</translation>
     </message>

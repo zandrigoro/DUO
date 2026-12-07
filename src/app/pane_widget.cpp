@@ -17,10 +17,12 @@
 #include "address_field.h"
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
+#include "folder_popup.h"
 #include "folder_tree_view.h"
 #include "icon_list_view.h"
 #include "navigation_button.h"
 #include "navigation_keys.h"
+#include "segment_bar.h"
 #include "tree_button.h"
 #include "view_mode_button.h"
 
@@ -32,6 +34,8 @@ constexpr int kBorder = 2; // room for the active accent border
 constexpr int kTreeMinimumWidth = 120; // the automatic width is never smaller
 constexpr int kHistoryMenuSize = 20;   // previous places in the menu of the back button
 constexpr int kHistoryMenuTextWidth = 480; // logical pixels; longer paths are elided in the middle
+constexpr int kOverflowPopup = -2;         // the « list in PaneWidget::m_closedPopup
+constexpr int kReplayWindowMs = 250;       // a replayed press comes at once
 
 } // namespace
 
@@ -93,6 +97,14 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     connect(m_backButton, &QWidget::customContextMenuRequested, this, &PaneWidget::showHistoryMenu);
     connect(m_address, &AddressField::submitted, this, &PaneWidget::submitAddress);
     connect(m_address, &AddressField::cancelled, this, [this] { currentView()->setFocus(); });
+    SegmentBar *segments = m_address->segmentBar();
+    connect(segments, &SegmentBar::segmentClicked, this, [this](int index) {
+        m_state.setActivePane(m_side);
+        m_navigator.openSegment(index);
+    });
+    connect(segments, &SegmentBar::arrowPressed, this, &PaneWidget::showSegmentDropDown);
+    connect(segments, &SegmentBar::overflowPressed, this, &PaneWidget::showHiddenSegmentsMenu);
+    segments->installEventFilter(this);
     connect(m_treeButton, &QToolButton::clicked, this, [this] {
         m_state.setActivePane(m_side);
         m_tree.toggleVisible();
@@ -219,6 +231,10 @@ void PaneWidget::refreshNavigation()
     m_forwardButton->setEnabled(m_navigator.canGoForward());
     m_upButton->setEnabled(m_navigator.canGoUp());
     m_address->setPath(m_navigator.currentDisplayPath());
+    QStringList names;
+    for (const core::AddressSegment &segment : m_navigator.segments())
+        names << segment.name;
+    m_address->setSegments(names);
 }
 
 void PaneWidget::runNavigationAction(int action)
@@ -254,6 +270,74 @@ void PaneWidget::showHistoryMenu()
         menu->addAction(text, this, [this, i] { m_navigator.goToHistoryEntry(i); });
     }
     menu->popup(m_backButton->mapToGlobal(QPoint(0, m_backButton->height())));
+}
+
+FolderPopup *PaneWidget::folderPopup() const
+{
+    return m_folderPopup.data();
+}
+
+bool PaneWidget::isReplayOfClosingPress(int which) const
+{
+    return m_closedPopup == which && m_popupClosedClock.isValid()
+           && m_popupClosedClock.elapsed() < kReplayWindowMs;
+}
+
+void PaneWidget::notePopupClosed(int which)
+{
+    m_closedPopup = which;
+    m_popupClosedClock.start();
+}
+
+QPoint PaneWidget::belowAddress(int segmentBarX) const
+{
+    const SegmentBar *segments = m_address->segmentBar();
+    return {segments->mapToGlobal(QPoint(segmentBarX, 0)).x(),
+            m_address->mapToGlobal(QPoint(0, m_address->height())).y()};
+}
+
+void PaneWidget::showSegmentDropDown(int index)
+{
+    m_state.setActivePane(m_side);
+    if (isReplayOfClosingPress(index))
+        return;
+    std::unique_ptr<core::FolderDropDown> dropDown = m_navigator.dropDownFor(index);
+    if (!dropDown)
+        return;
+    SegmentBar *segments = m_address->segmentBar();
+    auto *popup = new FolderPopup(std::move(dropDown), this);
+    m_folderPopup = popup;
+    segments->setOpenArrow(index);
+    connect(popup, &FolderPopup::closed, this, [this, index] {
+        m_address->segmentBar()->setOpenArrow(-1);
+        notePopupClosed(index);
+    });
+    connect(popup, &FolderPopup::activated, this, [this](const QString &path) {
+        m_navigator.openFolder(path);
+        currentView()->setFocus();
+    });
+    popup->popup(belowAddress(segments->arrowRect(index).left()));
+}
+
+void PaneWidget::showHiddenSegmentsMenu()
+{
+    m_state.setActivePane(m_side);
+    if (isReplayOfClosingPress(kOverflowPopup))
+        return;
+    SegmentBar *segments = m_address->segmentBar();
+    const QList<core::AddressSegment> all = m_navigator.segments();
+    const int hidden = std::min<int>(segments->hiddenCount(), static_cast<int>(all.size()));
+    if (hidden <= 0)
+        return;
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    for (int i = 0; i < hidden; ++i) {
+        QString text = all[i].name;
+        text.replace(QLatin1Char('&'), QLatin1String("&&")); // not a mnemonic
+        menu->addAction(text, this, [this, i] { m_navigator.openSegment(i); });
+    }
+    connect(menu, &QMenu::aboutToHide, this, [this] { notePopupClosed(kOverflowPopup); });
+    menu->popup(belowAddress(segments->overflowRect().left()));
 }
 
 void PaneWidget::submitAddress(const QString &text)
