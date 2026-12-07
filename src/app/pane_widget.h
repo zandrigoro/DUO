@@ -4,6 +4,7 @@
 
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/navigation/pane_navigator.h"
 #include "duo/core/tree/pane_tree.h"
 
 class QAbstractItemView;
@@ -13,14 +14,16 @@ class QStackedWidget;
 
 namespace duo::app {
 
+class AddressField;
 class FileListView;
+class NavigationButton;
 class FolderTreeView;
 class IconListView;
 class TreeButton;
 class ViewModeButton;
 
-// One pane: labelled placeholder parts ("Places | Mine", tab row, the rest of the navigation
-// row), the tree toggle ☷, the folder tree (when shown) and the file list of the active tab
+// One pane: labelled placeholder parts ("Places | Mine", tab row), the navigation row (tree
+// toggle ☷, back ←, forward →, up ↑, the address field), the folder tree (when shown) and the file list of the active tab
 // (table or icons, one model) side by side in a splitter, and the pane status bar with the
 // view mode button.
 // Shows the Core state of its side; holds no copy.
@@ -40,6 +43,11 @@ public:
     ViewModeButton *viewModeButton() const { return m_viewModeButton; }
     FolderTreeView *treeView() const { return m_treeView; }
     TreeButton *treeButton() const { return m_treeButton; }
+    NavigationButton *backButton() const { return m_backButton; }
+    NavigationButton *forwardButton() const { return m_forwardButton; }
+    NavigationButton *upButton() const { return m_upButton; }
+    AddressField *addressField() const { return m_address; }
+    core::PaneNavigator &navigator() { return m_navigator; }
 
     // Reads the state again and updates the texts and the active border.
     void refresh();
@@ -53,6 +61,10 @@ protected:
 private:
     void refreshList();
     void refreshTree();
+    void refreshNavigation();
+    void runNavigationAction(int action);
+    void showHistoryMenu();
+    void submitAddress(const QString &text);
     // The tree's width: the user's, or automatic (the names, at most a third of the pane).
     void applyTreeWidth();
     void showView(QAbstractItemView *view);
@@ -64,10 +76,14 @@ private:
     core::PaneList &m_list;
     core::PaneTree &m_tree;
     core::PaneSide m_side;
+    core::PaneNavigator m_navigator;
     QLabel *m_places = nullptr;
     QLabel *m_tabs = nullptr;
-    QLabel *m_navigation = nullptr;
     TreeButton *m_treeButton = nullptr;
+    NavigationButton *m_backButton = nullptr;
+    NavigationButton *m_forwardButton = nullptr;
+    NavigationButton *m_upButton = nullptr;
+    AddressField *m_address = nullptr;
     QSplitter *m_body = nullptr;
     FolderTreeView *m_treeView = nullptr;
     QStackedWidget *m_listArea = nullptr;

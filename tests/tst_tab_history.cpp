@@ -80,6 +80,26 @@ private slots:
         QCOMPARE(history.backCount(), 1);
     }
 
+    void backSeveralStepsAndBackList()
+    {
+        TabHistory history(folder("/a"));
+        history.navigate(folder("/b"));
+        history.navigate(folder("/c"));
+        history.navigate(folder("/d"));
+        const std::vector<Target> back = history.backTargets();
+        QCOMPARE(back.size(), std::size_t(3));
+        QCOMPARE(back[0].as<FolderTarget>()->path, QStringLiteral("/c")); // newest first
+        QCOMPARE(back[2].as<FolderTarget>()->path, QStringLiteral("/a"));
+
+        QVERIFY(!history.goBack(4));
+        QVERIFY(!history.goBack(0));
+        QCOMPARE(currentPath(history), QStringLiteral("/d"));
+        QVERIFY(history.goBack(2));
+        QCOMPARE(currentPath(history), QStringLiteral("/b"));
+        QCOMPARE(history.forwardCount(), 2);
+        QCOMPARE(history.backTargets().size(), std::size_t(1));
+    }
+
     void sameTargetDoesNotCutForward()
     {
         TabHistory history(folder("/a"));

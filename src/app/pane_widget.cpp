@@ -2,7 +2,10 @@
 
 #include <QDir>
 #include <algorithm>
+#include <QApplication>
 #include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMouseEvent>
@@ -11,10 +14,13 @@
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
+#include "address_field.h"
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
 #include "folder_tree_view.h"
 #include "icon_list_view.h"
+#include "navigation_button.h"
+#include "navigation_keys.h"
 #include "tree_button.h"
 #include "view_mode_button.h"
 
@@ -24,6 +30,8 @@ namespace {
 
 constexpr int kBorder = 2; // room for the active accent border
 constexpr int kTreeMinimumWidth = 120; // the automatic width is never smaller
+constexpr int kHistoryMenuSize = 20;   // previous places in the menu of the back button
+constexpr int kHistoryMenuTextWidth = 480; // logical pixels; longer paths are elided in the middle
 
 } // namespace
 
@@ -34,6 +42,7 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     , m_list(list)
     , m_tree(tree)
     , m_side(list.side())
+    , m_navigator(state, list)
 {
     setObjectName(m_side == core::PaneSide::Left ? QStringLiteral("paneLeft")
                                                  : QStringLiteral("paneRight"));
@@ -48,13 +57,42 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_places = addPart(layout);
     m_tabs = addPart(layout);
 
-    // The navigation row: the tree toggle, then a placeholder for the rest (C4).
+    // The navigation row: the tree toggle, back, forward, up, and the address field.
     auto *navigationRow = new QHBoxLayout;
     navigationRow->setSpacing(2);
     m_treeButton = new TreeButton(this);
     navigationRow->addWidget(m_treeButton);
-    m_navigation = addPart(navigationRow, 1);
+    m_backButton = new NavigationButton(NavigationButton::Arrow::Left, this);
+    m_forwardButton = new NavigationButton(NavigationButton::Arrow::Right, this);
+    m_upButton = new NavigationButton(NavigationButton::Arrow::Up, this);
+    const auto describe = [](NavigationButton *button, const QString &text) {
+        button->setToolTip(text);
+        button->setAccessibleName(text);
+    };
+    describe(m_backButton, tr("Back (%1)").arg(navigationShortcutText(NavigationAction::Back)));
+    describe(m_forwardButton,
+             tr("Forward (%1)").arg(navigationShortcutText(NavigationAction::Forward)));
+    describe(m_upButton, tr("Up (%1)").arg(navigationShortcutText(NavigationAction::Up)));
+    navigationRow->addWidget(m_backButton);
+    navigationRow->addWidget(m_forwardButton);
+    navigationRow->addWidget(m_upButton);
+    m_address = new AddressField(this);
+    m_address->setAccessibleName(tr("Address"));
+    navigationRow->addWidget(m_address, 1);
     layout->addLayout(navigationRow);
+    const auto onButton = [this](NavigationAction action) {
+        return [this, action] {
+            m_state.setActivePane(m_side);
+            runNavigationAction(static_cast<int>(action));
+        };
+    };
+    connect(m_backButton, &QToolButton::clicked, this, onButton(NavigationAction::Back));
+    connect(m_forwardButton, &QToolButton::clicked, this, onButton(NavigationAction::Forward));
+    connect(m_upButton, &QToolButton::clicked, this, onButton(NavigationAction::Up));
+    m_backButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_backButton, &QWidget::customContextMenuRequested, this, &PaneWidget::showHistoryMenu);
+    connect(m_address, &AddressField::submitted, this, &PaneWidget::submitAddress);
+    connect(m_address, &AddressField::cancelled, this, [this] { currentView()->setFocus(); });
     connect(m_treeButton, &QToolButton::clicked, this, [this] {
         m_state.setActivePane(m_side);
         m_tree.toggleVisible();
@@ -109,6 +147,16 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_iconView->installEventFilter(this);
     m_treeView->viewport()->installEventFilter(this);
     m_treeView->installEventFilter(this);
+    m_address->installEventFilter(this);
+
+    // Enter or a double-click on a folder opens it in the current tab (both views).
+    for (QAbstractItemView *view : {static_cast<QAbstractItemView *>(m_listView),
+                                    static_cast<QAbstractItemView *>(m_iconView)}) {
+        connect(view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index) {
+            if (index.isValid())
+                m_navigator.openItem(index.row());
+        });
+    }
 
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::viewChanged, this, &PaneWidget::refreshList);
@@ -159,10 +207,68 @@ void PaneWidget::refresh()
 
     m_places->setText(tr("%1: Places | Mine").arg(side));
     m_tabs->setText(tr("%1: Tabs: %2").arg(side, folder));
-    m_navigation->setText(tr("%1: Navigation: %2").arg(side, folder));
+    refreshNavigation();
     refreshTree();
     refreshList();
     update(); // the active border
+}
+
+void PaneWidget::refreshNavigation()
+{
+    m_backButton->setEnabled(m_navigator.canGoBack());
+    m_forwardButton->setEnabled(m_navigator.canGoForward());
+    m_upButton->setEnabled(m_navigator.canGoUp());
+    m_address->setPath(m_navigator.currentDisplayPath());
+}
+
+void PaneWidget::runNavigationAction(int action)
+{
+    switch (static_cast<NavigationAction>(action)) {
+    case NavigationAction::Back:
+        m_navigator.goBack();
+        break;
+    case NavigationAction::Forward:
+        m_navigator.goForward();
+        break;
+    case NavigationAction::Up:
+        m_navigator.goUp();
+        break;
+    case NavigationAction::EditAddress:
+        m_address->startEditing();
+        break;
+    }
+}
+
+void PaneWidget::showHistoryMenu()
+{
+    const QStringList places = m_navigator.previousPlaces();
+    if (places.isEmpty())
+        return;
+    m_state.setActivePane(m_side);
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const QFontMetrics metrics = menu->fontMetrics();
+    for (int i = 0; i < std::min<int>(kHistoryMenuSize, static_cast<int>(places.size())); ++i) {
+        QString text = metrics.elidedText(places[i], Qt::ElideMiddle, kHistoryMenuTextWidth);
+        text.replace(QLatin1Char('&'), QLatin1String("&&")); // not a mnemonic
+        menu->addAction(text, this, [this, i] { m_navigator.goToHistoryEntry(i); });
+    }
+    menu->popup(m_backButton->mapToGlobal(QPoint(0, m_backButton->height())));
+}
+
+void PaneWidget::submitAddress(const QString &text)
+{
+    if (text.trimmed().isEmpty()) {
+        m_address->restorePath();
+        currentView()->setFocus();
+        return;
+    }
+    if (m_navigator.navigateToTypedPath(text) == core::TypedPathResult::NotFound) {
+        m_address->showError(tr("Folder not found"));
+        return;
+    }
+    m_address->restorePath();
+    currentView()->setFocus();
 }
 
 void PaneWidget::refreshTree()
@@ -291,12 +397,43 @@ bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)
         m_state.setActivePane(m_side);
+    if (event->type() == QEvent::MouseButtonPress) {
+        // The mouse side buttons: back and forward, anywhere over the pane.
+        const Qt::MouseButton button = static_cast<QMouseEvent *>(event)->button();
+        if (button == Qt::BackButton || button == Qt::ForwardButton) {
+            runNavigationAction(static_cast<int>(button == Qt::BackButton
+                                                     ? NavigationAction::Back
+                                                     : NavigationAction::Forward));
+            return true;
+        }
+    }
+    // Navigation keys in the list and the tree (not in a text field).
+    if (event->type() == QEvent::KeyPress && watched != m_address) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+            if (watched == m_listView || watched == m_iconView) {
+                if (key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier)
+                    m_navigator.openItem(m_list.model()->focusedRow());
+                return true;
+            }
+        } else if (const auto action = navigationActionFor(*key)) {
+            runNavigationAction(static_cast<int>(*action));
+            return true;
+        }
+    }
     return QWidget::eventFilter(watched, event);
 }
 
 void PaneWidget::mousePressEvent(QMouseEvent *event)
 {
     m_state.setActivePane(m_side);
+    if (event->button() == Qt::BackButton || event->button() == Qt::ForwardButton) {
+        runNavigationAction(static_cast<int>(event->button() == Qt::BackButton
+                                                 ? NavigationAction::Back
+                                                 : NavigationAction::Forward));
+        event->accept();
+        return;
+    }
     QWidget::mousePressEvent(event);
 }
 

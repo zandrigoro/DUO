@@ -18,9 +18,9 @@ NavigationResult Tab::navigate(const Target &target)
     return NavigationResult::Navigated;
 }
 
-bool Tab::goBack()
+bool Tab::goBack(qsizetype steps)
 {
-    if (!m_history.goBack())
+    if (!m_history.goBack(steps))
         return false;
     m_availability = TargetAvailability::available();
     return true;

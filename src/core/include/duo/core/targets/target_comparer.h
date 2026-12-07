@@ -41,6 +41,10 @@ public:
     bool equals(const Target &a, const Target &b) const;
     bool pathsEqual(const QString &a, const QString &b) const;
 
+    // When `path` is inside `ancestor` (at any depth): the name of the first folder below
+    // `ancestor` on the way to `path` ("/a" and "/a/b/c" give "b"). Otherwise empty.
+    QString firstSegmentBelow(const QString &ancestor, const QString &path) const;
+
     // The form paths are compared in (case not folded).
     QString normalizedPath(const QString &path) const;
 

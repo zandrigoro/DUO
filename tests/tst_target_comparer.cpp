@@ -51,6 +51,28 @@ private slots:
         QVERIFY(!c.pathsEqual(QStringLiteral("/home/user"), QStringLiteral("/home/user/docs")));
     }
 
+    void firstSegmentBelow()
+    {
+        const auto insensitive = withCase(Qt::CaseInsensitive);
+        const auto sensitive = withCase(Qt::CaseSensitive);
+        QCOMPARE(sensitive.firstSegmentBelow(QStringLiteral("/a"), QStringLiteral("/a/b/c")),
+                 QStringLiteral("b"));
+        QCOMPARE(sensitive.firstSegmentBelow(QStringLiteral("/a/"), QStringLiteral("/a/b")),
+                 QStringLiteral("b"));
+        QCOMPARE(sensitive.firstSegmentBelow(QStringLiteral("/"), QStringLiteral("/usr/lib")),
+                 QStringLiteral("usr"));
+        QCOMPARE(sensitive.firstSegmentBelow(QStringLiteral("C:/"), QStringLiteral("C:/Windows")),
+                 QStringLiteral("Windows"));
+        QCOMPARE(insensitive.firstSegmentBelow(QStringLiteral("/A"), QStringLiteral("/a/B/c")),
+                 QStringLiteral("B"));
+        QVERIFY(sensitive.firstSegmentBelow(QStringLiteral("/A"), QStringLiteral("/a/b")).isEmpty());
+        QVERIFY(sensitive.firstSegmentBelow(QStringLiteral("/a"), QStringLiteral("/a")).isEmpty());
+        QVERIFY(sensitive.firstSegmentBelow(QStringLiteral("/a"), QStringLiteral("/ab/c")).isEmpty());
+        QVERIFY(sensitive.firstSegmentBelow(QStringLiteral("/a/b"), QStringLiteral("/a")).isEmpty());
+        QCOMPARE(sensitive.firstSegmentBelow(QStringLiteral("/data"), kCafeNfd + QStringLiteral("/x")),
+                 QStringLiteral("Caf") + QChar(0x00E9)); // NFC
+    }
+
     void caseRuleIsUsed()
     {
         QVERIFY(withCase(Qt::CaseInsensitive).pathsEqual(QStringLiteral("/Data/Report"), QStringLiteral("/data/REPORT")));

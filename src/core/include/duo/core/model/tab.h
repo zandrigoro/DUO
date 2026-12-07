@@ -32,7 +32,7 @@ public:
 
     // Shows another target in this tab. The view state is kept. A new target starts as available.
     NavigationResult navigate(const Target &target);
-    bool goBack();
+    bool goBack(qsizetype steps = 1);
     bool goForward();
 
     // The target stays and the view state is not touched; only the mark changes.

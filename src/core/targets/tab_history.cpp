@@ -19,12 +19,21 @@ bool TabHistory::navigate(const Target &target)
     return true;
 }
 
-bool TabHistory::goBack()
+bool TabHistory::goBack(qsizetype steps)
 {
-    if (!canGoBack())
+    if (steps < 1 || steps > m_index)
         return false;
-    --m_index;
+    m_index -= steps;
     return true;
+}
+
+std::vector<Target> TabHistory::backTargets() const
+{
+    std::vector<Target> targets;
+    targets.reserve(static_cast<std::size_t>(m_index));
+    for (qsizetype i = m_index - 1; i >= 0; --i)
+        targets.push_back(m_entries[static_cast<std::size_t>(i)]);
+    return targets;
 }
 
 bool TabHistory::goForward()

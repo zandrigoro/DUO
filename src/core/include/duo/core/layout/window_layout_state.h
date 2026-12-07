@@ -100,6 +100,11 @@ public:
     // or a pane without an active tab.
     NavigationResult navigateActiveTab(PaneSide side, const Target &target);
 
+    // Back (`steps` places, 1 = the previous one) and forward in the active tab's history.
+    // Emit changed() once for a real move; nothing (and false) when the move is not possible.
+    bool goBackInActiveTab(PaneSide side, qsizetype steps = 1);
+    bool goForwardInActiveTab(PaneSide side);
+
     // Makes another tab of the active tab set of a pane active. Emits changed() for a real
     // change; an index out of range is ignored.
     void setActiveTabIndex(PaneSide side, int index);

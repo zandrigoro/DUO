@@ -110,8 +110,10 @@ public:
     void setDisplayLocale(const QLocale &locale) { m_locale = locale; }
     void setTexts(FileListTexts texts);
 
-    // Replaces all rows. The focus moves to the first row.
-    void setListing(PreparedListing listing);
+    // Replaces all rows. The focus moves to the shown item called `focusName` (NFC, with the
+    // given case rule) when there is one, otherwise to the first row.
+    void setListing(PreparedListing listing, const QString &focusName = {},
+                    Qt::CaseSensitivity nameCase = Qt::CaseSensitive);
     void clear();
 
     SortState sortState() const { return m_sort; }
@@ -127,6 +129,9 @@ public:
     // The focused row, kept across sort and filter changes while its item is shown; -1 = none.
     int focusedRow() const;
     void setFocusedRow(int row);
+    // Moves the focus to the shown item called `name` (NFC, with the given case rule) and
+    // emits focusMoved(). Returns false and changes nothing when no shown item has that name.
+    bool focusItemNamed(const QString &name, Qt::CaseSensitivity nameCase);
 
     const FolderItem &itemAt(int row) const;
 
@@ -136,7 +141,12 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation,
                         int role = Qt::DisplayRole) const override;
 
+signals:
+    // The focus was moved by focusItemNamed() (not by a reset); the views show it.
+    void focusMoved();
+
 private:
+    int shownItemNamed(const QString &name, Qt::CaseSensitivity nameCase) const;
     void rebuildRows();
     QString formatTime(const QDateTime &utc) const;
     int itemOfRow(int row) const { return m_rows[static_cast<std::size_t>(row)]; }

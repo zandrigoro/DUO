@@ -137,6 +137,24 @@ NavigationResult WindowLayoutState::navigateActiveTab(PaneSide side, const Targe
     return result;
 }
 
+bool WindowLayoutState::goBackInActiveTab(PaneSide side, qsizetype steps)
+{
+    Tab *tab = mutableActiveTab(side == PaneSide::Left ? m_workspace.left : m_workspace.right);
+    if (!tab || !tab->goBack(steps))
+        return false;
+    emit changed();
+    return true;
+}
+
+bool WindowLayoutState::goForwardInActiveTab(PaneSide side)
+{
+    Tab *tab = mutableActiveTab(side == PaneSide::Left ? m_workspace.left : m_workspace.right);
+    if (!tab || !tab->goForward())
+        return false;
+    emit changed();
+    return true;
+}
+
 void WindowLayoutState::setActiveTabIndex(PaneSide side, int index)
 {
     PaneState &pane = side == PaneSide::Left ? m_workspace.left : m_workspace.right;
