@@ -1,98 +1,81 @@
 # DUO
 
-DUO is a cross-platform (Windows, macOS, Linux), open-source, two-pane file manager.
-It is written from scratch in C++20 with Qt 6 Widgets, built with CMake.
-Three pillars: convenience, speed, simplicity.
+**A fast, simple two-pane file manager for Windows, macOS and Linux.**
 
-## Requirements
+[![CI](https://github.com/zandrigoro/DUO/actions/workflows/ci.yml/badge.svg)](https://github.com/zandrigoro/DUO/actions/workflows/ci.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![C++20 / Qt 6](https://img.shields.io/badge/C%2B%2B20-Qt%206-41cd52)
 
-- A C++20 compiler: Visual Studio 2022 (Windows), Xcode command line tools (macOS), GCC 11+ or Clang 14+ (Linux).
-- CMake 3.22 or newer.
-- Qt 6.7 or newer, with the Qt Tools (Linguist) part. The project uses **Qt 6.12 LTS**.
+> **Early development.** DUO can already browse folders, but it cannot copy, move or delete
+> files yet. There are no releases. Build it from source if you want to try it.
 
-## Build on Windows, step by step
+![DUO with tabs in both panes](docs/screenshots/016/1-few-tabs-both-panes.png)
 
-1. Install **Visual Studio 2022 Community** (free). In the installer tick the workload
-   **"Desktop development with C++"**. It also installs CMake.
-2. Install **Qt**:
-   - Download the **Qt Online Installer** from https://www.qt.io/download-qt-installer (it asks for a free Qt account).
-   - Choose the folder `C:\Qt` (the default).
-   - In the component list open **Qt > Qt 6.12.1** and tick **MSVC 2022 64-bit**. Nothing else is needed.
-3. Open the Start menu, find **"Developer PowerShell for VS 2022"** and open it.
-4. Go to the DUO folder (change the path to where you cloned it):
+<sub>An early build with the Ukrainian interface. The top rows are placeholders for features that are still to come.</sub>
 
-   ```powershell
-   cd C:\path\to\duo
-   ```
+## Why DUO
 
-5. Configure (once), build and test:
+DUO is built around three things:
 
-   ```powershell
-   cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64
-   ```
+- **Convenience.** You get two panes side by side, tabs in each pane, and a clickable path bar. Hotkeys work in any keyboard layout because they are bound to physical keys.
+- **Speed.** It starts in under 0.3 seconds (warm start), scrolls folders of 100,000 files smoothly and redraws without lag while you resize the window. Every change is measured before it is accepted.
+- **Simplicity.** Nothing changes on its own, and nothing is sent anywhere: no telemetry, no hidden network calls.
 
-   ```powershell
-   cmake --build build --config Release
-   ```
+## What works today
 
-   ```powershell
-   ctest --test-dir build -C Release --output-on-failure
-   ```
+- Two panes: side by side, one above the other, or one pane, and you can swap them.
+- A file list in table or icon view. It sorts names in natural order and has a column chooser and a show hidden files setting.
+- A folder tree in each pane.
+- Navigation: back, forward, up, an editable address, and path segments with folder drop-downs.
+- Folders refresh live, and if a folder disappears, DUO moves to the nearest folder that still exists.
+- Tabs in both panes:
+  - new, close, and reopen closed tabs (Ctrl+Shift+T);
+  - duplicate a tab to the other pane;
+  - open folders in a background tab with Ctrl+click or the middle mouse button;
+  - an "All tabs" list with search.
+- The workspace is saved: tabs, views, the tree and the window come back after a restart.
+- English and Ukrainian interface.
 
-6. Run DUO:
+The plan for the first release (file operations with a transfer queue, drag and drop, search,
+a viewer, settings) is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-   ```powershell
-   .\build\src\app\Release\duo.exe
-   ```
+## Building
 
-   The build copies the Qt DLLs next to `duo.exe` (with `windeployqt`), so a double click on
-   `duo.exe` in Explorer works too.
-
-## Build on macOS
-
-1. Install the Xcode command line tools: `xcode-select --install`.
-2. Install CMake (for example `brew install cmake`) and Qt 6.12.1 for macOS with the Qt Online Installer.
-3. Build and test:
-
-   ```
-   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.1/macos
-   cmake --build build
-   ctest --test-dir build --output-on-failure
-   open build/src/app/duo.app
-   ```
-
-## Build on Linux
-
-1. Install a compiler, CMake and the OpenGL headers Qt needs, for example on Ubuntu:
-   `sudo apt install build-essential cmake libgl1-mesa-dev libxkbcommon-dev`.
-2. Install Qt 6.12.1 for Linux (gcc 64-bit) with the Qt Online Installer
-   (distribution packages are often older than Qt 6.7).
-3. Build and test:
-
-   ```
-   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.1/gcc_64
-   cmake --build build
-   ctest --test-dir build --output-on-failure
-   ./build/src/app/duo
-   ```
-
-## Translations
-
-All visible text goes through `tr()`. English is the source language; `translations/duo_uk.ts`
-is the Ukrainian translation (`translations/duo_en.ts` holds English plural forms only).
-After changing UI text, refresh the `.ts` files and translate the new entries with Qt Linguist:
+You need a C++20 compiler, CMake 3.22+ and Qt 6.12. Short version:
 
 ```
-cmake --build build --target update_translations
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<path to Qt 6.12>
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-The app uses the system UI language and falls back to English.
+Step-by-step instructions for each system are in [docs/BUILDING.md](docs/BUILDING.md).
 
-## Layout
+## How DUO is made
 
-- `src/core`: logic and state (static library, Qt Core only, no UI).
-- `src/app`: the `duo` program (Qt Widgets).
-- `tests`: Qt Test tests for Core.
-- `translations`: `.ts` translation files.
-- `tools`: Windows-only measurement tools (`resize-probe`, `startup-probe`), not part of the app.
-- `docs`: SPEC, decisions, roadmap, workflow.
+DUO is written from scratch with AI coding agents (Claude Code), led by its author:
+
+- A *manager* session turns the plan into small tasks ([tasks/](tasks)).
+- A *worker* session does one task per pull request and writes a report with measurements and screenshots ([reports/](reports)).
+- The manager reviews every pull request against the task and CI on all three systems. The author checks the result by hand and makes the decisions.
+
+So every feature has a written task, a report and a recorded decision. The process is described in
+[docs/WORKFLOW.md](docs/WORKFLOW.md), and the decisions are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Repository layout
+
+| Folder | What is in it |
+|---|---|
+| `src/core` | Logic and state. A library that uses Qt Core only, with no UI. |
+| `src/app` | The `duo` program (Qt Widgets). |
+| `tests` | Qt Test tests for Core. |
+| `translations` | Translation files (`.ts`). |
+| `tools` | Measurement tools for startup, resize, scrolling and clicks. They are not part of the app. |
+| `docs` | Spec, roadmap, decisions, workflow and screenshots. |
+| `tasks`, `reports` | One task and one report per piece of work. |
+
+## License
+
+DUO is free software under the [GNU General Public License v3.0](LICENSE).
+It uses [Qt](https://www.qt.io/) under the LGPLv3.

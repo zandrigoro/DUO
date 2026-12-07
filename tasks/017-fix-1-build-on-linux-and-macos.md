@@ -1,6 +1,6 @@
 # 017-fix-1: the build fails on Linux and macOS
 
-Status: todo
+Status: done (PR #42, accepted 2026-12-07)
 Fixes: task 017 (PR #42). Push to the same branch `task/017-save-workspace`; no new pull request.
 
 ## Problem
