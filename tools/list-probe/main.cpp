@@ -280,18 +280,26 @@ bool printRun(const char *title, const Run &run, Pinger &pinger, const fs::path 
     std::printf("\n=== %s (left pane starts as: %s) ===\n", title,
                 mode ? mode->rest.c_str() : "?");
     std::printf("objects listed: %s\n", fullList->rest.c_str());
+    // With --enter the times are taken from the Enter press in the parent folder.
+    const LogEvent *enter = findEvent(events, "enter_pressed");
+    const long long from = enter ? enter->time : run.start;
+    const char *fromName = enter ? "Enter" : "start";
+    if (enter)
+        std::printf("    Enter pressed in the parent: %.0f ms after start\n",
+                    msBetween(run.start, enter->time));
     if (const LogEvent *installed = findEvent(events, "probe_installed"))
         std::printf("    reading started before:      %.0f ms after start\n",
                     msBetween(run.start, installed->time));
     if (const LogEvent *ready = findEvent(events, "list_ready"))
         std::printf("    rows read and prepared:      %.0f ms after start\n",
                     msBetween(run.start, ready->time));
-    std::printf("(a) start to first rows visible: %.0f ms\n", msBetween(run.start, firstRows->time));
-    std::printf("(b) start to full list visible:  %.0f ms\n", msBetween(run.start, fullList->time));
+    std::printf("(a) %s to first rows visible: %.0f ms\n", fromName, msBetween(from, firstRows->time));
+    std::printf("(b) %s to full list visible:  %.0f ms\n", fromName, msBetween(from, fullList->time));
     std::printf("    window found by the probe:   %.0f ms after start\n",
                 msBetween(run.start, pinger.windowFound()));
-    std::printf("(c) longest UI-thread stall while reading (window found .. full list): %.1f ms\n",
-                pinger.longest(pinger.windowFound(), fullList->time));
+    std::printf("(c) longest UI-thread stall while reading (%s .. full list): %.1f ms\n",
+                enter ? "Enter" : "window found",
+                pinger.longest(enter ? enter->time : pinger.windowFound(), fullList->time));
 
     // Sorts and view mode switches: click to painted, and the longest stall from the click
     // until kSettleMicros after the paint.
@@ -341,6 +349,7 @@ int wmain(int argc, wchar_t **argv)
     int files = 100000;
     int folders = 1000;
     bool keep = false;
+    bool enter = false; // start in the parent folder and open the test folder with Enter
     bool allColumns = false; // the table run shows every column
     std::wstring only; // "table", "icons" or empty (both)
     for (int i = 1; i < argc; ++i) {
@@ -357,6 +366,8 @@ int wmain(int argc, wchar_t **argv)
             only = argv[++i];
         } else if (arg == L"--all-columns") {
             allColumns = true;
+        } else if (arg == L"--enter") {
+            enter = true;
         } else if (arg == L"--keep") {
             keep = true;
         } else if (exe.empty()) {
@@ -366,7 +377,7 @@ int wmain(int argc, wchar_t **argv)
     if (exe.empty()) {
         std::fprintf(stderr, "usage: list-probe <path to duo.exe> [--files N] [--folders N] "
                              "[--work DIR] [--folder DIR] [--keep] [--only table|icons] "
-                             "[--all-columns]\n");
+                             "[--all-columns] [--enter]\n");
         return 2;
     }
 
@@ -395,19 +406,24 @@ int wmain(int argc, wchar_t **argv)
     // Baseline: the same app with an empty folder in both panes (memory only).
     const Run baseline = runApp(exe, empty, empty, log, nullptr, false);
     // Main runs: the left pane starts as a table, then as icons (--left-view icons).
+    // With --enter it starts in the parent folder and DUO opens the test folder with Enter.
+    const fs::path start = enter ? folder.parent_path() : folder;
+    if (enter)
+        SetEnvironmentVariableW(L"DUO_LIST_PROBE_ENTER", folder.filename().c_str());
     bool ok = true;
     if (only != L"icons") {
         Pinger pinger;
-        const Run run = runApp(exe, folder, empty, log, &pinger, true,
+        const Run run = runApp(exe, start, empty, log, &pinger, true,
                                allColumns ? L" --all-columns" : L"");
         ok = printRun(allColumns ? "table view, all columns" : "table view", run, pinger, log)
              && ok;
     }
     if (only != L"table") {
         Pinger pinger;
-        const Run run = runApp(exe, folder, empty, log, &pinger, true, L" --left-view icons");
+        const Run run = runApp(exe, start, empty, log, &pinger, true, L" --left-view icons");
         ok = printRun("icon view", run, pinger, log) && ok;
     }
+    SetEnvironmentVariableW(L"DUO_LIST_PROBE_ENTER", nullptr);
     std::printf("\nbaseline (empty folders): private %.1f MB, working set %.1f MB\n",
                 baseline.memory.privateMb, baseline.memory.workingSetMb);
 

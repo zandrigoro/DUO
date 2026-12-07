@@ -21,6 +21,10 @@ of creating one (it is never deleted); `--keep`: do not delete the created folde
 `--only table` or `--only icons`: run only that main run.
 `--all-columns`: the table run starts DUO with `--all-columns` (every table column shown,
 task 011).
+`--enter` (task 013): DUO starts in the parent of the test folder; when that list is ready
+(plus 1 s) DUO focuses the test folder and sends Enter to the list (environment variable
+`DUO_LIST_PROBE_ENTER` = the folder's name), so the folder is opened by the navigation code.
+Times (a) and (b) and stall (c) are then counted from that Enter press.
 
 ## What it does
 

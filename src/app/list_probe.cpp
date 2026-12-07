@@ -40,6 +40,7 @@ public:
         , m_list(list)
         , m_pane(window.pane(core::PaneSide::Left))
         , m_file(std::move(path))
+        , m_enterName(qEnvironmentVariable("DUO_LIST_PROBE_ENTER"))
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
             qWarning("list probe: cannot write %s", qPrintable(m_file.fileName()));
@@ -47,6 +48,15 @@ public:
         log("view_mode", m_list.viewMode() == core::ViewMode::Icons ? QStringLiteral("icons")
                                                                     : QStringLiteral("table"));
         connect(&m_list, &core::PaneList::statusChanged, this, [this] {
+            // DUO_LIST_PROBE_ENTER: the start folder is the parent of the test folder; when it
+            // is ready, the test folder is opened with Enter and measured from that press.
+            if (waitingForEnter()) {
+                if (!m_enterScheduled && m_list.status() == core::PaneList::Status::Ready) {
+                    m_enterScheduled = true;
+                    QTimer::singleShot(1000, this, [this] { pressEnter(); });
+                }
+                return;
+            }
             if (!m_listReady && m_list.status() == core::PaneList::Status::Ready) {
                 m_listReady = true;
                 log("list_ready"); // the prepared rows arrived on the UI thread
@@ -71,7 +81,7 @@ public:
 protected:
     bool eventFilter(QObject *, QEvent *event) override
     {
-        if (event->type() != QEvent::Paint)
+        if (event->type() != QEvent::Paint || waitingForEnter())
             return false;
         // Queued: runs after this paint has been handled.
         if (!m_firstRows && m_list.model()->rowCount() > 0) {
@@ -95,6 +105,38 @@ protected:
     }
 
 private:
+    bool waitingForEnter() const { return !m_enterName.isEmpty() && !m_entered; }
+
+    // Focuses the test folder's row in the parent folder and sends Enter to the list, as a
+    // key press of the user would (through the pane's key handling).
+    void pressEnter()
+    {
+        const core::FileListModel *model = m_list.model();
+        int row = -1;
+        for (int r = 0; r < model->rowCount(); ++r) {
+            if (model->itemAt(r).name == m_enterName) {
+                row = r;
+                break;
+            }
+        }
+        if (row < 0) {
+            log("enter_failed", m_enterName);
+            return;
+        }
+        m_list.model()->setFocusedRow(row);
+        if (m_list.viewMode() == core::ViewMode::Icons)
+            m_pane->iconView()->restoreFocus();
+        else
+            m_pane->listView()->restoreFocus();
+        view()->setFocus();
+        m_entered = true;
+        log("enter_pressed", m_enterName);
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(view(), &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(view(), &release);
+    }
+
     void log(const char *event, const QString &value = {})
     {
         QByteArray line = QByteArray(event) + ' ' + QByteArray::number(wallMicros());
@@ -272,6 +314,9 @@ private:
     core::PaneList &m_list;
     PaneWidget *m_pane;
     QFile m_file;
+    QString m_enterName;
+    bool m_enterScheduled = false;
+    bool m_entered = false;
     bool m_listReady = false;
     QElapsedTimer m_sortTimer;
     double m_aboutToResetMs = -1;
