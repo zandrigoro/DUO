@@ -44,15 +44,19 @@ struct PopupMode
     bool ctrl;
     bool shift;
     bool middle;        // the middle button, else the left one
-    const char *expect; // where the folder must open: current, behind (new tab), front
+    const char *expect; // where the folder must open: current, behind1 (new tab), front
+    // Task 016-fix-2: a click that opens a tab behind keeps the popup open. Then a second
+    // folder is clicked in the same open popup, and the popup is closed with "esc" (the Esc
+    // key) or "outside" (a plain left click on the tab row). nullptr: the popup closes.
+    const wchar_t *closeBy;
 };
 
 const PopupMode kPopupModes[] = {
-    {"popup-click", false, false, false, "current"},
-    {"popup-ctrl-click", true, false, false, "behind"},
-    {"popup-ctrl-shift-click", true, true, false, "front"},
-    {"popup-middle", false, false, true, "behind"},
-    {"popup-shift-middle", false, true, true, "front"},
+    {"popup-click", false, false, false, "current", nullptr},
+    {"popup-ctrl-click", true, false, false, "behind1", L"esc"},
+    {"popup-ctrl-shift-click", true, true, false, "front", nullptr},
+    {"popup-middle", false, false, true, "behind1", L"outside"},
+    {"popup-shift-middle", false, true, true, "front", nullptr},
 };
 
 struct Line
@@ -168,12 +172,12 @@ BOOL CALLBACK findWindowOfProcess(HWND hwnd, LPARAM param)
 // (-1 when the run did not finish).
 template <typename Inject, typename IsExpected>
 int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const char *name,
-           bool popups, Inject inject, IsExpected isExpected)
+           const wchar_t *popups, Inject inject, IsExpected isExpected)
 {
     std::error_code ignored;
     fs::remove(log, ignored);
     SetEnvironmentVariableW(L"DUO_CLICK_PROBE", log.c_str());
-    SetEnvironmentVariableW(L"DUO_CLICK_PROBE_POPUPS", popups ? L"1" : nullptr);
+    SetEnvironmentVariableW(L"DUO_CLICK_PROBE_POPUPS", popups);
     SetEnvironmentVariableW(L"DUO_CLICK_PROBE_FOLDER", work.c_str());
     std::wstring commandLine = L"\"" + exe.wstring() + L"\" --left \"" + work.wstring()
                                + L"\" --right \"" + work.wstring() + L"\"";
@@ -198,8 +202,10 @@ int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const
         }
         const std::vector<Line> lines = readLog(log);
         std::size_t targets = 0;
+        // "target <case> x y": a click of the mode; "plain <case> x y": a plain left click;
+        // "key <case>": the Esc key.
         for (const Line &line : lines) {
-            if (line.name != "target")
+            if (line.name != "target" && line.name != "plain" && line.name != "key")
                 continue;
             if (++targets <= handled)
                 continue;
@@ -210,10 +216,21 @@ int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const
             in >> caseName >> x >> y;
             FindWindowData data{pi.dwProcessId, nullptr};
             EnumWindows(findWindowOfProcess, reinterpret_cast<LPARAM>(&data));
-            if (data.hwnd)
+            // Not while a popup is open: that would take the focus from it (and close it).
+            if (data.hwnd && line.name == "target" && caseName.find("-second") == std::string::npos)
                 SetForegroundWindow(data.hwnd);
             Sleep(50);
-            inject(x, y);
+            if (line.name == "target") {
+                inject(x, y);
+            } else if (line.name == "plain") {
+                SetCursorPos(x, y);
+                Sleep(80);
+                INPUT click[] = {mouseInput(MOUSEEVENTF_LEFTDOWN), mouseInput(MOUSEEVENTF_LEFTUP)};
+                SendInput(2, click, sizeof(INPUT));
+            } else {
+                INPUT esc[] = {keyInput(VK_ESCAPE, false), keyInput(VK_ESCAPE, true)};
+                SendInput(2, esc, sizeof(INPUT));
+            }
             handled = targets;
         }
     }
@@ -245,7 +262,7 @@ int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const
 int runMode(const fs::path &exe, const fs::path &work, const fs::path &log, const Mode &mode)
 {
     return runDuo(
-        exe, work, log, mode.name, false, [&](int x, int y) { inject(mode, x, y); },
+        exe, work, log, mode.name, nullptr, [&](int x, int y) { inject(mode, x, y); },
         [&](const std::string &rest) {
             return (rest.find(" opened ") != std::string::npos) == mode.expectOpen;
         });
@@ -256,17 +273,33 @@ int runPopupMode(const fs::path &exe, const fs::path &work, const fs::path &log,
                  const PopupMode &mode)
 {
     return runDuo(
-        exe, work, log, mode.name, true, [&](int x, int y) { injectPopup(mode, x, y); },
+        exe, work, log, mode.name, mode.closeBy ? mode.closeBy : L"1",
+        [&](int x, int y) { injectPopup(mode, x, y); },
         [&](const std::string &rest) {
             std::istringstream in(rest);
             std::string name, where, popup, state;
             in >> name >> where >> popup >> state;
+            const auto endsWith = [&](const char *end) {
+                const std::string tail = end;
+                return name.size() > tail.size()
+                       && name.compare(name.size() - tail.size(), tail.size(), tail) == 0;
+            };
             // In the "All tabs" list a left click (with or without Ctrl, Shift) only switches
             // to the tab; the middle button does nothing there (as before 016-fix-1).
             if (name.rfind("alltabs", 0) == 0) {
                 if (mode.middle)
                     return where == "nothing";
                 return where == "switched" && popup == "popup" && state == "closed";
+            }
+            if (mode.closeBy) {
+                // A tab behind keeps the popup open: the first folder, then a second one from
+                // the same open popup; then Esc or a click outside closes it and does nothing
+                // else (still the same two tabs behind, the same tab active).
+                if (endsWith("-second"))
+                    return where == "behind2" && state == "open";
+                if (endsWith("-close"))
+                    return where == "behind2" && state == "closed";
+                return where == mode.expect && state == "open";
             }
             return where == mode.expect && popup == "popup" && state == "closed";
         });
@@ -300,6 +333,7 @@ int wmain(int argc, wchar_t **argv)
     const fs::path folder = work / L"folder";
     fs::create_directories(folder / L"target" / L"inner");
     fs::create_directories(folder / L"another");
+    fs::create_directories(folder / L"third"); // the second folder from one open drop-down
     fs::path deep = folder / L"target" / L"inner"; // the « cases: long names hide the first segments
     for (int i = 1; i <= 4; ++i)
         deep /= L"long-name-to-hide-segments-" + std::to_wstring(i);

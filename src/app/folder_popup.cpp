@@ -6,10 +6,13 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
+
+#include "popup_replay.h"
 
 #include <algorithm>
 #include <vector>
@@ -21,12 +24,56 @@ namespace {
 constexpr int kMaxRows = 20;
 constexpr int kMinimumWidth = 160; // logical pixels
 constexpr int kMeasuredNames = 64; // the longest names (by characters) that are measured
+constexpr int kOpenedMarkRoom = 12; // logical pixels at the right edge for the dot of a row
+                                    // opened in a tab behind
 
-// The marked folder (the next segment of the current path) in bold.
+// The marked folder (the next segment of the current path) in bold; a folder already opened
+// in a tab behind from this open of the list: a small dot at the right edge, painted (no
+// font glyph: a character missing in the UI font costs the full font scan).
 class MarkedDelegate : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    MarkedDelegate(const QSet<QString> *openedBehind, QObject *parent)
+        : QStyledItemDelegate(parent)
+        , m_openedBehind(openedBehind)
+    {
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        const QString path = index.data(core::FolderDropDown::PathRole).toString();
+        if (!m_openedBehind->contains(path)) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        // The row's panel over the full width, the name left of the dot.
+        QStyleOptionViewItem panel(option);
+        initStyleOption(&panel, index);
+        panel.text.clear();
+        panel.icon = {};
+        const QWidget *widget = option.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawPrimitive(QStyle::PE_PanelItemViewItem, &panel, painter, widget);
+        QStyleOptionViewItem name(option);
+        name.rect.adjust(0, 0, -kOpenedMarkRoom, 0);
+        QStyledItemDelegate::paint(painter, name, index);
+
+        const bool selected = option.state & QStyle::State_Selected;
+        QColor color = option.palette.color(selected ? QPalette::HighlightedText
+                                                     : QPalette::PlaceholderText);
+        if (selected)
+            color.setAlphaF(0.7f);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(color);
+        const qreal radius = 2.5;
+        painter->drawEllipse(QPointF(option.rect.right() - kOpenedMarkRoom / 2.0 + 1,
+                                     QRectF(option.rect).center().y()),
+                             radius, radius);
+        painter->restore();
+    }
 
 protected:
     void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
@@ -35,6 +82,9 @@ protected:
         if (index.data(core::FolderDropDown::IsMarkedRole).toBool())
             option->font.setBold(true);
     }
+
+private:
+    const QSet<QString> *m_openedBehind;
 };
 
 } // namespace
@@ -59,7 +109,7 @@ FolderPopup::FolderPopup(std::unique_ptr<core::FolderDropDown> dropDown, QWidget
     m_message->setMargin(4);
     m_list = new QListView(this);
     m_list->setModel(m_dropDown.get());
-    m_list->setItemDelegate(new MarkedDelegate(m_list));
+    m_list->setItemDelegate(new MarkedDelegate(&m_openedBehind, m_list));
     m_list->setUniformItemSizes(true);
     m_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -155,6 +205,13 @@ void FolderPopup::activate(int row, OpenIn openIn)
     const QString path = m_dropDown->pathAt(row);
     if (path.isEmpty() || m_activated)
         return;
+    if (openIn == OpenIn::NewTabBehind) {
+        // The list stays open for the next folder; the row gets its dot.
+        m_openedBehind.insert(path);
+        m_list->viewport()->update();
+        emit activated(path, openIn);
+        return;
+    }
     m_activated = true;
     close();
     emit activated(path, openIn);
@@ -186,7 +243,8 @@ void FolderPopup::updateSize()
         for (std::size_t i = 0; i < measured; ++i)
             longest = std::max(longest, boldMetrics.horizontalAdvance(m_dropDown->nameAt(rows[i])));
         const int scrollBar = total > kMaxRows ? m_list->verticalScrollBar()->sizeHint().width() : 0;
-        m_listWidth = longest + 24 + scrollBar; // measured once, with all the names
+        // Measured once, with all the names; room for the dot of a folder opened behind.
+        m_listWidth = longest + 24 + kOpenedMarkRoom + scrollBar;
         width = std::max(width, m_listWidth);
     }
     if (m_list->isVisible())
@@ -250,7 +308,9 @@ bool FolderPopup::eventFilter(QObject *watched, QEvent *event)
             const QModelIndex index = m_list->indexAt(mouse->position().toPoint());
             if (event->type() == QEvent::MouseButtonPress) {
                 m_pressedRow = index.isValid() ? index.row() : -1;
-                if (index.isValid())
+                // A press that opens a tab behind keeps the selection (the list stays open).
+                if (index.isValid()
+                    && openInFor(button, mouse->modifiers()) != OpenIn::NewTabBehind)
                     m_dropDown->setSelectedRow(index.row());
             } else if (index.isValid() && index.row() == m_pressedRow) {
                 activate(index.row(), openInFor(button, mouse->modifiers()));
@@ -262,6 +322,15 @@ bool FolderPopup::eventFilter(QObject *watched, QEvent *event)
         && handleKey(static_cast<QKeyEvent *>(event)))
         return true;
     return QFrame::eventFilter(watched, event);
+}
+
+void FolderPopup::mousePressEvent(QMouseEvent *event)
+{
+    // A click outside closes the list and does nothing else (not also a tab switch or a row
+    // selection under it): the list may have opened tabs behind by then.
+    if (!rect().contains(event->position().toPoint()))
+        dropReplayOf(*event);
+    QFrame::mousePressEvent(event); // closes the popup on a press outside
 }
 
 void FolderPopup::hideEvent(QHideEvent *event)

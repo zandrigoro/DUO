@@ -12,6 +12,8 @@ qt_add_executable(duo
     file_list_view.cpp
     folder_popup.h
     folder_popup.cpp
+    popup_replay.cpp
+    popup_replay.h
     folder_tree_view.h
     folder_tree_view.cpp
     column_menu.h

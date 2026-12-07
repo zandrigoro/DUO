@@ -6,6 +6,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QScreen>
 #include <QTimer>
 
 #include <chrono>
@@ -21,6 +22,7 @@
 #include "main_window.h"
 #include "pane_widget.h"
 #include "segment_bar.h"
+#include "tab_bar.h"
 #include "tab_list_popup.h"
 
 namespace duo::app {
@@ -153,7 +155,16 @@ public:
                 log("navigated", QStringLiteral("%1 %2").arg(QLatin1String(sideName(m_caseSide)), path));
             }
         });
+        // Every target must be on the screen: Windows may place a new window partly off it.
+        if (const QScreen *screen = m_window.screen()) {
+            const QRect area = screen->availableGeometry();
+            if (!area.contains(m_window.frameGeometry()))
+                m_window.move(area.topLeft() + QPoint(20, 20));
+        }
         m_popups = qEnvironmentVariableIsSet("DUO_CLICK_PROBE_POPUPS");
+        m_closeBy = qEnvironmentVariable("DUO_CLICK_PROBE_POPUPS");
+        if (m_closeBy != QLatin1String("esc") && m_closeBy != QLatin1String("outside"))
+            m_closeBy.clear();
         QTimer::singleShot(500, this, [this] { m_popups ? runPopupCase(0) : runCase(0); });
     }
 
@@ -330,6 +341,34 @@ private:
         QTimer::singleShot(400, this, [this, i] { openPopup(i); });
     }
 
+    // A point to click in a popup (global, device pixels) and the folder it opens.
+    struct PopupTarget
+    {
+        QPoint point;
+        QString path;
+    };
+
+    static QPoint devicePoint(QWidget *in, const QPoint &global)
+    {
+        const qreal ratio = in->devicePixelRatioF();
+        return {qRound(global.x() * ratio), qRound(global.y() * ratio)};
+    }
+
+    static QPoint rowPoint(QListView *list, const QModelIndex &index)
+    {
+        const QRect rect = list->visualRect(index);
+        const QPoint local(rect.left() + std::min(rect.width() / 2, 40), rect.center().y());
+        return devicePoint(list, list->viewport()->mapToGlobal(local));
+    }
+
+    void skipCase(int i, const char *why)
+    {
+        log("result", QStringLiteral("%1 no_target (%2)")
+                          .arg(QLatin1String(popupCases()[static_cast<std::size_t>(i)].name),
+                               QLatin1String(why)));
+        runPopupCase(i + 1);
+    }
+
     void openPopup(int i)
     {
         const PopupCase &c = popupCases()[static_cast<std::size_t>(i)];
@@ -338,41 +377,31 @@ private:
         const QList<core::AddressSegment> segments = pane->navigator().segments();
         if (c.kind == PopupKind::AllTabs) {
             pane->showAllTabs(); // as a press on ▾
-            m_expected.clear();
             QTimer::singleShot(300, this, [this, i, pane] {
                 TabListPopup *popup = pane->tabListPopup();
                 auto *list = popup ? popup->findChild<QListView *>() : nullptr;
-                if (!list || list->model()->rowCount() < 2) {
-                    log("result", QStringLiteral("%1 no_target (no list)")
-                                      .arg(QLatin1String(popupCases()[static_cast<std::size_t>(i)].name)));
-                    runPopupCase(i + 1);
-                    return;
-                }
-                const QRect rect = list->visualRect(list->model()->index(0, 0));
-                const QPoint local(rect.left() + std::min(rect.width() / 2, 40), rect.center().y());
-                publishPopupTarget(i, list->viewport()->mapToGlobal(local), list);
+                if (!list || list->model()->rowCount() < 2)
+                    return skipCase(i, "no list");
+                publishPopupTarget(i, {rowPoint(list, list->model()->index(0, 0)), {}}, {});
             });
             return;
         }
         if (c.kind == PopupKind::Overflow) {
             const int hidden = std::min<int>(bar->hiddenCount(), static_cast<int>(segments.size()));
-            if (hidden <= 0) {
-                log("result", QStringLiteral("%1 no_target (nothing hidden)").arg(QLatin1String(c.name)));
-                runPopupCase(i + 1);
-                return;
-            }
+            if (hidden < 2)
+                return skipCase(i, "fewer than 2 hidden");
             emit bar->overflowPressed(); // as a press on «
-            m_expected = segments[hidden - 1].path; // the last hidden segment
-            QTimer::singleShot(300, this, [this, i, hidden] {
+            QTimer::singleShot(300, this, [this, i, hidden, segments] {
                 auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-                if (!menu || menu->actions().size() < hidden) {
-                    log("result", QStringLiteral("%1 no_target (no menu)")
-                                      .arg(QLatin1String(popupCases()[static_cast<std::size_t>(i)].name)));
-                    runPopupCase(i + 1);
-                    return;
-                }
-                const QRect rect = menu->actionGeometry(menu->actions()[hidden - 1]);
-                publishPopupTarget(i, menu->mapToGlobal(rect.center()), menu);
+                if (!menu || menu->actions().size() < hidden)
+                    return skipCase(i, "no menu");
+                const auto at = [&](int item) {
+                    const QRect rect = menu->actionGeometry(menu->actions()[item]);
+                    return PopupTarget{devicePoint(menu, menu->mapToGlobal(rect.center())),
+                                       segments[item].path};
+                };
+                // The last hidden segment, then the one before it.
+                publishPopupTarget(i, at(hidden - 1), at(hidden - 2));
             });
             return;
         }
@@ -381,13 +410,9 @@ private:
             if (QDir::cleanPath(segments[s].path) == m_work)
                 segment = s;
         }
-        if (segment < 0) {
-            log("result", QStringLiteral("%1 no_target (no segment)").arg(QLatin1String(c.name)));
-            runPopupCase(i + 1);
-            return;
-        }
+        if (segment < 0)
+            return skipCase(i, "no segment");
         emit bar->arrowPressed(segment); // as a press on the arrow after the work folder
-        m_expected = m_work + QStringLiteral("/target");
         waitDropDown(i, 0);
     }
 
@@ -396,54 +421,93 @@ private:
         const PopupCase &c = popupCases()[static_cast<std::size_t>(i)];
         FolderPopup *popup = m_window.pane(c.side)->folderPopup();
         auto *list = popup ? popup->findChild<QListView *>() : nullptr;
-        QModelIndex target;
+        QModelIndex first;
+        QModelIndex second;
         if (list && list->isVisible()) {
             for (int row = 0; row < list->model()->rowCount(); ++row) {
                 const QModelIndex at = list->model()->index(row, 0);
                 if (at.data().toString() == QLatin1String("target"))
-                    target = at;
+                    first = at;
+                else if (at.data().toString() == QLatin1String("third"))
+                    second = at;
             }
         }
-        if (!target.isValid()) {
-            if (tries < 100) {
+        if (!first.isValid() || !second.isValid()) {
+            if (tries < 100)
                 QTimer::singleShot(50, this, [this, i, tries] { waitDropDown(i, tries + 1); });
-            } else {
-                log("result", QStringLiteral("%1 no_target (no drop-down row)").arg(QLatin1String(c.name)));
-                runPopupCase(i + 1);
-            }
+            else
+                skipCase(i, "no drop-down rows");
             return;
         }
-        QTimer::singleShot(300, this, [this, i, list, target] {
-            const QRect rect = list->visualRect(target);
-            const QPoint local(rect.left() + std::min(rect.width() / 2, 40), rect.center().y());
-            publishPopupTarget(i, list->viewport()->mapToGlobal(local), list);
+        QTimer::singleShot(300, this, [this, i, list, first, second] {
+            publishPopupTarget(i, {rowPoint(list, first), m_work + QStringLiteral("/target")},
+                               {rowPoint(list, second), m_work + QStringLiteral("/third")});
         });
     }
 
-    void publishPopupTarget(int i, const QPoint &global, QWidget *in)
+    // Step 1: the tool clicks `first` with its mode. When the mode keeps the popup open (a tab
+    // behind: DUO_CLICK_PROBE_POPUPS is "esc" or "outside"), step 2: it clicks `second` in the
+    // same open popup, and step 3 closes the popup with Esc or with a plain click outside it,
+    // on the tab after the active one in the tab row (if that click went through too, that
+    // tab would become active).
+    void publishPopupTarget(int i, const PopupTarget &first, const PopupTarget &second)
     {
         const PopupCase &c = popupCases()[static_cast<std::size_t>(i)];
         m_tabsBefore = static_cast<int>(m_state.tabs(c.side).size());
         m_activeBefore = m_state.activeTabIndex(c.side);
         m_folderBefore = core::activeFolderPath(m_state.pane(c.side));
-        const qreal ratio = in->devicePixelRatioF();
-        log("target", QStringLiteral("%1 %2 %3").arg(QLatin1String(c.name))
-                          .arg(qRound(global.x() * ratio))
-                          .arg(qRound(global.y() * ratio)));
-        QTimer::singleShot(1500, this, [this, i] {
-            const PopupCase &now = popupCases()[static_cast<std::size_t>(i)];
-            log("result", QStringLiteral("%1 %2 popup %3 expected %4")
-                              .arg(QLatin1String(now.name), whereOpened(now.side),
-                                   QLatin1String(QApplication::activePopupWidget() ? "open" : "closed"),
-                                   m_expected));
-            runPopupCase(i + 1);
+        m_allTabsCase = c.kind == PopupKind::AllTabs;
+        m_openedBehind.clear();
+        m_expected = first.path;
+        const QString name = QLatin1String(c.name);
+        log("target", QStringLiteral("%1 %2 %3").arg(name).arg(first.point.x()).arg(first.point.y()));
+        QTimer::singleShot(1500, this, [this, i, second, name] {
+            const QString where = logPopupResult(name);
+            const bool stepTwo = !m_closeBy.isEmpty() && !m_allTabsCase
+                                 && where == QLatin1String("behind1")
+                                 && QApplication::activePopupWidget();
+            if (!stepTwo)
+                return runPopupCase(i + 1);
+            m_openedBehind.append(m_expected);
+            m_expected = second.path;
+            log("target", QStringLiteral("%1-second %2 %3").arg(name).arg(second.point.x())
+                              .arg(second.point.y()));
+            QTimer::singleShot(1500, this, [this, i, name] {
+                logPopupResult(name + QStringLiteral("-second"));
+                m_openedBehind.append(m_expected);
+                m_expected.clear();
+                if (m_closeBy == QLatin1String("esc")) {
+                    log("key", name + QStringLiteral("-close"));
+                } else {
+                    const PopupCase &now = popupCases()[static_cast<std::size_t>(i)];
+                    TabBar *tabs = m_window.pane(now.side)->tabBar();
+                    const QRect tab = tabs->tabRect(m_state.activeTabIndex(now.side) + 1);
+                    const QPoint at = devicePoint(tabs, tabs->mapToGlobal(tab.center()));
+                    log("plain", QStringLiteral("%1-close %2 %3").arg(name).arg(at.x()).arg(at.y()));
+                }
+                QTimer::singleShot(1000, this, [this, i, name] {
+                    logPopupResult(name + QStringLiteral("-close"));
+                    runPopupCase(i + 1);
+                });
+            });
         });
     }
 
-    // Where the expected folder was opened, from the tabs of `side` before and after:
-    // "current" (the same tab), "behind" (a new inactive tab after the active one), "front"
-    // (a new active tab), "switched" (the first tab became active: the All tabs cases),
-    // "nothing" or "other".
+    QString logPopupResult(const QString &name)
+    {
+        const QString where = whereOpened(m_caseSide);
+        log("result", QStringLiteral("%1 %2 popup %3 expected %4")
+                          .arg(name, where,
+                               QLatin1String(QApplication::activePopupWidget() ? "open" : "closed"),
+                               m_expected.isEmpty() ? QStringLiteral("-") : m_expected));
+        return where;
+    }
+
+    // Where the folders were opened, from the tabs of `side` before the case and now:
+    // "current" (m_expected in the same tab), "behind<k>" (the k folders of m_openedBehind and
+    // m_expected in new inactive tabs after the active one, the newest first), "front"
+    // (m_expected in a new active tab), "switched" (the first tab became active: the All tabs
+    // cases), "nothing" or "other".
     QString whereOpened(PaneSide side) const
     {
         const std::vector<core::Tab> &tabs = m_state.tabs(side);
@@ -451,24 +515,33 @@ private:
         const int active = m_state.activeTabIndex(side);
         const QString folder = core::activeFolderPath(m_state.pane(side));
         const auto folderOfTab = [&](int at) {
+            if (at < 0 || at >= count)
+                return QString();
             const auto *target = tabs[static_cast<std::size_t>(at)].target().as<core::FolderTarget>();
             return target ? target->path : QString();
         };
-        if (m_expected.isEmpty() && count == m_tabsBefore && active == 0 && m_activeBefore != 0)
+        if (m_allTabsCase && count == m_tabsBefore && active == 0 && m_activeBefore != 0)
             return QStringLiteral("switched");
+        QStringList opened = m_openedBehind;
+        if (!m_expected.isEmpty())
+            opened.append(m_expected);
         if (count == m_tabsBefore && active == m_activeBefore) {
-            if (folder == m_expected)
+            if (!m_expected.isEmpty() && folder == m_expected)
                 return QStringLiteral("current");
             if (folder == m_folderBefore)
                 return QStringLiteral("nothing");
         }
-        if (count == m_tabsBefore + 1) {
-            if (active == m_activeBefore && folder == m_folderBefore
-                && folderOfTab(active + 1) == m_expected)
-                return QStringLiteral("behind");
-            if (active == m_activeBefore + 1 && folder == m_expected)
-                return QStringLiteral("front");
+        const int added = count - m_tabsBefore;
+        if (added >= 1 && added == opened.size() && active == m_activeBefore
+            && folder == m_folderBefore) {
+            bool all = true;
+            for (int k = 1; k <= added; ++k)
+                all = all && folderOfTab(active + k) == opened[added - k];
+            if (all)
+                return QStringLiteral("behind%1").arg(added);
         }
+        if (added == 1 && active == m_activeBefore + 1 && folder == m_expected)
+            return QStringLiteral("front");
         return QStringLiteral("other(tabs %1->%2 active %3->%4 folder %5)")
             .arg(m_tabsBefore).arg(count).arg(m_activeBefore).arg(active).arg(folder);
     }
@@ -483,6 +556,9 @@ private:
     QString m_lastPath;
     int m_navigations = 0;
     bool m_popups = false;
+    QString m_closeBy; // "esc" or "outside": the mode keeps the popup open (DUO_CLICK_PROBE_POPUPS)
+    bool m_allTabsCase = false;
+    QStringList m_openedBehind; // folders opened behind in this case so far, oldest first
     QString m_expected;
     QString m_folderBefore;
     int m_tabsBefore = 0;
