@@ -3,6 +3,7 @@
 #include "duo/core/folders/folder_read_result.h"
 #include "duo/core/folders/folder_source.h"
 #include "duo/core/folders/folder_source_registry.h"
+#include "duo/core/platform/folder_watcher.h"
 #include "duo/core/tree/folder_tree_roots.h"
 
 #include <QAbstractItemModel>
@@ -11,9 +12,11 @@
 #include <QLocale>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace duo::core {
@@ -44,8 +47,15 @@ struct TreeRead
 // setShowHidden(). Links (symbolic links, junctions) are marked (IsLinkRole); a link that
 // leads back to one of its own ancestors is never followed (no loops).
 //
-// Expanding a collapsed node reads it again (no watching of the file system yet); children
-// that are still there keep their own expanded branches.
+// Expanding a collapsed node reads it again; children that are still there keep their own
+// expanded branches.
+//
+// Watching (task 015): the expanded nodes that are shown (all their ancestors expanded) are
+// watched (platform::FolderWatcher), the first kMaxWatches of them in tree order; the others
+// are read again when expanded again. A hint re-reads the node kCoalesceMs later (one re-read
+// for any number of hints in that time; a node that is being read is read once more after
+// it). A re-read is merged by difference: rows are removed and inserted, nodes that stay keep
+// their expanded branches, the selection stays on its node, the view keeps its scrolling.
 //
 // Following the current folder (followPath) reads the levels it needs, then expands the path
 // to the folder, selects it and asks the view to scroll it into view; other branches stay
@@ -84,6 +94,9 @@ public:
         QString downloads;
         QString reading; // the placeholder
     };
+
+    static constexpr int kMaxWatches = 64;
+    static constexpr int kCoalesceMs = 300;
 
     explicit FolderTreeModel(const FolderSourceRegistry &registry, QObject *parent = nullptr);
     ~FolderTreeModel() override;
@@ -131,6 +144,11 @@ public:
     // Number of reads started so far (tests).
     int readsStarted() const { return m_readsStarted; }
 
+    // How folders are watched (default: platform::createFolderWatcher). For tests.
+    void setWatcherFactory(platform::FolderWatcherFactory factory);
+    // The watched folders, in tree order (tests).
+    QStringList watchedPaths() const;
+
     QModelIndex index(int row, int column, const QModelIndex &parent = {}) const override;
     QModelIndex parent(const QModelIndex &child) const override;
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -174,6 +192,10 @@ private:
     // Cancels the reads of `node` and its descendants and forgets pointers to them.
     void forgetSubtree(Node *node);
     void setExpandedFlag(Node *node, bool expanded, bool reread);
+    // Watches the shown expanded nodes (see the class comment) and no others.
+    void updateWatches();
+    void onWatchHint(Node *node);
+    void rereadHinted();
 
     void runWalks();
     // Returns true when the walk is finished (done or not possible).
@@ -199,6 +221,12 @@ private:
     };
     std::unordered_map<Node *, PendingRead> m_reads;
     int m_readsStarted = 0;
+
+    platform::FolderWatcherFactory m_watcherFactory;
+    std::unordered_map<Node *, std::unique_ptr<platform::FolderWatcher>> m_watches;
+    std::unordered_set<Node *> m_brokenWatches; // failed: watched anew after the next read
+    std::unordered_set<Node *> m_hinted;        // to be read again
+    QTimer m_hintTimer;
 
     std::vector<Walk> m_walks;
     bool m_runningWalks = false;

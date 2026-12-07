@@ -1,6 +1,7 @@
 #pragma once
 
 #include "duo/core/folders/folder_item.h"
+#include "duo/core/list/folder_refresh.h"
 #include "duo/core/model/view_state.h"
 
 #include <QAbstractTableModel>
@@ -92,6 +93,7 @@ QString formatAttributes(const ItemAttributes &attributes);
 // ascending. Attributes sort by their shown text.
 // Name sorts by the shown name, ties by extension; Ext ties by name.
 // Sort and filter changes reset the model; the focused item is kept (focusedRow()).
+// A re-read of the same folder is merged in by difference (applyRefresh): no reset.
 class FileListModel : public QAbstractTableModel
 {
     Q_OBJECT
@@ -115,6 +117,20 @@ public:
     void setListing(PreparedListing listing, const QString &focusName = {},
                     Qt::CaseSensitivity nameCase = Qt::CaseSensitive);
     void clear();
+
+    // Merges a new read of the shown folder: `diff` compares `listing` with the items now held
+    // (diffListings(items(), listing.items)). Removed, added and changed rows are reported as
+    // row removals, insertions and data changes; when the order of the remaining rows changed
+    // too (a changed size while sorted by size, a renamed item), or there are many separate
+    // runs, as one layout change. The sort and the hidden filter stay. Persistent indexes
+    // (the views' current row and scroll anchor) follow their items. The focused item stays
+    // focused; when it is gone, the next remaining item below it is focused (else the one
+    // above). Nothing at all happens when the diff has no change. Emits refreshed() at the end
+    // of a real change.
+    void applyRefresh(PreparedListing listing, const ListingDiff &diff);
+
+    // The items of the shown folder (all of them, hidden ones too), in read order.
+    const QList<FolderItem> &items() const { return m_listing.items; }
 
     SortState sortState() const { return m_sort; }
     void setSort(const SortState &sort);
@@ -144,10 +160,16 @@ public:
 signals:
     // The focus was moved by focusItemNamed() (not by a reset); the views show it.
     void focusMoved();
+    // applyRefresh() changed the rows. The views put their current row on focusedRow()
+    // without scrolling.
+    void refreshed();
 
 private:
     int shownItemNamed(const QString &name, Qt::CaseSensitivity nameCase) const;
     void rebuildRows();
+    // The shown rows of the first `count` items of `listing`, sorted; counts the hidden ones.
+    std::vector<int> sortedRows(const PreparedListing &listing, std::size_t count,
+                                qsizetype &hiddenCount) const;
     QString formatTime(const QDateTime &utc) const;
     int itemOfRow(int row) const { return m_rows[static_cast<std::size_t>(row)]; }
 
@@ -157,6 +179,7 @@ private:
     bool m_showHidden = false;
     int m_focusedItem = -1; // item index, not row
     qsizetype m_hiddenCount = 0;
+    bool m_refreshing = false; // inside applyRefresh(): the views do not move the focus
     QLocale m_locale = QLocale::system();
     FileListTexts m_texts;
 };

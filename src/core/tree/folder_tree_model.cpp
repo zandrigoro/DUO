@@ -138,8 +138,11 @@ TreeRead prepareTreeRead(const FolderReadResult &result, const QString &path, bo
 } // namespace
 
 FolderTreeModel::FolderTreeModel(const FolderSourceRegistry &registry, QObject *parent)
-    : QAbstractItemModel(parent), m_registry(registry)
+    : QAbstractItemModel(parent), m_registry(registry), m_watcherFactory(platform::createFolderWatcher)
 {
+    m_hintTimer.setSingleShot(true);
+    m_hintTimer.setInterval(kCoalesceMs);
+    connect(&m_hintTimer, &QTimer::timeout, this, &FolderTreeModel::rereadHinted);
 }
 
 FolderTreeModel::~FolderTreeModel()
@@ -290,6 +293,7 @@ void FolderTreeModel::setRoots(const QList<TreeRoot> &roots)
         m_roots.push_back(std::move(node));
     }
     endResetModel();
+    updateWatches();
     runWalks();
 }
 
@@ -302,6 +306,7 @@ void FolderTreeModel::setShowHidden(bool show)
         refilter(root);
     if (m_selected && !indexOf(m_selected).isValid())
         emit selectionChanged();
+    updateWatches();
 }
 
 std::vector<FolderTreeModel::Node *> FolderTreeModel::filtered(const Node *node) const
@@ -400,6 +405,9 @@ void FolderTreeModel::forgetSubtree(Node *node)
         m_selected = nullptr;
     if (m_currentRoot == node)
         m_currentRoot = nullptr;
+    m_watches.erase(node);
+    m_brokenWatches.erase(node);
+    m_hinted.erase(node);
     for (const auto &child : node->all)
         forgetSubtree(child.get());
 }
@@ -466,6 +474,9 @@ void FolderTreeModel::onReadFinished(Node *node)
         read = future.takeResult();
     const QString path = node->path;
     applyRead(node, std::move(read));
+    updateWatches();
+    if (m_hinted.count(node) && !m_hintTimer.isActive())
+        m_hintTimer.start(); // hints came while it was read
     emit readFinished(path);
     runWalks();
 }
@@ -539,9 +550,95 @@ void FolderTreeModel::setExpandedFlag(Node *node, bool expanded, bool reread)
         node->expanded = expanded;
         emit expandedChanged(indexOf(node), expanded);
         emit expandedPathsChanged();
+        updateWatches();
     }
     if (expanded && reread)
         startRead(node);
+}
+
+void FolderTreeModel::setWatcherFactory(platform::FolderWatcherFactory factory)
+{
+    m_watcherFactory = std::move(factory);
+    m_watches.clear();
+    m_brokenWatches.clear();
+    updateWatches();
+}
+
+QStringList FolderTreeModel::watchedPaths() const
+{
+    QStringList paths;
+    const std::function<void(const Node *)> visit = [&](const Node *node) {
+        if (m_watches.count(const_cast<Node *>(node)))
+            paths.append(node->path);
+        for (const auto &child : node->all)
+            visit(child.get());
+    };
+    for (const Node *root : m_rootRows)
+        visit(root);
+    return paths;
+}
+
+void FolderTreeModel::updateWatches()
+{
+    // The shown expanded nodes that have been read, in tree order.
+    std::vector<Node *> wanted;
+    const std::function<void(Node *)> visit = [&](Node *node) {
+        if (static_cast<int>(wanted.size()) >= kMaxWatches || !node->expanded)
+            return;
+        if (node->readOnce)
+            wanted.push_back(node);
+        for (Node *child : node->shown)
+            visit(child);
+    };
+    for (Node *root : m_rootRows)
+        visit(root);
+
+    const std::unordered_set<Node *> keep(wanted.begin(), wanted.end());
+    for (auto it = m_watches.begin(); it != m_watches.end();) {
+        if (!keep.count(it->first) || m_brokenWatches.count(it->first))
+            it = m_watches.erase(it);
+        else
+            ++it;
+    }
+    m_brokenWatches.clear();
+    if (!m_watcherFactory)
+        return;
+    for (Node *node : wanted) {
+        if (m_watches.count(node))
+            continue;
+        std::unique_ptr<platform::FolderWatcher> watcher = m_watcherFactory(node->path);
+        if (!watcher)
+            continue;
+        connect(watcher.get(), &platform::FolderWatcher::changed, this,
+                [this, node] { onWatchHint(node); });
+        connect(watcher.get(), &platform::FolderWatcher::failed, this, [this, node] {
+            m_brokenWatches.insert(node);
+            onWatchHint(node);
+        });
+        m_watches.emplace(node, std::move(watcher));
+    }
+}
+
+void FolderTreeModel::onWatchHint(Node *node)
+{
+    m_hinted.insert(node);
+    if (!m_hintTimer.isActive())
+        m_hintTimer.start();
+}
+
+void FolderTreeModel::rereadHinted()
+{
+    // One at a time: a read may end at once and drop other nodes. A node being read stays
+    // hinted: it is read once more when that read is done.
+    for (;;) {
+        const auto it = std::find_if(m_hinted.begin(), m_hinted.end(),
+                                     [](const Node *node) { return !node->reading; });
+        if (it == m_hinted.end())
+            return;
+        Node *node = *it;
+        m_hinted.erase(it);
+        startRead(node);
+    }
 }
 
 void FolderTreeModel::expand(const QModelIndex &index)
