@@ -1,6 +1,6 @@
 # 019: Small polish: tighter place rows, full path tooltip, check marks in Settings
 
-Status: todo
+Status: done (PR #52, accepted 2026-12-08)
 Roadmap item: polish of C3-C5 (author's manual check of 018, 2026-12-08), before C6.
 Depends on: 018 (PR #46)
 
