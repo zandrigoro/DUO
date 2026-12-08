@@ -1,0 +1,92 @@
+#pragma once
+
+#include <QString>
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace duo::core::platform {
+
+// What copying the data of one file gave.
+enum class CopyStatus {
+    Copied,
+    Cancelled,   // the block callback asked to stop; the target is left for the caller
+    ReadFailed,  // the source could not be opened or read
+    WriteFailed, // the target could not be created or written (no access, disk full)
+};
+
+struct CopyResult
+{
+    CopyStatus status = CopyStatus::Copied;
+    qint64 bytes = 0;       // bytes written
+    qint64 sourceBytes = 0; // the size of the source when it was opened
+    QString detail;         // the system's text for a failure
+};
+
+// Called after each block with the bytes of that block; false stops the copy. Pause is a
+// callback that does not return until the copy may go on.
+using CopyBlockCallback = std::function<bool(qint64 bytes)>;
+
+// The file system calls of the transfer queue (task 020). The engine is the same on every OS;
+// what differs (attributes, links, replacing a file) is here.
+class TransferFileSystem
+{
+public:
+    virtual ~TransferFileSystem() = default;
+
+    // The identity of the volume that holds the existing `path`: two paths with the same id
+    // are on one volume (a move between them is a rename). Empty when unknown.
+    virtual QString volumeId(const QString &path) = 0;
+    // Bytes the current user may still write on the volume of `folder`; empty when unknown.
+    virtual std::optional<qint64> freeBytes(const QString &folder) = 0;
+
+    // Copies the data of the file `source` into the new file `target` (it must not exist),
+    // block by block, then gives `target` the modification time and the attributes of
+    // `source` (Windows: read-only, hidden, system, archive; Linux, macOS: permissions).
+    // On a failure or a stop, `target` may be left (the caller removes it).
+    virtual CopyResult copyFile(const QString &source, const QString &target,
+                                const CopyBlockCallback &onBlock) = 0;
+    // Creates the folder `path` (its parent exists).
+    virtual bool createFolder(const QString &path, QString *detail) = 0;
+    // Gives the folder `target` the modification time and the attributes of `source`.
+    virtual void copyFolderMetadata(const QString &source, const QString &target) = 0;
+    // Creates at `link` a symbolic link with the same target as the link `source` (the link
+    // is copied, never followed).
+    virtual bool copySymbolicLink(const QString &source, const QString &link, QString *detail) = 0;
+    // Renames `from` to `to` on the same volume; never replaces: fails when `to` exists.
+    virtual bool rename(const QString &from, const QString &to, QString *detail) = 0;
+    // Renames the file `from` to `to` on the same volume, replacing the file `to` in one step.
+    virtual bool replace(const QString &from, const QString &to, QString *detail) = 0;
+    // Removes a file or a symbolic link (also a read-only one).
+    virtual bool removeFile(const QString &path, QString *detail) = 0;
+    // Removes an empty folder.
+    virtual bool removeFolder(const QString &path, QString *detail) = 0;
+};
+
+// The local disks of this OS. Virtual, so tests can put a fake volume boundary or a fake free
+// space in front of it.
+class LocalTransferFileSystem : public TransferFileSystem
+{
+public:
+    static constexpr qint64 kDefaultBlockBytes = 1024 * 1024;
+
+    explicit LocalTransferFileSystem(qint64 blockBytes = kDefaultBlockBytes);
+
+    QString volumeId(const QString &path) override;
+    std::optional<qint64> freeBytes(const QString &folder) override;
+    CopyResult copyFile(const QString &source, const QString &target,
+                        const CopyBlockCallback &onBlock) override;
+    bool createFolder(const QString &path, QString *detail) override;
+    void copyFolderMetadata(const QString &source, const QString &target) override;
+    bool copySymbolicLink(const QString &source, const QString &link, QString *detail) override;
+    bool rename(const QString &from, const QString &to, QString *detail) override;
+    bool replace(const QString &from, const QString &to, QString *detail) override;
+    bool removeFile(const QString &path, QString *detail) override;
+    bool removeFolder(const QString &path, QString *detail) override;
+
+private:
+    qint64 m_blockBytes;
+};
+
+} // namespace duo::core::platform

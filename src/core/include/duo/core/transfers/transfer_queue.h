@@ -1,0 +1,114 @@
+#pragma once
+
+#include "duo/core/platform/transfer_file_system.h"
+#include "duo/core/transfers/transfer_types.h"
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QTimer>
+
+#include <memory>
+#include <vector>
+
+namespace duo::core {
+
+namespace transfers_detail {
+struct TransferShared;
+struct TransferTask;
+} // namespace transfers_detail
+
+// The background transfer queue (task 020, inventory sections 5 and 12): one per app, shared
+// by every window. A copy or a move becomes a task; tasks run one at a time in the order they
+// were added, each on its own worker thread, so the window never waits. "One at a time" means
+// one *running*: a task that waits for a decision or is paused lets the next one start.
+// A task answered or resumed goes on at once.
+//
+// Files are written safely: into "<name>.duo-<random>.tmp" in the target folder, the size
+// checked, then renamed to the final name (Replace swaps it in only when it is complete).
+// Pause and cancel act between data blocks; cancel removes the unfinished temporary file and
+// keeps what was published. A move on one volume is a rename; a move across volumes copies
+// and removes each source after its copy is published. Before the start the totals are
+// counted and the free space is checked; a folder into itself is refused. One object's error
+// does not stop the task: it is kept in failures().
+//
+// The window learns about changes through changed(), at most once per kNotifyMs (never once
+// per file), and reads tasks().
+class TransferQueue : public QObject
+{
+    Q_OBJECT
+
+public:
+    static constexpr int kNotifyMs = 100;
+    static constexpr int kKeptFinished = 20;
+    static constexpr int kTimeLeftAfterMs = 3000;
+
+    // The local disks.
+    explicit TransferQueue(QObject *parent = nullptr);
+    // Another file system (tests: a fake volume boundary or free space).
+    explicit TransferQueue(std::shared_ptr<platform::TransferFileSystem> fs,
+                           QObject *parent = nullptr);
+    // Cancels every task and waits for the workers (each stops at its next block).
+    ~TransferQueue() override;
+
+    // A new task: `sources` (files, folders, links) into `targetFolder`. Returns its id.
+    quint64 add(TransferKind kind, const QStringList &sources, const QString &targetFolder);
+
+    // All tasks in list order: running and queued in their order, finished ones too (at most
+    // kKeptFinished; the oldest goes first).
+    QList<TransferTaskInfo> tasks() const;
+    std::optional<TransferTaskInfo> task(quint64 id) const;
+    // Some task is queued, running, paused or waits for a decision.
+    bool hasActiveTasks() const;
+    int activeTaskCount() const;
+
+    void pause(quint64 id);
+    void resume(quint64 id);
+    // Queued: cancelled at once. Running, paused, waiting: stops at the next block. Failed
+    // (it did not start): removed from the list.
+    void cancel(quint64 id);
+    void cancelAll();
+    // Cancels everything and waits until every worker has stopped (exit during transfers).
+    void cancelAllAndWait();
+    // A queued task goes before the queued task above it.
+    void moveUp(quint64 id);
+    // A finished task with failures runs again with only its failed objects.
+    void retryFailed(quint64 id);
+    // A task that did not start (Failed) is queued again.
+    void retry(quint64 id);
+    // Removes the finished tasks (done, cancelled, failed) from the list.
+    void clearFinished();
+    // The answer to the conflict of a task in DecisionNeeded. False (nothing changes) when the
+    // task does not wait, the choice is not offered for that conflict, or the other name is
+    // not valid or taken (checkNewName).
+    bool answer(quint64 id, const ConflictAnswer &answer);
+
+    // changed() notifications so far (for tests and probes).
+    int notificationCount() const { return m_notifications; }
+
+signals:
+    // Something in tasks() changed. At most once per kNotifyMs.
+    void changed();
+    // A task reached Done, Cancelled or Failed. Delivered with the notification that shows it.
+    void taskFinished(quint64 id);
+
+private:
+    void tick();
+    void ensureTicking();
+    void startNext();
+    void start(transfers_detail::TransferTask &task);
+    void join(transfers_detail::TransferTask &task);
+    void trimFinished();
+    transfers_detail::TransferTask *find(quint64 id);
+    const transfers_detail::TransferTask *find(quint64 id) const;
+
+    std::shared_ptr<platform::TransferFileSystem> m_fs;
+    std::vector<std::unique_ptr<transfers_detail::TransferTask>> m_tasks;
+    quint64 m_nextId = 1;
+    QTimer m_timer;
+    QElapsedTimer m_sinceNotify;
+    bool m_dirty = false;
+    QList<quint64> m_finishedToAnnounce;
+    int m_notifications = 0;
+};
+
+} // namespace duo::core

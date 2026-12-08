@@ -86,6 +86,15 @@ add_library(duo_core STATIC
     navigation/folder_drop_down.cpp
     navigation/short_path.cpp
 
+    # Transfer queue: copy and move in the background, conflicts, safe publish (task 020)
+    include/duo/core/transfers/transfer_types.h
+    include/duo/core/transfers/transfer_names.h
+    include/duo/core/transfers/transfer_queue.h
+    transfers/transfer_names.cpp
+    transfers/transfer_queue.cpp
+    transfers/transfer_worker.h
+    transfers/transfer_worker.cpp
+
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h
     include/duo/core/platform/path_case.h
@@ -105,6 +114,9 @@ add_library(duo_core STATIC
     include/duo/core/platform/folder_watcher.h
     include/duo/core/platform/volume_root.h
     include/duo/core/platform/app_data_folder.h
+    include/duo/core/platform/transfer_file_system.h
+    platform/transfer_os.h
+    platform/local_transfer_file_system.cpp
     platform/platform_os.cpp
     platform/qt_app_data_folder.cpp
     platform/platform_services.cpp
@@ -121,13 +133,15 @@ if(WIN32)
         platform/windows/windows_file_attributes_provider.h
         platform/windows/windows_file_attributes_provider.cpp
         platform/windows/windows_directory_lister.cpp
-        platform/windows/windows_folder_watcher.cpp)
+        platform/windows/windows_folder_watcher.cpp
+        platform/windows/windows_transfer_os.cpp)
 else()
     target_sources(duo_core PRIVATE
         platform/qt_file_attributes_provider.h
         platform/qt_file_attributes_provider.cpp
         platform/qt_directory_lister.cpp
-        platform/qt_folder_watcher.cpp)
+        platform/qt_folder_watcher.cpp
+        platform/unix_transfer_os.cpp)
 endif()
 
 target_include_directories(duo_core PUBLIC include)
