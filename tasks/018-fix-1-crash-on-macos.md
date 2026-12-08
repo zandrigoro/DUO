@@ -1,6 +1,6 @@
 # 018-fix-1: tst_history crashes on macOS
 
-Status: todo
+Status: done (PR #46, accepted 2026-12-08)
 Fixes: task 018 (PR #46). Push to the same branch `task/018-history-journal`; no new pull request.
 
 ## Problem

@@ -1,6 +1,6 @@
 # 018-fix-2: two-line rows (name, path below), path shortening, distinct button icons
 
-Status: todo
+Status: done (PR #46, accepted 2026-12-08)
 Fixes: task 018 (PR #46), after 018-fix-1. Push to the same branch `task/018-history-journal`; no new pull request.
 
 ## Decisions (author, 2026-12-08, after the manual check of 018)
