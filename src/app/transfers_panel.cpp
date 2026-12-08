@@ -2,6 +2,7 @@
 
 #include <QCheckBox>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -11,8 +12,13 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
+#include <QTextDocument>
+#include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 #include "transfer_texts.h"
 
@@ -20,8 +26,9 @@ namespace duo::app {
 
 namespace {
 
-constexpr int kPanelHeight = 260;
-constexpr int kReasonsHeight = 90;
+constexpr int kPanelHeight = 260;      // the usual most: room for about two rows
+constexpr int kWindowShare = 45;       // percent of the window height the panel may take
+constexpr int kReasonsLines = 5;       // more reasons scroll
 
 QString sideText(const core::ConflictSide &side, bool larger, bool newer)
 {
@@ -108,7 +115,6 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     m_reasons = new QPlainTextEdit(this);
     m_reasons->setReadOnly(true);
     m_reasons->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_reasons->setFixedHeight(kReasonsHeight);
     m_reasons->hide();
     layout->addWidget(m_reasons);
 
@@ -127,7 +133,21 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     connect(m_show, &QPushButton::clicked, this, [this] { emit showFolder(m_info.targetFolder); });
     connect(m_cancel, &QPushButton::clicked, this, [this] { m_queue.cancel(m_id); });
     connect(retryFailed, &QPushButton::clicked, this, [this] { m_queue.retryFailed(m_id); });
-    connect(m_reasonsButton, &QPushButton::toggled, m_reasons, &QWidget::setVisible);
+    connect(m_reasonsButton, &QPushButton::toggled, this, [this](bool open) {
+        m_reasons->setVisible(open);
+        m_reasonsButton->setText(open ? tr("Hide reasons") : tr("Show reasons"));
+    });
+}
+
+bool TransferRow::needsDecision() const
+{
+    return m_info.state == core::TransferState::DecisionNeeded && m_info.conflict.has_value();
+}
+
+bool TransferRow::hasProblem() const
+{
+    return m_info.state == core::TransferState::Failed
+           || (core::isFinishedTransferState(m_info.state) && !m_info.failures.isEmpty());
 }
 
 QPushButton *TransferRow::addButton(QLayout *layout, const QString &text)
@@ -178,7 +198,7 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     const qsizetype failedCount = info.failures.size();
     m_failedRow->setVisible(failedCount > 0);
     if (failedCount > 0) {
-        m_failed->setText(TransferTexts::failedCount(failedCount));
+        m_failed->setText(TransferTexts::failedCount(info));
         QStringList lines;
         for (const core::TransferFailure &failure : info.failures) {
             QString line = QDir::toNativeSeparators(failure.item.source) + QStringLiteral(" — ")
@@ -188,9 +208,23 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
             lines << line;
         }
         const QString text = lines.join(QLatin1Char('\n'));
-        if (m_reasons->toPlainText() != text)
+        if (m_reasons->toPlainText() != text) {
             m_reasons->setPlainText(text);
+            // As high as the reasons, up to kReasonsLines; more scroll.
+            const int shown = static_cast<int>(std::min<qsizetype>(lines.size(), kReasonsLines));
+            const int margins = 2 * (m_reasons->frameWidth()
+                                     + static_cast<int>(m_reasons->document()->documentMargin()));
+            const int scrollBar = m_reasons->horizontalScrollBar()->sizeHint().height();
+            m_reasons->setFixedHeight(shown * m_reasons->fontMetrics().lineSpacing() + margins
+                                      + scrollBar);
+        }
+        // Whoever opens the list after a failure wants the reason: shown at once.
+        if (!m_reasonsOpened) {
+            m_reasonsOpened = true;
+            m_reasonsButton->setChecked(true);
+        }
     } else {
+        m_reasonsOpened = false;
         m_reasonsButton->setChecked(false);
     }
 
@@ -232,8 +266,13 @@ void TransferRow::buildConflict(const core::TransferConflict &conflict)
                             sideText(conflict.existing, existingLarger, existingNewer)));
     layout->addWidget(sides);
 
+    // "For all" comes first on the line, so it is seen before a choice is made. Unchecked:
+    // nothing is answered in bulk unless the user asks.
     auto *choices = new QHBoxLayout;
     choices->setSpacing(4);
+    m_forAll = new QCheckBox(tr("For all in this task"), m_conflictBox);
+    choices->addWidget(m_forAll);
+    choices->addSpacing(8);
     for (const core::ConflictChoice choice : core::allowedConflictChoices(conflict.kind)) {
         auto *button = new QPushButton(TransferTexts::choice(choice), m_conflictBox);
         choices->addWidget(button);
@@ -241,9 +280,6 @@ void TransferRow::buildConflict(const core::TransferConflict &conflict)
     }
     choices->addStretch(1);
     layout->addLayout(choices);
-
-    m_forAll = new QCheckBox(tr("For all in this task"), m_conflictBox);
-    layout->addWidget(m_forAll);
 
     m_otherNameRow = new QWidget(m_conflictBox);
     auto *other = new QHBoxLayout(m_otherNameRow);
@@ -297,7 +333,6 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     , m_queue(queue)
 {
     setFrameShape(QFrame::StyledPanel);
-    setFixedHeight(kPanelHeight);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 4, 6, 4);
     layout->setSpacing(4);
@@ -321,6 +356,7 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *content = new QWidget(m_scroll);
     m_rowsLayout = new QVBoxLayout(content);
     m_rowsLayout->setContentsMargins(0, 0, 0, 0);
@@ -334,6 +370,65 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     connect(m_cancelAll, &QPushButton::clicked, &m_queue, &core::TransferQueue::cancelAll);
     connect(m_clear, &QPushButton::clicked, &m_queue, &core::TransferQueue::clearFinished);
     connect(close, &QPushButton::clicked, this, &QWidget::hide);
+    fitHeight();
+}
+
+void TransfersPanel::showEvent(QShowEvent *event)
+{
+    QFrame::showEvent(event);
+    // The share of the window follows the window height.
+    window()->removeEventFilter(this);
+    window()->installEventFilter(this);
+    fitHeight();
+}
+
+bool TransfersPanel::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == window() && event->type() == QEvent::Resize && isVisible())
+        fitHeight();
+    return QFrame::eventFilter(watched, event);
+}
+
+TransferRow *TransfersPanel::firstRow(bool (TransferRow::*test)() const) const
+{
+    for (int i = 0; i < m_rowsLayout->count(); ++i) {
+        auto *row = qobject_cast<TransferRow *>(m_rowsLayout->itemAt(i)->widget());
+        if (row && (row->*test)())
+            return row;
+    }
+    return nullptr;
+}
+
+void TransfersPanel::fitHeight()
+{
+    QWidget *content = m_scroll->widget();
+    content->layout()->activate();
+    const QMargins margins = layout()->contentsMargins();
+    const int chrome = margins.top() + margins.bottom() + 2 * frameWidth()
+                       + layout()->itemAt(0)->sizeHint().height() + layout()->spacing();
+    const int wanted = chrome + content->sizeHint().height();
+    int most = std::max(kPanelHeight, window()->height() * kWindowShare / 100);
+    if (const TransferRow *decision = firstRow(&TransferRow::needsDecision))
+        most = std::max(most, chrome + decision->sizeHint().height());
+    const int height = std::min(wanted, most);
+    if (height != this->height() || minimumHeight() != height)
+        setFixedHeight(height);
+}
+
+void TransfersPanel::scrollToAttention()
+{
+    TransferRow *row = firstRow(&TransferRow::needsDecision);
+    if (!row)
+        row = firstRow(&TransferRow::hasProblem);
+    if (!row)
+        return;
+    // After the layout has placed the rows.
+    QTimer::singleShot(0, this, [this, id = row->id()] {
+        if (TransferRow *target = m_rows.value(id)) {
+            m_scroll->widget()->layout()->activate();
+            m_scroll->ensureWidgetVisible(target, 0, 0);
+        }
+    });
 }
 
 void TransfersPanel::refreshFromQueue()
@@ -373,6 +468,18 @@ void TransfersPanel::refreshFromQueue()
     // Unavailable actions are hidden, not greyed (SPEC).
     m_cancelAll->setVisible(anyActive);
     m_clear->setVisible(anyFinished);
+    fitHeight();
+
+    // A new decision comes into view by itself (with two or more tasks it can be lower down).
+    const TransferRow *decision = firstRow(&TransferRow::needsDecision);
+    const QString shown = decision ? QString::number(decision->id()) + QLatin1Char('|')
+                                         + decision->info().conflict->targetPath
+                                   : QString();
+    if (shown != m_decisionShown) {
+        m_decisionShown = shown;
+        if (decision)
+            scrollToAttention();
+    }
 }
 
 } // namespace duo::app

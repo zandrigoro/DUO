@@ -1,6 +1,7 @@
 #include "transfer_probe.h"
 
 #include <QAbstractItemView>
+#include <QScrollArea>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -17,6 +18,7 @@
 #include <functional>
 
 #include "after_first_paint.h"
+#include "duo/core/window_metrics.h"
 #include "main_window.h"
 #include "transfer_status_button.h"
 #include "transfers_panel.h"
@@ -199,6 +201,8 @@ private:
         QDir().mkpath(data(QStringLiteral("Архів/Фото")));
         QDir().mkpath(data(QStringLiteral("Копія")));
         QDir().mkpath(data(QStringLiteral("no-space")));
+        QDir().mkpath(data(QStringLiteral("Копія 2")));
+        QDir().mkpath(data(QStringLiteral("Копія 3")));
     }
 
     void openList()
@@ -257,19 +261,13 @@ private:
     void scene4()
     {
         m_queue.clearFinished();
-        const quint64 id = m_queue.add(core::TransferKind::Copy,
-                                       {data(QStringLiteral("Документи/unreadable-договір.pdf")),
-                                        data(QStringLiteral("Документи/план.xlsx")),
-                                        data(QStringLiteral("Документи/unreadable-рахунок.pdf"))},
-                                       data(QStringLiteral("Копія")));
-        after(1500, [this, id] {
-            openList();
-            if (TransferRow *row = m_window.transfersPanel()->row(id)) {
-                for (QPushButton *button : row->findChildren<QPushButton *>()) {
-                    if (button->isCheckable())
-                        button->setChecked(true); // "Show reasons"
-                }
-            }
+        m_queue.add(core::TransferKind::Copy,
+                    {data(QStringLiteral("Документи/unreadable-договір.pdf")),
+                     data(QStringLiteral("Документи/план.xlsx")),
+                     data(QStringLiteral("Документи/unreadable-рахунок.pdf"))},
+                    data(QStringLiteral("Копія")));
+        after(1500, [this] {
+            openList(); // the reasons are open by default (020-fix-3)
             after(400, [this] {
                 grab(QStringLiteral("4-failed-files"));
                 scene5();
@@ -287,9 +285,105 @@ private:
             openList();
             after(400, [this] {
                 grab(QStringLiteral("5-not-enough-space"));
-                QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+                scene6();
             });
         });
+    }
+
+    // The smallest window, three tasks, and a conflict in the last row: the whole conflict
+    // row is in view, "For all" before the choices (020-fix-3).
+    void scene6()
+    {
+        m_queue.clearFinished();
+        m_window.transfersPanel()->hide();
+        m_window.showNormal();
+        m_window.resize(core::minimumWindowSize());
+        m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Документи/план.xlsx"))},
+                    data(QStringLiteral("Копія 2")));
+        m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото/відпустка.mp4"))},
+                    data(QStringLiteral("Копія 2")));
+        m_conflict = m_queue.add(core::TransferKind::Copy,
+                                 {data(QStringLiteral("Документи/звіт.docx"))},
+                                 data(QStringLiteral("Архів")));
+        after(1500, [this] {
+            clickBlock();
+            after(600, [this] {
+                checkInView(QStringLiteral("6-conflict-smallest-window"));
+                grab(QStringLiteral("6-conflict-smallest-window"));
+                m_queue.cancelAll();
+                after(800, [this] { scene7(); });
+            });
+        });
+    }
+
+    // "Transfers: something failed" in the block; one click opens the list at the failed
+    // task, its reasons open, though it is below two other tasks.
+    void scene7()
+    {
+        m_queue.clearFinished();
+        m_window.transfersPanel()->hide();
+        m_queue.add(core::TransferKind::Copy,
+                    {data(QStringLiteral("Фото/IMG_0001.jpg"))}, data(QStringLiteral("Копія 3")));
+        m_queue.add(core::TransferKind::Copy,
+                    {data(QStringLiteral("Фото/IMG_0002.jpg"))}, data(QStringLiteral("Копія 3")));
+        m_queue.add(core::TransferKind::Copy,
+                    {data(QStringLiteral("Документи/unreadable-договір.pdf")),
+                     data(QStringLiteral("Документи/звіт.docx"))},
+                    data(QStringLiteral("Копія 3")));
+        after(800, [this] {
+            after(2500, [this] {
+                grab(QStringLiteral("7a-something-failed-block"));
+                clickBlock();
+                after(600, [this] {
+                    checkInView(QStringLiteral("7b-something-failed-opened"));
+                    grab(QStringLiteral("7b-something-failed-opened"));
+                    m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
+                    QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+                });
+            });
+        });
+    }
+
+    void clickBlock()
+    {
+        if (auto *block = m_window.findChild<TransferStatusButton *>())
+            block->click();
+    }
+
+    // Writes to DUO_TRANSFER_SHOTS_LOG whether the row that needs attention is wholly in view.
+    void checkInView(const QString &scene)
+    {
+        const QString path = qEnvironmentVariable("DUO_TRANSFER_SHOTS_LOG");
+        if (path.isEmpty())
+            return;
+        QFile file(path);
+        if (!file.open(QIODevice::Append | QIODevice::Text))
+            return;
+        QTextStream out(&file);
+        TransfersPanel *panel = m_window.transfersPanel();
+        auto *viewport = panel->findChild<QScrollArea *>()->viewport();
+        const QRect view(viewport->mapToGlobal(QPoint(0, 0)), viewport->size());
+        out << scene << " window " << m_window.width() << 'x' << m_window.height()
+            << " panel " << panel->height() << '\n';
+        for (TransferRow *row : panel->findChildren<TransferRow *>()) {
+            if (!row->needsDecision() && !row->hasProblem())
+                continue;
+            const QRect rect(row->mapToGlobal(QPoint(0, 0)), row->size());
+            out << "  row " << row->id() << (row->needsDecision() ? " decision" : " problem")
+                << " in view: " << (view.contains(rect) ? "yes" : "NO");
+            for (QWidget *part : row->findChildren<QWidget *>()) {
+                if (!part->isVisible())
+                    continue;
+                const QRect partRect(part->mapToGlobal(QPoint(0, 0)), part->size());
+                if (!view.contains(partRect))
+                    out << " [cut: " << part->metaObject()->className() << ' '
+                        << (qobject_cast<QAbstractButton *>(part)
+                                ? qobject_cast<QAbstractButton *>(part)->text()
+                                : QString())
+                        << ']';
+            }
+            out << '\n';
+        }
     }
 
     void grab(const QString &name)

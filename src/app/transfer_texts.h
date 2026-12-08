@@ -25,13 +25,18 @@ public:
     // The numbers line of a row: done of total, size, speed, time left; or the result.
     static QString progress(const core::TransferTaskInfo &task);
     // "Не вдалося: 3 файли".
-    static QString failedCount(qsizetype count);
+    static QString failedCount(const core::TransferTaskInfo &task);
     static QString problem(const core::TransferProblem &problem);
     static QString error(core::TransferErrorKind kind);
     static QString choice(core::ConflictChoice choice);
     static QString nameProblem(core::NameProblem problem);
     // 0..100, or -1 while the totals are counted.
     static int percent(const core::TransferTaskInfo &task);
+
+private:
+    // What the counts of a task count: files, top-level objects, or the one folder moved.
+    enum class Unit { Files, Objects, Folder };
+    static Unit unit(const core::TransferTaskInfo &task, qint64 count);
 };
 
 } // namespace duo::app

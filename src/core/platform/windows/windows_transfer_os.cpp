@@ -157,10 +157,21 @@ bool renameNoReplace(const QString &from, const QString &to, QString *detail)
 
 bool replaceFile(const QString &from, const QString &to, QString *detail)
 {
-    // Fails on a read-only target, as it should: nothing read-only is replaced silently.
-    if (MoveFileExW(native(from).c_str(), native(to).c_str(), MOVEFILE_REPLACE_EXISTING))
+    // The user chose Replace, so a read-only target is replaced too: MoveFileEx refuses one,
+    // so its read-only attribute goes first and comes back if the replace still fails (a
+    // file open in another program, for example). The new file keeps its own attributes.
+    const std::wstring target = native(to);
+    const DWORD attributes = GetFileAttributesW(target.c_str());
+    const bool readOnly = attributes != INVALID_FILE_ATTRIBUTES
+                          && (attributes & FILE_ATTRIBUTE_READONLY)
+                          && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+    if (readOnly)
+        SetFileAttributesW(target.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+    if (MoveFileExW(native(from).c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
         return true;
     setDetail(detail);
+    if (readOnly)
+        SetFileAttributesW(target.c_str(), attributes);
     return false;
 }
 

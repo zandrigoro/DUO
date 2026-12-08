@@ -114,6 +114,7 @@ void TransferWorker::run()
         const std::lock_guard lock(m_shared->mutex);
         m_shared->totalFiles = totals.files;
         m_shared->totalBytes = totals.bytes;
+        m_shared->countsObjects = modes.contains(Mode::Rename);
         m_shared->counting = false;
         m_shared->dirty = true;
         if (problem) {
@@ -349,6 +350,10 @@ void TransferWorker::renameItem(const QFileInfo &source, const QString &targetFo
     }
     if (resolution == Resolution::Replace) {
         if (m_fs->replace(source.absoluteFilePath(), target, &detail)) {
+            {
+                const std::lock_guard lock(m_shared->mutex);
+                ++m_shared->copiedFiles;
+            }
             published(name, depth);
             addDone(1, 0);
         } else {

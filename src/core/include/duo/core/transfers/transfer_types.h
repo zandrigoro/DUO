@@ -127,8 +127,12 @@ struct TransferTaskInfo
     TransferState state = TransferState::Queued;
     QString targetFolder; // where the task was sent
     QList<TransferItem> items;
+    bool singleFolder = false; // the task has one item, and it is a folder
 
     bool counting = true; // totals are not known yet
+    // The totals count objects at the top of the move (a move on one volume renames whole
+    // folders), not the files inside them.
+    bool countsObjects = false;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
     qint64 doneFiles = 0;   // handled: copied, skipped or failed

@@ -28,6 +28,7 @@ struct TransferShared
     // Worker -> queue.
     TransferState state = TransferState::Running;
     bool counting = true;
+    bool countsObjects = false;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
     qint64 doneFiles = 0;

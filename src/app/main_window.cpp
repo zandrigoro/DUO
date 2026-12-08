@@ -226,6 +226,9 @@ void MainWindow::createStatusBar()
         if (show)
             m_transfersPanel->refreshFromQueue();
         m_transfersPanel->setVisible(show);
+        // Opened to see a decision or what failed: that row comes into view, reasons open.
+        if (show)
+            m_transfersPanel->scrollToAttention();
     });
 }
 

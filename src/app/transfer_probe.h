@@ -22,8 +22,10 @@ class MainWindow;
 //
 // DUO_TRANSFER_SHOTS=<folder>: builds its own data under DUO_TRANSFER_SHOTS_DATA, runs fixed
 // scenes (a copy in the status bar, two tasks in the list, a conflict, failed files, not
-// enough space) and saves a screenshot of the window for each; DUO_TRANSFER_SHOTS_THEME=light
-// |dark picks the theme. The scenes use a slow file system with fake failures and fake free
+// enough space, a conflict below other tasks in the smallest window, a click on "something
+// failed") and saves a screenshot of the window for each; DUO_TRANSFER_SHOTS_THEME=light
+// |dark picks the theme. DUO_TRANSFER_SHOTS_LOG=<file> records whether the row that needs
+// attention is wholly in view in the last two scenes. The scenes use a slow file system with fake failures and fake free
 // space (transferProbeFileSystem), so they look the same on every run.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
                           core::WindowLayoutState &state);

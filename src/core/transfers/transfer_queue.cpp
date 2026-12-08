@@ -75,6 +75,7 @@ bool pull(TransferTask &task)
     TransferTaskInfo &info = task.info;
     info.state = shared.state;
     info.counting = shared.counting;
+    info.countsObjects = shared.countsObjects;
     info.totalFiles = shared.totalFiles;
     info.totalBytes = shared.totalBytes;
     info.doneFiles = shared.doneFiles;
@@ -97,8 +98,14 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
 {
     TransferTaskInfo &info = task.info;
     info.items = std::move(items);
+    info.singleFolder = false;
+    if (info.items.size() == 1) {
+        const QFileInfo only(info.items.first().source);
+        info.singleFolder = only.isDir() && !only.isSymLink() && !only.isJunction();
+    }
     info.state = TransferState::Queued;
     info.counting = true;
+    info.countsObjects = false;
     info.totalFiles = info.totalBytes = info.doneFiles = info.doneBytes = info.copiedFiles = 0;
     info.bytesPerSecond = 0;
     info.secondsLeft.reset();

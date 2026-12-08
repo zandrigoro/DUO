@@ -40,13 +40,37 @@ int TransferTexts::percent(const core::TransferTaskInfo &task)
     return 100;
 }
 
+TransferTexts::Unit TransferTexts::unit(const core::TransferTaskInfo &task, qint64 count)
+{
+    // While counting, and in a move on one volume, the number is of the objects chosen (or
+    // the objects inside a merged folder): files and folders alike.
+    if (!task.counting && !task.countsObjects)
+        return Unit::Files;
+    if (count == 1 && task.items.size() == 1)
+        return task.singleFolder ? Unit::Folder : Unit::Files;
+    return Unit::Objects;
+}
+
 QString TransferTexts::title(const core::TransferTaskInfo &task)
 {
-    const int items = static_cast<int>(task.counting || task.totalFiles == 0 ? task.items.size()
+    const int count = static_cast<int>(task.counting || task.totalFiles == 0 ? task.items.size()
                                                                               : task.totalFiles);
-    const QString what = task.kind == core::TransferKind::Copy
-                             ? tr("Copying · %n file(s)", nullptr, items)
-                             : tr("Moving · %n file(s)", nullptr, items);
+    const bool copy = task.kind == core::TransferKind::Copy;
+    QString what;
+    switch (unit(task, count)) {
+    case Unit::Files:
+        what = copy ? tr("Copying · %n file(s)", nullptr, count)
+                    : tr("Moving · %n file(s)", nullptr, count);
+        break;
+    case Unit::Objects:
+        what = copy ? tr("Copying · %n object(s)", nullptr, count)
+                    : tr("Moving · %n object(s)", nullptr, count);
+        break;
+    case Unit::Folder:
+        what = copy ? tr("Copying · %n folder(s)", nullptr, count)
+                    : tr("Moving · %n folder(s)", nullptr, count);
+        break;
+    }
     return tr("%1 → %2").arg(what, QDir::toNativeSeparators(task.targetFolder));
 }
 
@@ -63,7 +87,7 @@ QString TransferTexts::summary(const core::TransferTaskInfo &task)
     case TransferState::Failed:
         return task.problem ? problem(*task.problem) : text;
     case TransferState::Done:
-        return failedCount(task.failures.size());
+        return failedCount(task);
     default:
         break;
     }
@@ -78,21 +102,52 @@ QString TransferTexts::summary(const core::TransferTaskInfo &task)
 QString TransferTexts::progress(const core::TransferTaskInfo &task)
 {
     const int total = static_cast<int>(task.totalFiles);
+    const Unit counted = unit(task, total);
     switch (task.state) {
     case TransferState::Queued:
         return tr("Queued");
     case TransferState::Failed:
         return task.problem ? problem(*task.problem) : QString();
     case TransferState::Done:
-        return tr("Done: %n file(s)", nullptr, static_cast<int>(task.copiedFiles));
+    {
+        const int copied = static_cast<int>(task.copiedFiles);
+        switch (unit(task, copied)) {
+        case Unit::Files:
+            return tr("Done: %n file(s)", nullptr, copied);
+        case Unit::Objects:
+            return tr("Done: %n object(s)", nullptr, copied);
+        case Unit::Folder:
+            return tr("Done: %n folder(s)", nullptr, copied);
+        }
+        return {};
+    }
     case TransferState::Cancelled:
-        return tr("Cancelled: %1 of %n file(s)", nullptr, total).arg(task.copiedFiles);
+        switch (counted) {
+        case Unit::Files:
+            return tr("Cancelled: %1 of %n file(s)", nullptr, total).arg(task.copiedFiles);
+        case Unit::Objects:
+            return tr("Cancelled: %1 of %n object(s)", nullptr, total).arg(task.copiedFiles);
+        case Unit::Folder:
+            return tr("Cancelled: %1 of %n folder(s)", nullptr, total).arg(task.copiedFiles);
+        }
+        return {};
     default:
         break;
     }
     if (task.counting)
         return tr("Counting…");
-    QString text = tr("%1 of %n file(s)", nullptr, total).arg(task.doneFiles);
+    QString text;
+    switch (counted) {
+    case Unit::Files:
+        text = tr("%1 of %n file(s)", nullptr, total).arg(task.doneFiles);
+        break;
+    case Unit::Objects:
+        text = tr("%1 of %n object(s)", nullptr, total).arg(task.doneFiles);
+        break;
+    case Unit::Folder:
+        text = tr("%1 of %n folder(s)", nullptr, total).arg(task.doneFiles);
+        break;
+    }
     if (task.totalBytes > 0)
         text += tr(" · %1 of %2").arg(size(task.doneBytes), size(task.totalBytes));
     if (task.state == TransferState::Paused)
@@ -104,11 +159,15 @@ QString TransferTexts::progress(const core::TransferTaskInfo &task)
     return text;
 }
 
-QString TransferTexts::failedCount(qsizetype count)
+QString TransferTexts::failedCount(const core::TransferTaskInfo &task)
 {
+    const int count = static_cast<int>(task.failures.size());
     if (count == 0)
         return tr("Done");
-    return tr("Failed: %n file(s)", nullptr, static_cast<int>(count));
+    // A failure in a move on one volume can be a whole folder.
+    if (task.countsObjects)
+        return tr("Failed: %n object(s)", nullptr, count);
+    return tr("Failed: %n file(s)", nullptr, count);
 }
 
 QString TransferTexts::problem(const core::TransferProblem &problem)
