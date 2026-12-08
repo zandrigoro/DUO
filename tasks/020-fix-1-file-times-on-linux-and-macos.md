@@ -1,6 +1,6 @@
 # 020-fix-1: two transfer tests fail on Linux and macOS
 
-Status: open
+Status: done (PR #55, CI green on 3 OS at 564105c)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Problem
