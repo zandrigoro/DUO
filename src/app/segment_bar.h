@@ -50,6 +50,8 @@ signals:
     void overflowPressed();
     // A press on the empty part right of the segments.
     void emptyPressed();
+    // hiddenCount() changed (new names or a new width).
+    void hiddenCountChanged();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -77,6 +79,7 @@ private:
 
     void measure();
     void relayout();
+    void layoutSegments();
     Hit hitAt(const QPoint &position) const;
     void setHover(Hit hit);
 

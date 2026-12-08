@@ -19,6 +19,7 @@ class NamePathDelegate : public QStyledItemDelegate
 public:
     static constexpr int kOpenedMarkRoom = 12; // at the right edge, for the dot
     static constexpr int kLineGap = 1;         // between the name and the path line
+    static constexpr int kPaddingCutDivisor = 3; // a third of the style's row padding goes
 
     NamePathDelegate(int pathRole, int boldRole, const QSet<QString> *openedBehind,
                      QObject *parent);

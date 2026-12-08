@@ -28,6 +28,8 @@ qt_add_executable(duo
     folder_tree_view.cpp
     column_menu.h
     column_menu.cpp
+    menu_check_style.h
+    menu_check_style.cpp
     icon_list_view.h
     icon_list_view.cpp
     list_icons.h

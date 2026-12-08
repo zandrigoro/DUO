@@ -15,6 +15,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 
 #include <algorithm>
 #include <functional>
@@ -26,7 +27,9 @@
 #include "history_popup.h"
 #include "tab_list_popup.h"
 #include "main_window.h"
+#include "name_path_delegate.h"
 #include "pane_widget.h"
+#include "segment_bar.h"
 
 namespace duo::app {
 
@@ -67,10 +70,12 @@ private:
 class HistoryProbe : public QObject
 {
 public:
-    HistoryProbe(MainWindow &window, core::HistoryJournal &journal, const QString &path)
+    HistoryProbe(MainWindow &window, core::HistoryJournal &journal,
+                 core::WindowLayoutState &state, const QString &path)
         : QObject(&window)
         , m_window(window)
         , m_journal(journal)
+        , m_state(state)
         , m_file(path)
     {
         if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
@@ -133,8 +138,21 @@ private:
             write(QStringLiteral("open %1 no_popup").arg(run));
             return finish();
         }
-        new AfterPaint(popup->listView()->viewport(), [this, run] {
+        new AfterPaint(popup->listView()->viewport(), [this, run, popup] {
             const double took = ms(m_timer);
+            if (run == 0) {
+                const qreal ratio = popup->devicePixelRatioF();
+                const int row = popup->listView()->sizeHintForRow(0);
+                const QFont font = popup->listView()->font();
+                write(QStringLiteral("row_height px %1 device_px %2 scale %3 popup_height %4 "
+                                     "name_line %5 path_line %6")
+                          .arg(row)
+                          .arg(qRound(row * ratio))
+                          .arg(qRound(ratio * 100))
+                          .arg(popup->height())
+                          .arg(QFontMetrics(font).height())
+                          .arg(QFontMetrics(NamePathDelegate::pathFont(font)).height()));
+            }
             m_open.push_back(took);
             write(QStringLiteral("open %1 ms %2").arg(run).arg(took, 0, 'f', 2));
             if (HistoryPopup *shown = pane()->historyPopup())
@@ -194,7 +212,7 @@ private:
         AddressField *address = pane()->addressField();
         if (n >= text.size()) {
             summary("address_key", m_addressKeys);
-            return finish();
+            return addressToolTip();
         }
         QElapsedTimer timer;
         timer.start();
@@ -214,6 +232,54 @@ private:
         QTimer::singleShot(60, this, [this, n] { addressKey(n + 1); });
     }
 
+    // Task 019: the address field's tooltip is the full path only while segments are hidden
+    // behind «; none while all are shown and none in edit mode.
+    bool checkToolTip(const char *what, bool wantPath)
+    {
+        AddressField *address = pane()->addressField();
+        const QString want = wantPath ? QDir::toNativeSeparators(address->path()) : QString();
+        const bool ok = address->toolTip() == want && address->segmentBar()->toolTip() == want
+                        && (!wantPath || !want.isEmpty());
+        write(QStringLiteral("address_tooltip %1 segments %2 hidden %3 tooltip '%4' %5")
+                  .arg(QLatin1String(what))
+                  .arg(address->isShowingSegments() ? 1 : 0)
+                  .arg(address->segmentBar()->hiddenCount())
+                  .arg(address->toolTip(), ok ? QStringLiteral("ok") : QStringLiteral("FAIL")));
+        return ok;
+    }
+
+    void addressToolTip()
+    {
+        // Still in edit mode after the typing above: no tooltip.
+        bool ok = checkToolTip("edit", false);
+        AddressField *address = pane()->addressField();
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(address, &escape); // the list
+        QApplication::sendEvent(address, &escape); // edit mode
+        pane()->currentView()->setFocus(Qt::OtherFocusReason);
+        // A real deep folder (this program's), in a wide and then a narrow window.
+        m_state.navigateActiveTab(core::PaneSide::Left,
+                                  core::FolderTarget{QCoreApplication::applicationDirPath()});
+        const QRect area = m_window.screen()->availableGeometry();
+        m_window.resize(area.width(), m_window.height());
+        QTimer::singleShot(600, this, [this, ok]() mutable {
+            ok = checkToolTip("wide", pane()->addressField()->segmentBar()->hiddenCount() > 0)
+                 && ok;
+            const bool allShown = pane()->addressField()->segmentBar()->hiddenCount() == 0;
+            m_window.resize(m_window.minimumWidth(), m_window.height());
+            QTimer::singleShot(600, this, [this, ok, allShown]() mutable {
+                const bool hidden = pane()->addressField()->segmentBar()->hiddenCount() > 0;
+                ok = checkToolTip("narrow", hidden) && ok;
+                write(QStringLiteral("summary address_tooltip %1 (all shown when wide %2, "
+                                     "hidden when narrow %3)")
+                          .arg(ok ? QStringLiteral("ok") : QStringLiteral("FAIL"))
+                          .arg(allShown ? 1 : 0)
+                          .arg(hidden ? 1 : 0));
+                finish();
+            });
+        });
+    }
+
     void finish()
     {
         write(QStringLiteral("done"));
@@ -222,6 +288,7 @@ private:
 
     MainWindow &m_window;
     core::HistoryJournal &m_journal;
+    core::WindowLayoutState &m_state;
     QFile m_file;
     QElapsedTimer m_timer;
     std::vector<double> m_open;
@@ -232,6 +299,8 @@ private:
 // The pictures of the task 018-fix-2 report (DUO_HISTORY_SHOTS): DUO puts itself in each
 // state and grabs the screen area of its window (popups included, as the screen shows them).
 // The file names end in the scale, e.g. "-150" at 150 % (QT_SCALE_FACTOR=1.5).
+// DUO_HISTORY_SHOTS_THEME=light|dark picks the theme for this run (task 019); the file names
+// then end in it too, e.g. "-100-dark".
 class HistoryShots : public QObject
 {
 public:
@@ -244,6 +313,12 @@ public:
         , m_folder(folder)
     {
         QDir().mkpath(folder);
+        const QString theme = qEnvironmentVariable("DUO_HISTORY_SHOTS_THEME");
+        if (theme == QLatin1String("dark") || theme == QLatin1String("light")) {
+            m_theme = theme;
+            m_state.setTheme(theme == QLatin1String("dark") ? core::ThemeChoice::Dark
+                                                            : core::ThemeChoice::Light);
+        }
         QTimer::singleShot(1200, this, [this] { waitActive(0); });
     }
 
@@ -274,7 +349,9 @@ private:
     void save(const QPixmap &shot, const QString &name) const
     {
         const int scale = qRound(m_window.devicePixelRatioF() * 100);
-        shot.save(QDir(m_folder).filePath(QStringLiteral("%1-%2.png").arg(name).arg(scale)));
+        const QString suffix = m_theme.isEmpty() ? QString() : QLatin1Char('-') + m_theme;
+        shot.save(QDir(m_folder).filePath(
+            QStringLiteral("%1-%2%3.png").arg(name).arg(scale).arg(suffix)));
     }
 
     // Steps `ms` apart; each step may open something that blocks (a menu, a question): the
@@ -392,9 +469,52 @@ private:
             after(600, [this] {
                 const TabListPopup *popup = pane()->tabListPopup();
                 grab(QStringLiteral("5-all-tabs"), popup ? popup->geometry() : QRect());
-                after(300, [this] { finish(); });
+                if (TabListPopup *shown = pane()->tabListPopup())
+                    shown->close();
+                after(400, [this] { addressToolTip(); });
             });
         });
+    }
+
+    // Task 019: a deep folder in a narrower window, so « shows; the tooltip as a hover asks
+    // for it (a help event on the segments).
+    void addressToolTip()
+    {
+        m_state.navigateActiveTab(core::PaneSide::Left,
+                                  core::FolderTarget{QCoreApplication::applicationDirPath()});
+        m_window.resize(std::max(m_window.minimumWidth(), 900), m_window.height());
+        after(800, [this] {
+            SegmentBar *bar = pane()->addressField()->segmentBar();
+            const QPoint local(bar->width() / 2, bar->height() / 2);
+            QHelpEvent help(QEvent::ToolTip, local, bar->mapToGlobal(local));
+            QApplication::sendEvent(bar, &help);
+            after(700, [this] {
+                grab(QStringLiteral("6-address-tooltip"));
+                QToolTip::hideText();
+                after(300, [this] { settingsMenu(); });
+            });
+        });
+    }
+
+    // Task 019: the Settings menu with its ticks.
+    void settingsMenu()
+    {
+        QToolButton *settings = nullptr;
+        for (QToolButton *button : m_window.findChildren<QToolButton *>()) {
+            if (button->menu() && button->text() == MainWindow::tr("Settings"))
+                settings = button;
+        }
+        if (!settings)
+            return finish();
+        // showMenu() blocks until the menu closes: the picture is taken inside it.
+        after(600, [this] {
+            QWidget *menu = QApplication::activePopupWidget();
+            grab(QStringLiteral("7-settings-menu"), menu ? menu->geometry() : QRect());
+            if (menu)
+                menu->close();
+        });
+        after(1200, [this] { finish(); });
+        settings->showMenu();
     }
 
     void finish() { QTimer::singleShot(100, qApp, &QCoreApplication::quit); }
@@ -403,6 +523,7 @@ private:
     core::HistoryJournal &m_journal;
     core::WindowLayoutState &m_state;
     QString m_folder;
+    QString m_theme;
     QStringList m_places;
 };
 
@@ -419,7 +540,7 @@ void installHistoryProbe(MainWindow &window, core::HistoryJournal &journal,
     const QString path = qEnvironmentVariable("DUO_HISTORY_PROBE");
     if (path.isEmpty())
         return;
-    new HistoryProbe(window, journal, path);
+    new HistoryProbe(window, journal, state, path);
 }
 
 } // namespace duo::app

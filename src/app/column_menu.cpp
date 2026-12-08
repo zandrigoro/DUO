@@ -4,13 +4,10 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QPainterPath>
-#include <QProxyStyle>
-#include <QStyleOptionMenuItem>
 #include <QWidgetAction>
 
 #include "duo/core/list/file_list_columns.h"
+#include "menu_check_style.h"
 
 namespace duo::app {
 
@@ -20,45 +17,6 @@ QString normalizedForSearch(const QString &text)
 {
     return text.normalized(QString::NormalizationForm_C).toCaseFolded();
 }
-
-// Our own check mark for the menu's check boxes. On Windows the windows11 style draws its
-// check mark with a glyph of the "Segoe Fluent Icons" font, and DUO's empty placeholder font of
-// that family (titlebar_fonts.h) makes it invisible. A small tick in the item's text colour
-// instead, in the place the style keeps for it; the same on every OS.
-class MenuCheckStyle : public QProxyStyle
-{
-public:
-    void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
-                     const QWidget *widget) const override
-    {
-        const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
-        if (element != CE_MenuItem || !item || item->checkType == QStyleOptionMenuItem::NotCheckable) {
-            QProxyStyle::drawControl(element, option, painter, widget);
-            return;
-        }
-        QStyleOptionMenuItem plain = *item;
-        plain.checked = false;
-        QProxyStyle::drawControl(element, &plain, painter, widget);
-        if (!item->checked)
-            return;
-        // The tick in a square at the left end of the item, before the text.
-        const int side = qMin(item->rect.height(), 16);
-        const QRectF box(item->rect.left() + 10, item->rect.center().y() - side / 2.0 + 0.5, side,
-                         side);
-        QPainterPath tick;
-        tick.moveTo(box.left() + side * 0.22, box.top() + side * 0.52);
-        tick.lineTo(box.left() + side * 0.42, box.top() + side * 0.72);
-        tick.lineTo(box.left() + side * 0.80, box.top() + side * 0.30);
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-        const QPalette::ColorGroup group =
-            (item->state & State_Enabled) ? QPalette::Normal : QPalette::Disabled;
-        painter->setPen(QPen(item->palette.color(group, QPalette::Text), 1.3, Qt::SolidLine,
-                             Qt::RoundCap, Qt::RoundJoin));
-        painter->drawPath(tick);
-        painter->restore();
-    }
-};
 
 core::FileListColumn columnOf(const QAction *action)
 {
@@ -72,9 +30,7 @@ ColumnMenu::ColumnMenu(core::PaneList &list, QWidget *parent)
     , m_list(list)
 {
     setAttribute(Qt::WA_DeleteOnClose);
-    auto *checkStyle = new MenuCheckStyle; // the application style, our check mark
-    checkStyle->setParent(this);
-    setStyle(checkStyle);
+    useOwnCheckMarks(this);
 
     m_search = new QLineEdit(this);
     m_search->setPlaceholderText(tr("Find a column"));

@@ -41,8 +41,16 @@ QFont NamePathDelegate::pathFont(const QFont &font)
 QSize NamePathDelegate::sizeHint(const QStyleOptionViewItem &option,
                                  const QModelIndex &index) const
 {
-    QSize size = QStyledItemDelegate::sizeHint(option, index); // the name line, with padding
-    size.rheight() += QFontMetrics(pathFont(option.font)).height() + kLineGap;
+    // The style's one-line row: the name line and the padding above and below it. A third of
+    // that padding is taken away (task 019: the entries sit a little closer); the path line
+    // goes under the name.
+    QSize size = QStyledItemDelegate::sizeHint(option, index);
+    QStyleOptionViewItem item = option;
+    initStyleOption(&item, index);
+    const int nameHeight = QFontMetrics(item.font).height();
+    const int padding = std::max(0, size.height() - nameHeight);
+    size.setHeight(nameHeight + padding - padding / kPaddingCutDivisor + kLineGap
+                   + QFontMetrics(pathFont(option.font)).height());
     return size;
 }
 
