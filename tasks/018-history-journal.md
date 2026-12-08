@@ -1,6 +1,6 @@
 # 018: History journal ▾ (places visited in both panes)
 
-Status: done pending fix 018-fix-1 (PR #46: tst_history crashes on macOS)
+Status: done (PR #46, accepted 2026-12-08)
 Roadmap item: C4 (Navigation), last part.
 Depends on: 017 (PR #42: state saved to disk; StateStore pattern).
 

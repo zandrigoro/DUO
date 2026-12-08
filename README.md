@@ -28,13 +28,14 @@ DUO is built around three things:
 - A file list in table or icon view. It sorts names in natural order and has a column chooser and a show hidden files setting.
 - A folder tree in each pane.
 - Navigation: back, forward, up, an editable address, and path segments with folder drop-downs.
+- A history of visited places from both panes, with search. The address bar suggests places from it as you type.
 - Folders refresh live, and if a folder disappears, DUO moves to the nearest folder that still exists.
 - Tabs in both panes:
   - new, close, and reopen closed tabs (Ctrl+Shift+T);
   - duplicate a tab to the other pane;
   - open folders in a background tab with Ctrl+click or the middle mouse button;
   - an "All tabs" list with search.
-- The workspace is saved: tabs, views, the tree and the window come back after a restart.
+- The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - English and Ukrainian interface.
 
 The plan for the first release (file operations with a transfer queue, drag and drop, search,
