@@ -33,3 +33,5 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 - 2026-12-08 Keys (author, decision card): **F5 copies, F6 moves** the selection to the other pane, as in classic two-pane managers. Refresh stays on **Ctrl+R** and the ↻ button; F5 no longer refreshes (replaces the 015 key). Task 020.
 
 2026-12-08 Address tooltip (author): the address field shows the full native path as a tooltip **always**, also when every segment is visible (replaces the 019 rule "only when segments are hidden"). Not in edit mode. Task 020-fix-6.
+
+2026-12-08 Conflict wording (author): the choice "Замінити, якщо новіший" is labelled **"Залишити новіший"** (same action: replace only if the incoming file is newer, else keep the existing one), with a tooltip that says so. Task 020-fix-6.
