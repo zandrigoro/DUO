@@ -135,10 +135,17 @@ bool writeFile(const QString &path, const QByteArray &data,
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
-    file.write(data);
-    if (modified.isValid())
-        file.setFileTime(modified, QFileDevice::FileModificationTime);
-    return true;
+    if (file.write(data) != data.size())
+        return false;
+    // The buffered data must reach the file before the time is set: on Linux and macOS a write
+    // at close() would set the modification time to "now" again (task 020-fix-1).
+    if (!file.flush())
+        return false;
+    if (modified.isValid() && !file.setFileTime(modified, QFileDevice::FileModificationTime))
+        return false;
+    file.close();
+    // Check that the time really stuck, so a helper failure never looks like an engine one.
+    return !modified.isValid() || QFileInfo(path).lastModified(QTimeZone::UTC) == modified;
 }
 
 QByteArray readFile(const QString &path)
