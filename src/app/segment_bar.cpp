@@ -88,6 +88,14 @@ void SegmentBar::measure()
 
 void SegmentBar::relayout()
 {
+    const int hiddenBefore = m_first;
+    layoutSegments();
+    if (m_first != hiddenBefore)
+        emit hiddenCountChanged();
+}
+
+void SegmentBar::layoutSegments()
+{
     const int n = count();
     m_nameRects.assign(static_cast<std::size_t>(n), QRect());
     m_arrowRects.assign(static_cast<std::size_t>(n), QRect());

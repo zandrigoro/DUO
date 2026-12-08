@@ -16,6 +16,8 @@ class SegmentBar;
 //   (cancelled). Leaving the field restores the path and the segments.
 // Without segments (a tab that shows no folder) the text is shown.
 // showError() puts a short message under the field until the next key press.
+// When segments are hidden behind «, the field's tooltip is the full path (native
+// separators), as the tab tooltips; otherwise (all shown, edit mode) it has none.
 class AddressField : public QLineEdit
 {
     Q_OBJECT
@@ -53,6 +55,7 @@ protected:
 private:
     void hideError();
     void updateSegmentsLook();
+    void updateToolTip();
 
     QString m_path;
     QLabel *m_error = nullptr;

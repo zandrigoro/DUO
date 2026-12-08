@@ -18,6 +18,7 @@
 #include <QToolButton>
 
 #include "duo/core/window_metrics.h"
+#include "menu_check_style.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
 
@@ -128,6 +129,7 @@ QMenu *MainWindow::createSettingsMenu(QWidget *parent)
 {
     // A small flat popup, not a dialog. The check marks are read from Core when it opens.
     auto *menu = new QMenu(parent);
+    useOwnCheckMarks(menu); // the windows11 tick is a font glyph DUO hides (task 019)
     auto *group = new QActionGroup(menu);
     group->setExclusive(true);
 

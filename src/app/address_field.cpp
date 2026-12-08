@@ -1,5 +1,6 @@
 #include "address_field.h"
 
+#include <QDir>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
@@ -33,8 +34,22 @@ AddressField::AddressField(QWidget *parent)
         setFocus(Qt::MouseFocusReason);
         selectAll();
     });
+    connect(m_segments, &SegmentBar::hiddenCountChanged, this, &AddressField::updateToolTip);
     m_segments->hide();
     m_segments->raise(); // over the field (its widgets created later do not overlap it)
+}
+
+void AddressField::updateToolTip()
+{
+    // On the field and on the segments laid over it (a sibling: it does not pass the tooltip
+    // on to the field). The « button and the segments have no tooltip of their own.
+    const QString tip = !m_segments->isHidden() && m_segments->hiddenCount() > 0
+                            ? QDir::toNativeSeparators(m_path)
+                            : QString();
+    if (toolTip() != tip)
+        setToolTip(tip);
+    if (m_segments->toolTip() != tip)
+        m_segments->setToolTip(tip);
 }
 
 void AddressField::setSegments(const QStringList &names)
@@ -61,6 +76,7 @@ void AddressField::updateSegmentsLook()
     if (m_segments->geometry() != geometry)
         m_segments->setGeometry(geometry);
     m_segments->setVisible(!hasFocus() && m_segments->count() > 0);
+    updateToolTip();
 }
 
 void AddressField::setPath(const QString &path)
@@ -70,6 +86,7 @@ void AddressField::setPath(const QString &path)
         setText(path);
         setCursorPosition(0);
     }
+    updateToolTip();
 }
 
 void AddressField::startEditing()
@@ -141,6 +158,7 @@ void AddressField::focusInEvent(QFocusEvent *event)
 {
     QLineEdit::focusInEvent(event);
     m_segments->hide(); // edit mode
+    updateToolTip();
 }
 
 void AddressField::focusOutEvent(QFocusEvent *event)

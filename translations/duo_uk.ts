@@ -4,7 +4,7 @@
 <context>
     <name>duo::app::ColumnMenu</name>
     <message>
-        <location filename="../src/app/column_menu.cpp" line="80"/>
+        <location filename="../src/app/column_menu.cpp" line="36"/>
         <source>Find a column</source>
         <translation>Знайти стовпець</translation>
     </message>
@@ -147,118 +147,119 @@
 <context>
     <name>duo::app::MainWindow</name>
     <message>
-        <location filename="../src/app/main_window.cpp" line="46"/>
+        <location filename="../src/app/main_window.cpp" line="47"/>
         <source>DUO</source>
         <translation>DUO</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="90"/>
+        <location filename="../src/app/main_window.cpp" line="91"/>
         <source>Menu</source>
         <translation>Меню</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="97"/>
+        <location filename="../src/app/main_window.cpp" line="98"/>
         <source>Switch between side by side and one above the other</source>
         <translation>Перемкнути: поруч або одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="107"/>
+        <location filename="../src/app/main_window.cpp" line="108"/>
         <source>Show only the active pane</source>
         <translation>Показати лише активну панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="274"/>
+        <location filename="../src/app/main_window.cpp" line="276"/>
         <source>Side by side</source>
         <translation>Поруч</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="112"/>
+        <location filename="../src/app/main_window.cpp" line="113"/>
         <source>Swap</source>
         <translation>Обмін</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="91"/>
+        <location filename="../src/app/main_window.cpp" line="92"/>
         <source>Search commands</source>
         <translation>Пошук команд</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="113"/>
+        <location filename="../src/app/main_window.cpp" line="114"/>
         <source>Exchange the content of the two panes</source>
         <translation>Поміняти вміст двох панелей місцями</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="120"/>
+        <location filename="../src/app/history_probe.cpp" line="504"/>
+        <location filename="../src/app/main_window.cpp" line="121"/>
         <source>Settings</source>
         <translation>Налаштування</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="141"/>
+        <location filename="../src/app/main_window.cpp" line="143"/>
         <source>As in the system</source>
         <translation>Як у системі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="142"/>
+        <location filename="../src/app/main_window.cpp" line="144"/>
         <source>Light</source>
         <translation>Світла</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="143"/>
+        <location filename="../src/app/main_window.cpp" line="145"/>
         <source>Dark</source>
         <translation>Темна</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="146"/>
+        <location filename="../src/app/main_window.cpp" line="148"/>
         <source>Show hidden</source>
         <translation>Показувати приховані</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="148"/>
+        <location filename="../src/app/main_window.cpp" line="150"/>
         <source>Show hidden and system objects in both panes</source>
         <translation>Показувати приховані та системні об&apos;єкти в обох панелях</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="153"/>
+        <location filename="../src/app/main_window.cpp" line="155"/>
         <source>Save history</source>
         <translation>Зберігати історію</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="155"/>
+        <location filename="../src/app/main_window.cpp" line="157"/>
         <source>Keep the visited places and the closed tabs between runs</source>
         <translation>Зберігати відвідані місця й закриті вкладки між запусками</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="159"/>
+        <location filename="../src/app/main_window.cpp" line="161"/>
         <source>History cleared and no longer saved</source>
         <translation>Історію очищено, вона більше не зберігається</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="172"/>
+        <location filename="../src/app/main_window.cpp" line="174"/>
         <source>Action bar (acts on the active pane)</source>
         <translation>Панель дій (діє на активну панель)</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="274"/>
+        <location filename="../src/app/main_window.cpp" line="276"/>
         <source>One above the other</source>
         <translation>Одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="105"/>
+        <location filename="../src/app/main_window.cpp" line="106"/>
         <source>One pane</source>
         <translation>Одна панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="195"/>
-        <location filename="../src/app/main_window.cpp" line="208"/>
+        <location filename="../src/app/main_window.cpp" line="197"/>
+        <location filename="../src/app/main_window.cpp" line="210"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="196"/>
+        <location filename="../src/app/main_window.cpp" line="198"/>
         <source>Transfers</source>
         <translation>Передачі</translation>
     </message>
     <message>
-        <location filename="../src/app/main.cpp" line="86"/>
+        <location filename="../src/app/main.cpp" line="87"/>
         <source>Could not read the saved state; started with the defaults</source>
         <translation>Не вдалося прочитати збережений стан; почато з типового</translation>
     </message>
@@ -469,7 +470,7 @@
 <context>
     <name>duo::app::StartWorkspace</name>
     <message>
-        <location filename="../src/app/start_workspace.cpp" line="111"/>
+        <location filename="../src/app/start_workspace.cpp" line="112"/>
         <source>Main</source>
         <translation>Основний</translation>
     </message>
@@ -490,12 +491,12 @@
 <context>
     <name>duo::app::TabListPopup</name>
     <message>
-        <location filename="../src/app/tab_list_popup.cpp" line="38"/>
+        <location filename="../src/app/tab_list_popup.cpp" line="37"/>
         <source>Start typing a name…</source>
         <translation>Почніть вводити назву…</translation>
     </message>
     <message>
-        <location filename="../src/app/tab_list_popup.cpp" line="39"/>
+        <location filename="../src/app/tab_list_popup.cpp" line="38"/>
         <source>Search tabs</source>
         <translation>Пошук вкладок</translation>
     </message>
