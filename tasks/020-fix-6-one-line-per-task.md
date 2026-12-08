@@ -1,6 +1,6 @@
 # 020-fix-6: one line per task
 
-Status: open
+Status: done (PR #55, CI green on 3 OS at 43f1021)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Why
