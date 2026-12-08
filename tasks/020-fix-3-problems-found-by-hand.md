@@ -51,11 +51,19 @@ Check that this is the cause (make a read-only file, copy it twice, choose Repla
 - The test `readOnlyTargetCollected` changes: a read-only target file **is** replaced after Replace. On Windows, the new file keeps the **source's** attributes. A folder that cannot be written (Unix) is still a collected failure.
 - A file locked by another program (Windows sharing violation) is still a collected failure. If you can make one in a test, test it; if not, say so in the report.
 
+## Problem 4: the reasons take an extra click
+When the block says "Передачі: щось не вдалося", the author clicks it, and then has to click "Показати причини" as well. Anyone who opens the list after a failure wants to see the reason.
+
+**Required:**
+1. The reasons of a task with failed files are **shown open by default**. The button toggles them, and reads "Сховати причини" while they are open. The box keeps a limited height and scrolls when there are many reasons.
+2. A click on the block while it says "щось не вдалося" opens the list scrolled to the first task with a problem. That is a task that did not start, or one with failed files.
+3. Add a screenshot of this state.
+
 ## Also
 - Read the job logs of every CI run for "not ok", "warning:" **and "# SKIP"**. Every skip must have a reason that is true on that system.
 
 ## Acceptance criteria
-1. Problems 1, 2 and 3 are fixed as described, each with a test (problem 2 with screenshots).
+1. Problems 1, 2, 3 and 4 are fixed as described, each with a test (problem 2 with screenshots).
 2. CI green on Windows, Linux and macOS: 0 "not ok", 0 warnings, and no new SKIP.
 3. A section "020-fix-3" in `reports/020.md`: the causes found, what changed, the new screenshots.
 
@@ -70,4 +78,5 @@ Then the PR checks on all three systems, reading each job log.
 ## Manual checks for the author (after this fix)
 1. Copy a folder with many files to the other pane (F5). Then move it back over the original (F6), choose "Об'єднати", tick "Для всіх у цьому завданні", choose "Замінити". Expected: one decision for the folder and one for the files. The counter never goes past the total, and nothing is left behind.
 2. Make a file read-only (Properties → Read-only), copy it to the other pane twice, choose "Замінити" the second time. Expected: it is replaced, no "Access is denied".
-3. Make the window as small as it goes and cause a conflict. Expected: all buttons and the check box are visible.
+3. Cause a failed file, then click "Передачі: щось не вдалося" in the status bar. Expected: the reason is visible at once.
+4. Make the window as small as it goes and cause a conflict. Expected: all buttons and the check box are visible.
