@@ -31,7 +31,7 @@ The manager proposed the changes below in the thread. The author did not object.
 
 ### 3. Successful tasks leave the list
 - A task that ends `Done` with **no failures** leaves the list as soon as it ends. This includes a task where every object was skipped.
-- Instead, the status-bar block shows a short result for 4 seconds, then hides as before. Examples: "Скопійовано: 371 файл", "Переміщено: 1 папка", "Пропущено: 371 файл" (when nothing was copied because all were skipped), or "Скопійовано: 12 файлів, пропущено: 3".
+- Instead, the status-bar block shows a short, calm (not coloured) result **until the next transfer starts** or the user clicks it. A click hides it; the tooltip says so. It does not vanish after a few seconds (author's decision): a long copy often ends while the user looks elsewhere. Examples: "Скопійовано: 371 файл", "Переміщено: 1 папка", "Пропущено: 371 файл" (when nothing was copied because all were skipped), or "Скопійовано: 12 файлів, пропущено: 3".
 - A task that is cancelled with some objects published, failed, did not start, or has failed files stays in the list until the user removes it. Each such row gets a small "Прибрати" button.
 - The queue in Core may keep finished tasks as now (Ctrl+Z, task 022, will need them). Only the **list** stops showing successful ones.
 - "Очистити" goes away: nothing is left for it to do.
@@ -57,7 +57,7 @@ Any change to the engine, the conflict rules or the texts of choices, other than
    - not reopened for the same decision after Hide;
    - closed by itself after the answer;
    - stays when opened by the user;
-   - a successful task gone from the list, and the 4 s result in the block;
+   - a successful task gone from the list, and the result stays in the block until the next transfer or a click;
    - a failed task stays and can be removed.
 2. Screenshots, light and dark, at 780×560 and at a wide window (for example 1900 px), in `docs/screenshots/020/`:
    - `8-decision-opened` (the author's case: an earlier copy finished, now the copy back asks about folder "02"; only the current task is shown);
@@ -78,6 +78,6 @@ ctest --test-dir build -C Release --output-on-failure
 Then the probes and the PR checks, reading each job log.
 
 ## Manual checks for the author (after this fix)
-1. Copy folder C from A to B with F5. Expected: no panel appears, and the block shows "Скопійовано: …" for a few seconds.
+1. Copy folder C from A to B with F5. Expected: no panel appears, and the block shows "Скопійовано: …" until the next copy or a click on it.
 2. Copy C back from B to A. Expected: the panel opens by itself with only the question about C. Choose "Об'єднати", tick "Для всіх…", choose "Пропустити". Expected: the panel closes by itself.
 3. On a wide window, check that the buttons of a row and of the question are together, near their text.
