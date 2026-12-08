@@ -9,15 +9,35 @@ Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no 
 ## Problem 1: Merge for all still asks about every file inside
 Folder "1" (50 files) is copied A → B. Then it is copied again. The card asks about folder "1"; the author ticks "Для всіх у цьому завданні" and clicks "Об'єднати". A new question then comes for the first file inside, and so on. He had already said what to do with the folder, so this question is a surprise.
 
-**Required (author, 2026-12-08: "one question, not two"):** folders are **merged without a question**, as Explorer and Total Commander do. Only real file conflicts ask.
-- Folder on folder: no card. The content goes into the existing folder.
-- The first same-name **file** inside asks with the file card. A small grey line on the card gives the context: "у папці «1», що об'єднується". "Для всіх у цьому завданні" then covers every later file conflict, so one answer is enough for the whole folder.
-- When there is no same-name file at all, the copy finishes with **no question**.
-- A file-and-folder conflict (a file where a folder is, or the reverse) still asks; it has no safe default.
-- The folder choices "Зберегти обидва" and "Інше ім'я…" for a whole folder are dropped from the conflict flow. To copy a folder next to an existing one under another name, the user will use "Copy as…" (task 023). Remove `ConflictKind::FolderOnFolder` from the UI; Core may keep it for later.
+**Required (author, 2026-12-08): ask about the folder, and that one answer covers everything inside.**
+The author does not want folders merged silently: the user may not know that the target already has such a folder. He also does not want a second round of questions about the files.
+
+The folder card asks **one** question:
+```
+Папка «Фото» вже є в цільовій папці · однакових файлів усередині: 12
+Нова:    папка   08.12.2026 21:50
+Наявна:  папка   26.11.2026 14:30
+Однакові файли: [Залишити новіші ▾]
+[ ] Для всіх у цьому завданні   [Об'єднати]  [Зберегти обидві]  [Інше ім'я…]  [Пропустити]
+```
+- **The count of same-name files.** It walks both trees by name only (no content), with the same counting as the totals. While it counts, the card says "рахую…", and the buttons work at once. If there are 0, the "Однакові файли" line is hidden.
+- **"Однакові файли"** is a drop-down with:
+  - Залишити новіші (default);
+  - Замінити;
+  - Пропустити;
+  - Зберегти обидва;
+  - Питати про кожен.
+
+  It sets what Merge does with every same-name file inside this folder, nested folders included.
+- **"Об'єднати"** is primary: one click merges the whole folder with the chosen file rule, and **no further question** about files comes from that folder.
+- **"Для всіх у цьому завданні"** also covers the other folder conflicts of the task, with the same file rule.
+- **A file-and-folder conflict inside** (a file where a folder is, or the reverse) still asks; it has no safe default.
+- **"Зберегти обидві", "Інше ім'я…" and "Пропустити"** work on the whole folder, as now.
+- **There is no "replace the whole folder"** (deleting what is only in the existing folder). macOS Finder's Replace does that, and it loses data. Delete is task 021.
 - Tests:
-  - the author's case: copy folder "1" (50 files, some nested) twice. The second time there is exactly **one** question. The answer is Keep the newer, for all, and no other question follows.
-  - Two folders with no same-name files merge with **no** question.
+  - the author's case: folder "1" (50 files, some nested) copied twice. The second time there is exactly **one** answer (Merge, Keep the newer, for all) and no other question.
+  - The count on the card is right, nested included.
+  - Merge + "Питати про кожен" asks per file, as today.
   - A file-and-folder conflict inside still asks.
 
 ## Problem 2: F5 pressed 8 times starts 8 identical copies
@@ -72,7 +92,7 @@ The reasons are open by default (020-fix-3), and nobody needs to fold them.
 ## Acceptance criteria
 1. Problems 1–6 fixed as described, each with a test or a probe check (PASS lines as in fix-5 and fix-6).
 2. Screenshots, light and dark, 780×560 and wide:
-   - `14-file-card-in-merge` (the one file card, with "у папці «1», що об'єднується");
+   - `14-folder-card-with-file-rule` (the folder card with the count and "Однакові файли");
    - `15-already-queued` (the status message);
    - `16-failed-no-buttons` (a failed row without "Прибрати" and "Сховати причини").
    Older screenshots that no longer match are taken again.
@@ -90,7 +110,7 @@ ctest --test-dir build -C Release --output-on-failure
 Then the probes and the PR checks, reading each job log.
 
 ## Manual checks for the author (after this fix)
-1. Copy a folder with many files twice (F5). The second time: no question about the folder; one question about a file. Tick "Для всіх" and choose "Залишити новіший". Expected: no more questions.
+1. Copy a folder with many files twice (F5). The second time: one question about the folder, with the number of same-name files. Leave "Залишити новіші", click "Об'єднати". Expected: no more questions.
 2. Press F5 several times quickly. Expected: one task; the status bar says it is already in the queue.
-3. Move a folder (F6) onto a folder of the same name in the other pane. Expected: the source folder is gone, no error.
+3. Move a folder (F6) onto a folder of the same name in the other pane, with Merge. Expected: the source folder is gone, no error.
 4. Cause a failure, look at it, hide the panel with ⌄. Expected: the failed task is gone, and the status bar is calm again.
