@@ -56,6 +56,8 @@ enum class TransferErrorKind {
     CannotRemoveMovedFolder,
     // A move: the same file was in the target already, but the source could not be removed.
     CannotRemoveMovedFile,
+    // The file is 4 GiB or more and the target is FAT32: refused before writing (020-fix-9).
+    TooLargeForFat32,
 };
 
 struct TransferFailure
@@ -166,6 +168,8 @@ struct TransferTaskInfo
     qint64 savedAsNumbered = 0; // saved as "name (2)": a type clash, or "Both"
     qint64 keptExisting = 0;   // a copy: the existing version stayed ("Наявні")
     qint64 leftInSource = 0;   // a move: stayed in the source because the existing one stayed
+    qint64 sameObject = 0;     // the source and the target are one object (another path to
+                               // it): nothing was done (020-fix-9)
     double bytesPerSecond = 0;           // smoothed
     std::optional<qint64> secondsLeft;   // after kTimeLeftAfterMs of running
     QString currentFile;                 // the source being copied

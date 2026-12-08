@@ -24,6 +24,18 @@ struct CopyResult
     QString detail;         // the system's text for a failure
 };
 
+// What makes a file or folder itself, whatever path reaches it (020-fix-9): Windows, the
+// volume serial number and the file ID; Linux and macOS, st_dev and st_ino. Two paths with one
+// identity are one object: "C:\A" and "c:\a", an alias drive, a junction or link to it.
+struct FileIdentity
+{
+    quint64 volume = 0;
+    quint64 high = 0;
+    quint64 low = 0;
+
+    bool operator==(const FileIdentity &) const = default;
+};
+
 // Called after each block with the bytes of that block; false stops the copy. Pause is a
 // callback that does not return until the copy may go on.
 using CopyBlockCallback = std::function<bool(qint64 bytes)>;
@@ -40,6 +52,14 @@ public:
     virtual QString volumeId(const QString &path) = 0;
     // Bytes the current user may still write on the volume of `folder`; empty when unknown.
     virtual std::optional<qint64> freeBytes(const QString &folder) = 0;
+    // The file system of the volume of `path` as the OS names it ("NTFS", "FAT32", "exFAT",
+    // "vfat", "msdos", "ext4", "apfs"…); empty when unknown.
+    virtual QString fileSystemType(const QString &path) = 0;
+    // The identity of the existing `path`, links followed; empty when it cannot be read.
+    virtual std::optional<FileIdentity> fileIdentity(const QString &path) = 0;
+    // `path` with links, junctions, alias drives and letter case resolved, when it exists;
+    // otherwise the clean absolute path.
+    virtual QString realPath(const QString &path) = 0;
 
     // Copies the data of the file `source` into the new file `target` (it must not exist),
     // block by block, then gives `target` the modification time and the attributes of
@@ -51,8 +71,8 @@ public:
     virtual bool createFolder(const QString &path, QString *detail) = 0;
     // Gives the folder `target` the modification time and the attributes of `source`.
     virtual void copyFolderMetadata(const QString &source, const QString &target) = 0;
-    // Creates at `link` a symbolic link with the same target as the link `source` (the link
-    // is copied, never followed).
+    // Creates at `link` a link with the same target as the link `source` (the link is copied,
+    // never followed; a Windows junction stays a junction).
     virtual bool copySymbolicLink(const QString &source, const QString &link, QString *detail) = 0;
     // Renames `from` to `to` on the same volume; never replaces: fails when `to` exists.
     virtual bool rename(const QString &from, const QString &to, QString *detail) = 0;
@@ -75,6 +95,9 @@ public:
 
     QString volumeId(const QString &path) override;
     std::optional<qint64> freeBytes(const QString &folder) override;
+    QString fileSystemType(const QString &path) override;
+    std::optional<FileIdentity> fileIdentity(const QString &path) override;
+    QString realPath(const QString &path) override;
     CopyResult copyFile(const QString &source, const QString &target,
                         const CopyBlockCallback &onBlock) override;
     bool createFolder(const QString &path, QString *detail) override;

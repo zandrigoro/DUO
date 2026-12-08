@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 
 #include <cerrno>
 #include <cstdio>
@@ -57,6 +58,29 @@ bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toF
         return true;
     setDetail(detail);
     return false;
+}
+
+bool createJunction(const QString &, const QString &, QString *detail)
+{
+    if (detail)
+        detail->clear(); // junctions are a Windows thing
+    return false;
+}
+
+std::optional<FileIdentity> fileIdentity(const QString &path)
+{
+    struct stat info{};
+    if (::stat(QFile::encodeName(path).constData(), &info) != 0)
+        return std::nullopt;
+    FileIdentity identity;
+    identity.volume = static_cast<quint64>(info.st_dev);
+    identity.low = static_cast<quint64>(info.st_ino);
+    return identity;
+}
+
+QString realPath(const QString &path)
+{
+    return QFileInfo(path).canonicalFilePath(); // empty when it does not exist
 }
 
 bool renameNoReplace(const QString &from, const QString &to, QString *detail)

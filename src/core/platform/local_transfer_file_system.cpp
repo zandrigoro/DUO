@@ -37,6 +37,25 @@ std::optional<qint64> LocalTransferFileSystem::freeBytes(const QString &folder)
     return free;
 }
 
+QString LocalTransferFileSystem::fileSystemType(const QString &path)
+{
+    const QStorageInfo storage(path);
+    if (!storage.isValid())
+        return {};
+    return QString::fromUtf8(storage.fileSystemType());
+}
+
+std::optional<FileIdentity> LocalTransferFileSystem::fileIdentity(const QString &path)
+{
+    return transfer_os::fileIdentity(path);
+}
+
+QString LocalTransferFileSystem::realPath(const QString &path)
+{
+    const QString real = transfer_os::realPath(path);
+    return real.isEmpty() ? QDir::cleanPath(QFileInfo(path).absoluteFilePath()) : real;
+}
+
 CopyResult LocalTransferFileSystem::copyFile(const QString &source, const QString &target,
                                              const CopyBlockCallback &onBlock)
 {
@@ -118,6 +137,8 @@ bool LocalTransferFileSystem::copySymbolicLink(const QString &source, const QStr
                                                QString *detail)
 {
     const QFileInfo info(source);
+    if (info.isJunction()) // never turned into a symbolic link, which needs more rights
+        return transfer_os::createJunction(info.junctionTarget(), link, detail);
     const QString linkTarget = info.readSymLink();
     if (linkTarget.isEmpty()) {
         if (detail)

@@ -13,6 +13,8 @@ namespace duo::core::transfers_detail {
 
 namespace {
 
+constexpr qint64 k4GiB = 4LL * 1024 * 1024 * 1024; // FAT32 holds files up to 4 GiB - 1 byte
+
 constexpr QDir::Filters kAllEntries =
     QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
 
@@ -62,13 +64,6 @@ QString cleanAbsolute(const QString &path)
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
 }
 
-bool samePath(const QString &a, const QString &b)
-{
-    return QString::compare(cleanAbsolute(a), cleanAbsolute(b),
-                            platform::defaultPathCaseSensitivity(a))
-           == 0;
-}
-
 // `folder` is `inside` or one of its subfolders.
 bool isWithin(const QString &folder, const QString &inside)
 {
@@ -112,6 +107,8 @@ void TransferWorker::run()
     // One mode per item: a move on one volume is a rename. Then the counting pass classifies
     // every object (design section 1).
     QList<Mode> modes;
+    QList<Volumes> volumes;
+    QList<bool> selves; // the item is in the target folder already (by identity, not by path)
     QHash<QString, Index> targets; // the indexes of the task's target folders
     for (const TransferItem &item : std::as_const(m_items)) {
         Mode mode = Mode::Copy;
@@ -122,16 +119,27 @@ void TransferWorker::run()
             mode = sameVolume ? Mode::Rename : Mode::CopyThenRemove;
         }
         modes.append(mode);
+        m_volumes = volumesOf(item);
+        volumes.append(m_volumes);
+        const QFileInfo source(item.source);
+        // The folder it is in, under another path or the same one: nothing to do (A1).
+        selves.append(sameObject(source.absolutePath(), item.targetFolder));
+        if (selves.last()) {
+            const Counts counts = selfCounts(source, mode);
+            m_totals.files += counts.files;
+            m_totals.bytes += counts.bytes;
+            continue;
+        }
         if (!targets.contains(item.targetFolder))
             targets.insert(item.targetFolder, indexOf(item.targetFolder));
-        plan(QFileInfo(item.source), item.targetFolder, targets.value(item.targetFolder), mode);
+        plan(source, item.targetFolder, targets.value(item.targetFolder), mode);
         if (m_cancelled)
             break;
     }
 
     std::optional<TransferProblem> problem;
-    if (!m_cancelled)
-        problem = checkBeforeStart(modes, m_neededBytes);
+    if (!m_cancelled) // what a FAT32 target refuses anyway needs no space
+        problem = checkBeforeStart(std::max<qint64>(0, m_neededBytes - m_unwritableBytes));
     {
         const std::lock_guard lock(m_shared->mutex);
         m_shared->totalFiles = m_totals.files;
@@ -153,9 +161,16 @@ void TransferWorker::run()
     targets.clear(); // read again: the counting may have taken a while
     for (qsizetype i = 0; i < m_items.size() && !m_cancelled; ++i) {
         const TransferItem &item = m_items[i];
+        const QFileInfo source(item.source);
+        m_volumes = volumes[i];
+        if (selves[i]) {
+            const Counts counts = selfCounts(source, modes[i]);
+            bump(&TransferShared::sameObject, counts.files);
+            addDone(counts.files, counts.bytes);
+            continue;
+        }
         if (!targets.contains(item.targetFolder))
             targets.insert(item.targetFolder, indexOf(item.targetFolder));
-        const QFileInfo source(item.source);
         processItem(source, item.targetFolder, source.fileName(), modes[i], 0,
                     targets.value(item.targetFolder));
     }
@@ -218,35 +233,89 @@ TransferWorker::Kind TransferWorker::classify(const QFileInfo &source, const QFi
 {
     const bool sourceIsFolder = isRealFolder(source);
     const bool existingIsFolder = isRealFolder(existing);
+    // One object under two paths: a folder reached through an alias, a link to the other
+    // side. Replacing or moving it would delete the only copy (A1). Asked where it can be,
+    // so plain files cost nothing more.
+    if (((sourceIsFolder && existingIsFolder) || isLink(source) || isLink(existing))
+        && sameObject(source.absoluteFilePath(), existing.absoluteFilePath()))
+        return Kind::Self;
     if (sourceIsFolder && existingIsFolder)
         return Kind::Merge;
     if (sourceIsFolder != existingIsFolder)
         return Kind::Clash;
-    if (sizeOf(source) == sizeOf(existing) && modifiedUtcOf(source) == modifiedUtcOf(existing))
+    // The same time to the coarser precision of the two volumes (A4).
+    if (sizeOf(source) == sizeOf(existing)
+        && compareTimes(modifiedUtcOf(source), modifiedUtcOf(existing), m_volumes.precision) == 0)
         return Kind::Same;
     return Kind::Different;
+}
+
+bool TransferWorker::sameObject(const QString &a, const QString &b)
+{
+    const std::optional<platform::FileIdentity> first = m_fs->fileIdentity(a);
+    if (!first)
+        return false;
+    const std::optional<platform::FileIdentity> second = m_fs->fileIdentity(b);
+    return second && *first == *second;
+}
+
+TransferWorker::Volumes TransferWorker::volumesOf(const TransferItem &item)
+{
+    const auto typeOf = [this](const QString &folder) {
+        auto it = m_fileSystems.find(folder);
+        if (it == m_fileSystems.end())
+            it = m_fileSystems.insert(folder, m_fs->fileSystemType(folder));
+        return *it;
+    };
+    const QString from = typeOf(QFileInfo(item.source).absolutePath());
+    const QString to = typeOf(item.targetFolder);
+    Volumes volumes;
+    volumes.precision = coarser(timePrecisionOf(from), timePrecisionOf(to));
+    volumes.fat32Target = isFat32(to);
+    return volumes;
+}
+
+TransferWorker::Counts TransferWorker::selfCounts(const QFileInfo &source, Mode mode)
+{
+    if (mode == Mode::Rename)
+        return {1, 0};
+    return countTree(source);
 }
 
 TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
 {
     if (isLink(info))
         return {1, 0};
-    if (!isFolder(info))
-        return {1, existsAt(info) ? sizeOf(info) : 0};
+    if (!isFolder(info)) {
+        const qint64 size = existsAt(info) ? sizeOf(info) : 0;
+        if (m_volumes.fat32Target && size >= k4GiB)
+            m_unwritableBytes += size;
+        return {1, size};
+    }
+    // Folder by folder, never into a link: QDirIterator::Subdirectories goes into junctions,
+    // and the files behind a link are not the task's own (020-fix-9, A3).
     Counts counts;
-    QDirIterator it(info.absoluteFilePath(), kAllEntries, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QFileInfo entry = it.nextFileInfo();
-        if (isLink(entry)) {
-            ++counts.files;
-        } else if (!isFolder(entry)) {
-            ++counts.files;
-            counts.bytes += sizeOf(entry);
-        }
-        if (++m_steps >= 1000) {
-            m_steps = 0;
-            if (!checkpoint())
-                break;
+    QStringList folders{info.absoluteFilePath()};
+    while (!folders.isEmpty()) {
+        QDirIterator it(folders.takeLast(), kAllEntries);
+        while (it.hasNext()) {
+            const QFileInfo entry = it.nextFileInfo();
+            if (isLink(entry)) {
+                ++counts.files;
+            } else if (isFolder(entry)) {
+                folders.append(entry.absoluteFilePath());
+            } else {
+                ++counts.files;
+                const qint64 size = sizeOf(entry);
+                counts.bytes += size;
+                if (m_volumes.fat32Target && size >= k4GiB)
+                    m_unwritableBytes += size;
+            }
+            if (++m_steps >= 1000) {
+                m_steps = 0;
+                if (!checkpoint())
+                    return counts;
+            }
         }
     }
     return counts;
@@ -266,11 +335,6 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
         if (written)
             m_neededBytes += counts.bytes;
     };
-    // A move into the folder it is already in changes nothing.
-    if (mode != Mode::Copy && samePath(source.absolutePath(), targetFolder)) {
-        add(mode == Mode::Rename ? Counts{1, 0} : countTree(source), false);
-        return;
-    }
     const std::optional<QFileInfo> existing = find(index, targetFolder, source.fileName());
     if (!existing) { // new: a move on one volume is one rename, no walk
         add(mode == Mode::Rename ? Counts{1, 0} : countTree(source), mode != Mode::Rename);
@@ -279,6 +343,9 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
     switch (classify(source, *existing)) {
     case Kind::New:
         break;
+    case Kind::Self:
+        add(selfCounts(source, mode), false);
+        return;
     case Kind::Same:
         add({1, mode == Mode::Rename ? 0 : sizeOf(source)}, false);
         ++m_question.sameFiles;
@@ -306,16 +373,15 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
         m_question.files.append(conflict);
         const bool rename = mode == Mode::Rename;
         add({1, rename ? 0 : conflict.incoming.size}, false);
-        // "Нові" frees what it replaces (design section 6).
-        if (!rename)
+        // "Нові" frees what it replaces (design section 6); FAT32 refuses 4 GiB anyway.
+        if (!rename && !(m_volumes.fat32Target && conflict.incoming.size >= k4GiB))
             m_neededBytes += std::max<qint64>(0, conflict.incoming.size - conflict.existing.size);
         return;
     }
     }
 }
 
-std::optional<TransferProblem> TransferWorker::checkBeforeStart(const QList<Mode> &modes,
-                                                                qint64 neededBytes)
+std::optional<TransferProblem> TransferWorker::checkBeforeStart(qint64 neededBytes)
 {
     for (qsizetype i = 0; i < m_items.size(); ++i) {
         const TransferItem &item = m_items[i];
@@ -326,8 +392,9 @@ std::optional<TransferProblem> TransferWorker::checkBeforeStart(const QList<Mode
             return problem;
         }
         const QFileInfo source(item.source);
-        if (isRealFolder(source) && isWithin(item.targetFolder, item.source)
-            && !(modes[i] == Mode::Rename && samePath(source.absolutePath(), item.targetFolder))) {
+        // Real paths on both sides: a junction or link into the source is the source (A2).
+        if (isRealFolder(source)
+            && isWithin(m_fs->realPath(item.targetFolder), m_fs->realPath(item.source))) {
             TransferProblem problem;
             problem.kind = TransferProblem::Kind::IntoItself;
             problem.path = item.source;
@@ -357,10 +424,6 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
         addDone(1, 0);
         return;
     }
-    if (mode != Mode::Copy && samePath(source.absolutePath(), targetFolder)) {
-        addDone(mode == Mode::Rename ? 1 : countTree(source).files, 0);
-        return;
-    }
     const std::optional<QFileInfo> existing = find(index, targetFolder, name);
     if (!existing) {
         write(source, targetFolder, name, mode, depth);
@@ -369,6 +432,12 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
     switch (classify(source, *existing)) {
     case Kind::New:
         break;
+    case Kind::Self: {
+        const Counts counts = selfCounts(source, mode);
+        bump(&TransferShared::sameObject, counts.files);
+        addDone(counts.files, counts.bytes);
+        return;
+    }
     case Kind::Same:
         sameFile(source, targetFolder, mode);
         return;
@@ -381,7 +450,7 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
               depth);
         return;
     case Kind::Different:
-        m_waiting.append({source, targetFolder, *existing, mode, depth});
+        m_waiting.append({source, targetFolder, *existing, mode, depth, m_volumes});
         return;
     }
 }
@@ -519,6 +588,12 @@ void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFold
 void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFolder,
                               const QString &name, Mode mode, bool replace, int depth)
 {
+    // FAT32 holds no file of 4 GiB or more: refused before a byte is written (A5).
+    if (m_volumes.fat32Target && sizeOf(source) >= k4GiB) {
+        fail(source, targetFolder, TransferErrorKind::TooLargeForFat32, {});
+        addDone(1, sizeOf(source));
+        return;
+    }
     setCurrent(source.absoluteFilePath());
     const QString target = QDir(targetFolder).filePath(name);
     const QString temporary = QDir(targetFolder).filePath(
@@ -645,6 +720,7 @@ void TransferWorker::settle()
     for (const Waiting &waiting : std::as_const(m_waiting)) {
         if (!checkpoint())
             return;
+        m_volumes = waiting.volumes;
         KeepVersions keep;
         switch (answer->outcome) {
         case ConflictOutcome::Incoming:
@@ -653,12 +729,20 @@ void TransferWorker::settle()
         case ConflictOutcome::Existing:
             keep.existing = true;
             break;
-        case ConflictOutcome::Newer: // equal times: nothing is lost by keeping what is there
-            if (modifiedUtcOf(waiting.source) > modifiedUtcOf(waiting.existing))
+        case ConflictOutcome::Newer: {
+            // Equal times (to the precision): nothing is lost by keeping what is there. Exactly
+            // one hour apart on FAT or exFAT, the same size: a daylight-saving shift, maybe the
+            // same file; never replaced by itself (A4).
+            const QDateTime in = modifiedUtcOf(waiting.source);
+            const QDateTime there = modifiedUtcOf(waiting.existing);
+            const bool shifted = sizeOf(waiting.source) == sizeOf(waiting.existing)
+                                 && isHourShift(in, there, waiting.volumes.precision);
+            if (!shifted && compareTimes(in, there, waiting.volumes.precision) > 0)
                 keep.incoming = true;
             else
                 keep.existing = true;
             break;
+        }
         case ConflictOutcome::Both:
             keep.incoming = keep.existing = true;
             break;
@@ -719,10 +803,10 @@ void TransferWorker::removeEmptiedFolders()
     }
 }
 
-void TransferWorker::bump(qint64 TransferShared::*counter)
+void TransferWorker::bump(qint64 TransferShared::*counter, qint64 by)
 {
     const std::lock_guard lock(m_shared->mutex);
-    ++(m_shared.get()->*counter);
+    m_shared.get()->*counter += by;
     m_shared->dirty = true;
 }
 

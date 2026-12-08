@@ -31,7 +31,7 @@
 <context>
     <name>duo::app::QuestionCard</name>
     <message numerus="yes">
-        <location filename="../src/app/transfers_panel.cpp" line="130"/>
+        <location filename="../src/app/transfers_panel.cpp" line="164"/>
         <source>“%1” already has %n file(s) with the same names but other content.</source>
         <translation>
             <numerusform>“%1” already has %n file with the same name but other content.</numerusform>
@@ -39,7 +39,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfers_panel.cpp" line="160"/>
+        <location filename="../src/app/transfers_panel.cpp" line="194"/>
         <source>%n more file(s) are the same: left alone.</source>
         <translation>
             <numerusform>%n more file is the same: left alone.</numerusform>
@@ -218,6 +218,14 @@
         </translation>
     </message>
     <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="265"/>
+        <source>%n — the same file(s), nothing changed</source>
+        <translation>
+            <numerusform>%n — the same file, nothing changed</numerusform>
+            <numerusform>%n — the same files, nothing changed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location filename="../src/app/transfer_texts.cpp" line="188"/>
         <source>Copying · %1 of %n file(s)</source>
         <translation>
@@ -266,7 +274,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="276"/>
+        <location filename="../src/app/transfer_texts.cpp" line="278"/>
         <source>Failed: %n object(s)</source>
         <translation>
             <numerusform>Failed: %n object</numerusform>
@@ -274,7 +282,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="277"/>
+        <location filename="../src/app/transfer_texts.cpp" line="279"/>
         <source>Failed: %n file(s)</source>
         <translation>
             <numerusform>Failed: %n file</numerusform>

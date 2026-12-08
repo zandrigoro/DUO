@@ -89,8 +89,10 @@ add_library(duo_core STATIC
     # Transfer queue: copy and move in the background, conflicts, safe publish (task 020)
     include/duo/core/transfers/transfer_types.h
     include/duo/core/transfers/transfer_names.h
+    include/duo/core/transfers/transfer_times.h
     include/duo/core/transfers/transfer_queue.h
     transfers/transfer_names.cpp
+    transfers/transfer_times.cpp
     transfers/transfer_queue.cpp
     transfers/transfer_worker.h
     transfers/transfer_worker.cpp

@@ -261,6 +261,8 @@ QString TransferTexts::result(const core::TransferTaskInfo &task)
     if (task.leftInSource > 0)
         parts << tr("%n left in the source (you kept the existing ones)", nullptr,
                     static_cast<int>(task.leftInSource));
+    if (task.sameObject > 0) // the source and the target are one object (020-fix-9)
+        parts << tr("%n — the same file(s), nothing changed", nullptr, static_cast<int>(task.sameObject));
     if (parts.isEmpty())
         parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(0);
     return parts.join(QStringLiteral(" · "));
@@ -318,6 +320,8 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("Moved, but the source folder could not be removed");
     case TransferErrorKind::CannotRemoveMovedFile:
         return tr("Moved, but the source file could not be removed");
+    case TransferErrorKind::TooLargeForFat32:
+        return tr("The file is larger than 4 GB: a FAT32 disk cannot hold it");
     }
     return {};
 }

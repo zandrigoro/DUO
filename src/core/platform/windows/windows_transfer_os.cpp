@@ -1,6 +1,7 @@
 #include "../transfer_os.h"
 
 #include <QDir>
+#include <QFileInfo>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -9,6 +10,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <winioctl.h>
+
+#include <cstring>
+#include <vector>
 
 namespace duo::core::platform::transfer_os {
 
@@ -144,6 +149,110 @@ bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toF
         return true;
     setDetail(detail);
     return false;
+}
+
+bool createJunction(const QString &linkTarget, const QString &link, QString *detail)
+{
+    // A junction is an empty folder with a mount-point reparse point: the target as an NT
+    // path ("\\??\\C:\\x") and as it is shown ("C:\\x"). No special rights needed.
+    const std::wstring shown = native(QDir::cleanPath(QFileInfo(linkTarget).absoluteFilePath()));
+    const std::wstring substitute = L"\\??\\" + shown;
+    const std::wstring name = native(link);
+    if (!CreateDirectoryW(name.c_str(), nullptr)) {
+        setDetail(detail);
+        return false;
+    }
+    HANDLE handle = CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        setDetail(detail);
+        RemoveDirectoryW(name.c_str());
+        return false;
+    }
+    // REPARSE_DATA_BUFFER (MountPointReparseBuffer), which only the driver kit declares.
+    const auto substituteBytes = static_cast<WORD>(substitute.size() * sizeof(wchar_t));
+    const auto shownBytes = static_cast<WORD>(shown.size() * sizeof(wchar_t));
+    const WORD pathBytes = static_cast<WORD>(substituteBytes + sizeof(wchar_t) + shownBytes + sizeof(wchar_t));
+    const WORD dataBytes = static_cast<WORD>(4 * sizeof(WORD) + pathBytes);
+    std::vector<BYTE> buffer(8 + dataBytes, 0);
+    auto put = [&buffer](std::size_t at, auto value) { std::memcpy(buffer.data() + at, &value, sizeof(value)); };
+    put(0, DWORD{IO_REPARSE_TAG_MOUNT_POINT});
+    put(4, dataBytes);
+    put(8, WORD{0});                                                // substitute name offset
+    put(10, substituteBytes);                                       // substitute name length
+    put(12, static_cast<WORD>(substituteBytes + sizeof(wchar_t))); // print name offset
+    put(14, shownBytes);                                            // print name length
+    std::memcpy(buffer.data() + 16, substitute.data(), substituteBytes);
+    std::memcpy(buffer.data() + 16 + substituteBytes + sizeof(wchar_t), shown.data(), shownBytes);
+    DWORD returned = 0;
+    const bool ok = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(),
+                                    static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr);
+    if (!ok)
+        setDetail(detail);
+    CloseHandle(handle);
+    if (!ok)
+        RemoveDirectoryW(name.c_str());
+    return ok;
+}
+
+namespace {
+
+// Opens `path` for reading its attributes only, links followed; folders too.
+HANDLE openFollowed(const QString &path)
+{
+    return CreateFileW(native(path).c_str(), FILE_READ_ATTRIBUTES,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+}
+
+} // namespace
+
+std::optional<FileIdentity> fileIdentity(const QString &path)
+{
+    HANDLE handle = openFollowed(path);
+    if (handle == INVALID_HANDLE_VALUE)
+        return std::nullopt;
+    std::optional<FileIdentity> identity;
+    FILE_ID_INFO id{};
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileInformationByHandleEx(handle, FileIdInfo, &id, sizeof(id))) {
+        FileIdentity result;
+        result.volume = id.VolumeSerialNumber;
+        std::memcpy(&result.high, id.FileId.Identifier, 8);
+        std::memcpy(&result.low, id.FileId.Identifier + 8, 8);
+        identity = result;
+    } else if (GetFileInformationByHandle(handle, &info)) { // older file systems
+        FileIdentity result;
+        result.volume = info.dwVolumeSerialNumber;
+        result.low = (quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+        identity = result;
+    }
+    CloseHandle(handle);
+    return identity;
+}
+
+QString realPath(const QString &path)
+{
+    HANDLE handle = openFollowed(path);
+    if (handle == INVALID_HANDLE_VALUE)
+        return {};
+    std::vector<wchar_t> buffer(512);
+    DWORD length = GetFinalPathNameByHandleW(handle, buffer.data(), static_cast<DWORD>(buffer.size()),
+                                             FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (length >= buffer.size()) {
+        buffer.resize(length + 1);
+        length = GetFinalPathNameByHandleW(handle, buffer.data(), static_cast<DWORD>(buffer.size()),
+                                           FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    }
+    CloseHandle(handle);
+    if (length == 0 || length >= buffer.size())
+        return {};
+    QString result = QString::fromWCharArray(buffer.data(), static_cast<qsizetype>(length));
+    if (result.startsWith(QLatin1String("\\\\?\\UNC\\")))
+        result = QLatin1String("\\\\") + result.mid(8);
+    else if (result.startsWith(QLatin1String("\\\\?\\")))
+        result = result.mid(4);
+    return QDir::cleanPath(QDir::fromNativeSeparators(result));
 }
 
 bool renameNoReplace(const QString &from, const QString &to, QString *detail)

@@ -25,6 +25,13 @@ void setFolderModificationTime(const QString &path, const QDateTime &time);
 // Creates a symbolic link at `link` pointing to `linkTarget` (as written in the source link).
 bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toFolder,
                         QString *detail);
+// Windows: creates at `link` a junction to the folder `linkTarget`. Elsewhere: false.
+bool createJunction(const QString &linkTarget, const QString &link, QString *detail);
+// The identity of the existing `path`, links followed.
+std::optional<FileIdentity> fileIdentity(const QString &path);
+// `path` with links, junctions, alias drives and letter case resolved; empty when it does not
+// exist.
+QString realPath(const QString &path);
 // Renames `from` to `to` on one volume; never replaces: fails when `to` exists.
 bool renameNoReplace(const QString &from, const QString &to, QString *detail);
 // Renames the file `from` to `to`, replacing `to` in one step.

@@ -63,6 +63,39 @@ inline bool makeSymbolicLink(const QString &target, const QString &link, bool di
     return QFile::link(target, link);
 }
 
+// Windows only: a junction (mklink /J) at `link` to the folder `target`. No special rights.
+inline bool makeJunction(const QString &target, const QString &link)
+{
+    return isWindows()
+           && runWindowsCommand({QStringLiteral("mklink"), QStringLiteral("/J"), QDir::toNativeSeparators(link),
+                                 QDir::toNativeSeparators(target)})
+           && QFileInfo(link).isJunction();
+}
+
+// A second path to the folder `target`: a junction on Windows (no special rights needed),
+// a symbolic link elsewhere.
+inline bool makeFolderAlias(const QString &target, const QString &link)
+{
+    return isWindows() ? makeJunction(target, link) : QFile::link(target, link);
+}
+
+// A file of `size` bytes that takes (almost) no disk space: sparse on NTFS (fsutil), and
+// a hole on Linux and macOS file systems that support them. Returns false when the file
+// could not be made the size asked.
+inline bool makeSparseFile(const QString &path, qint64 size)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    file.close();
+    if (isWindows()
+        && !runWindowsCommand({QStringLiteral("fsutil"), QStringLiteral("sparse"), QStringLiteral("setflag"),
+                               QDir::toNativeSeparators(path)}))
+        return false;
+    return file.resize(size) && QFileInfo(path).size() == size;
+}
+
 // Windows only: creates a shell shortcut file (.lnk) at `shortcut` that opens `target`.
 // QFile::link makes a real shortcut on Windows (through the shell's IShellLink).
 inline bool makeWindowsShortcut(const QString &target, const QString &shortcut)

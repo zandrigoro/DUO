@@ -4,6 +4,7 @@
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -18,6 +19,7 @@
 #include "duo/core/platform/transfer_file_system.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "duo/core/transfers/transfer_queue.h"
+#include "duo/core/transfers/transfer_times.h"
 #include "test_support.h"
 
 using namespace duo::core;
@@ -43,6 +45,23 @@ public:
         if (!otherVolume.isEmpty() && QDir::cleanPath(path).startsWith(otherVolume))
             return QStringLiteral("other-volume");
         return LocalTransferFileSystem::volumeId(path);
+    }
+    // A fake file system type for the folders under a path (FAT32, exFAT), task 020-fix-9.
+    QString fileSystemType(const QString &path) override
+    {
+        {
+            const std::lock_guard lock(mutex);
+            for (auto it = types.cbegin(); it != types.cend(); ++it) {
+                if (QDir::cleanPath(path).startsWith(it.key()))
+                    return it.value();
+            }
+        }
+        return LocalTransferFileSystem::fileSystemType(path);
+    }
+    void setType(const QString &folder, const QString &type)
+    {
+        const std::lock_guard lock(mutex);
+        types.insert(QDir::cleanPath(folder), type);
     }
     std::optional<qint64> freeBytes(const QString &folder) override
     {
@@ -119,6 +138,7 @@ private:
     std::mutex mutex;
     QStringList unreadable;
     QStringList log;
+    QHash<QString, QString> types;
 };
 
 QByteArray pattern(qint64 size, char seed = 'a')
@@ -192,6 +212,8 @@ private:
 
     QString src(const QString &name) const { return QDir(m_source).filePath(name); }
     QString dst(const QString &name) const { return QDir(m_target).filePath(name); }
+    // A path beside source and target (not inside either), 020-fix-9.
+    QString beside(const QString &name) const { return QFileInfo(m_source).absolutePath() + QLatin1Char('/') + name; }
     // A folder beside source and target: a task into it overlaps neither (020-fix-7).
     QString apart(const QString &name) const
     {
@@ -1123,10 +1145,325 @@ private slots:
         QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
         const TransferTaskInfo info = *m_queue->task(id);
         QVERIFY(info.failures.isEmpty());
-        QCOMPARE(info.alreadyThere, 2);
+        QCOMPARE(info.sameObject, 2); // the same file: nothing to do (020-fix-9)
         QCOMPARE(info.copiedFiles, 0);
         QCOMPARE(m_fs->copyCalls.load(), 0);
         QCOMPARE(QDir(m_source).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 2);
+    }
+
+    // ---------------------------------------------------------------- data safety (020-fix-9)
+
+    // A1: the folder the files are in, reached under another path (a junction on Windows, a
+    // symbolic link elsewhere). Copy and move change nothing and delete nothing.
+    void sameFileThroughAFolderAlias_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("copy") << int(TransferKind::Copy);
+        QTest::newRow("move") << int(TransferKind::Move);
+    }
+    void sameFileThroughAFolderAlias()
+    {
+        QFETCH(int, kind);
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "a", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/b.txt")), "b", kOld));
+        const QString alias = beside(QStringLiteral("alias"));
+        QVERIFY(duo::tests::makeFolderAlias(m_source, alias));
+        const quint64 id = m_queue->add(TransferKind(kind), {src(QStringLiteral("a.txt")), src(QStringLiteral("dir"))},
+                                        alias);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.sameObject, 2);
+        QCOMPARE(info.copiedFiles, 0);
+        QCOMPARE(info.alreadyThere, 0);
+        QCOMPARE(m_fs->copyCalls.load(), 0);
+        QCOMPARE(m_fs->takeLog(), QStringList{});
+        QCOMPARE(readFile(src(QStringLiteral("a.txt"))), QByteArray("a"));
+        QCOMPARE(readFile(src(QStringLiteral("dir/b.txt"))), QByteArray("b"));
+    }
+
+    // A1: the same folder written in another letter case, on a disk that ignores case.
+    void sameFileThroughAnotherLetterCase()
+    {
+        if (platform::defaultPathCaseSensitivity(m_source) != Qt::CaseInsensitive)
+            QSKIP("this disk tells letter case apart: another case is another folder here");
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "a", kOld));
+        const QString upper = beside(QStringLiteral("SOURCE")); // the folder is "source"
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("a.txt"))}, upper);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.sameObject, 1);
+        QCOMPARE(m_fs->takeLog(), QStringList{});
+        QCOMPARE(readFile(src(QStringLiteral("a.txt"))), QByteArray("a"));
+    }
+
+    // A1: a folder merged onto a folder of the same name that is an alias of the source. The
+    // merge must not delete the "duplicates", which are the source files themselves.
+    void mergeOntoAnAliasOfTheSourceChangesNothing_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<int>("same");
+        QTest::newRow("copy") << int(TransferKind::Copy) << 2;
+        QTest::newRow("move") << int(TransferKind::Move) << 1; // a move on one volume counts objects
+    }
+    void mergeOntoAnAliasOfTheSourceChangesNothing()
+    {
+        QFETCH(int, kind);
+        QFETCH(int, same);
+        QVERIFY(writeFile(src(QStringLiteral("dir/a.txt")), "a", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/sub/b.txt")), "b", kOld));
+        QVERIFY(duo::tests::makeFolderAlias(src(QStringLiteral("dir")), dst(QStringLiteral("dir"))));
+        const quint64 id = m_queue->add(TransferKind(kind), {src(QStringLiteral("dir"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.sameObject, same);
+        QCOMPARE(info.copiedFiles, 0);
+        QCOMPARE(m_fs->takeLog(), QStringList{});
+        QCOMPARE(readFile(src(QStringLiteral("dir/a.txt"))), QByteArray("a"));
+        QCOMPARE(readFile(src(QStringLiteral("dir/sub/b.txt"))), QByteArray("b"));
+    }
+
+    // A1: the existing file is a symbolic link to the incoming one.
+    void fileLinkToTheIncomingFileIsTheSameFile()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "a", kOld));
+        if (!duo::tests::makeSymbolicLink(src(QStringLiteral("a.txt")), dst(QStringLiteral("a.txt")), false))
+            QSKIP("the OS refused a file symbolic link (Windows needs Developer Mode or admin rights)");
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("a.txt"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.sameObject, 1);
+        QCOMPARE(m_fs->takeLog(), QStringList{});
+        QCOMPARE(readFile(src(QStringLiteral("a.txt"))), QByteArray("a"));
+        QVERIFY(QFileInfo(dst(QStringLiteral("a.txt"))).isSymLink());
+    }
+
+    // A2: a target that is inside the source when links are followed is refused before the start.
+    void intoItselfThroughALinkRefused()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("dir/sub/a.txt")), "a"));
+        const QString alias = beside(QStringLiteral("alias-of-sub"));
+        QVERIFY(duo::tests::makeFolderAlias(src(QStringLiteral("dir/sub")), alias));
+        // A loop: a link inside the folder back to the folder itself.
+        QVERIFY(duo::tests::makeFolderAlias(src(QStringLiteral("dir")), src(QStringLiteral("dir/sub/back"))));
+        for (const QString &target : {alias, src(QStringLiteral("dir/sub/back"))}) {
+            for (const TransferKind kind : {TransferKind::Copy, TransferKind::Move}) {
+                const quint64 id = m_queue->add(kind, {src(QStringLiteral("dir"))}, target);
+                QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Failed, kWaitMs);
+                const TransferTaskInfo info = *m_queue->task(id);
+                QVERIFY(info.problem);
+                QCOMPARE(info.problem->kind, TransferProblem::Kind::IntoItself);
+                QCOMPARE(m_fs->copyCalls.load(), 0);
+                QCOMPARE(m_fs->takeLog(), QStringList{});
+                m_queue->remove(id);
+            }
+        }
+        QCOMPARE(readFile(src(QStringLiteral("dir/sub/a.txt"))), QByteArray("a"));
+    }
+
+    // Tasks through an alias of the same folder wait for each other like tasks into one folder.
+    void tasksThroughAnAliasOverlap()
+    {
+        m_fs->blockDelayMs = 30;
+        QVERIFY(writeFile(src(QStringLiteral("big.bin")), QByteArray(8 * 1024 * 1024, 'x')));
+        QVERIFY(writeFile(src(QStringLiteral("s.txt")), "s"));
+        const QString alias = beside(QStringLiteral("alias-of-target"));
+        QVERIFY(duo::tests::makeFolderAlias(m_target, alias));
+        const quint64 first = m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, first), TransferState::Running, kWaitMs);
+        m_queue->pause(first);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, first), TransferState::Paused, kWaitMs);
+        const quint64 second = m_queue->add(TransferKind::Copy, {src(QStringLiteral("s.txt"))}, alias);
+        QTest::qWait(300);
+        QCOMPARE(stateOf(*m_queue, second), TransferState::Queued);
+        // The same task again under the other path is not added twice.
+        QCOMPARE(m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, alias), quint64(0));
+        m_queue->resume(first);
+        for (const quint64 id : {first, second})
+            QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+        QCOMPARE(readFile(dst(QStringLiteral("s.txt"))), QByteArray("s"));
+    }
+
+    // A3: a move to another volume of a folder with a link to a folder outside it. The link
+    // goes (it is moved as a link); the folder it points to and its files stay untouched.
+    void crossVolumeMoveRemovesOnlyTheLink_data()
+    {
+        QTest::addColumn<bool>("junction");
+        QTest::newRow("junction") << true;
+        QTest::newRow("directory symbolic link") << false;
+    }
+    void crossVolumeMoveRemovesOnlyTheLink()
+    {
+        QFETCH(bool, junction);
+        if (junction && !duo::tests::isWindows())
+            QSKIP("junctions exist only on Windows");
+        const QString outside = beside(QStringLiteral("outside"));
+        QVERIFY(writeFile(outside + QStringLiteral("/keep1.txt"), "k1"));
+        QVERIFY(writeFile(outside + QStringLiteral("/deep/keep2.txt"), "k2"));
+        QVERIFY(writeFile(src(QStringLiteral("dir/own.txt")), "own"));
+        const QString link = src(QStringLiteral("dir/link"));
+        if (junction)
+            QVERIFY(duo::tests::makeJunction(outside, link));
+        else if (!duo::tests::makeSymbolicLink(outside, link))
+            QSKIP("the OS refused a directory symbolic link (Windows needs Developer Mode or admin rights)");
+        m_fs->otherVolume = QDir::cleanPath(m_target);
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("dir"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY2(info.failures.isEmpty(), qPrintable(info.failures.value(0).detail));
+        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir"))));
+        QCOMPARE(readFile(outside + QStringLiteral("/keep1.txt")), QByteArray("k1"));
+        QCOMPARE(readFile(outside + QStringLiteral("/deep/keep2.txt")), QByteArray("k2"));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/own.txt"))), QByteArray("own"));
+        const QFileInfo moved(dst(QStringLiteral("dir/link")));
+        QVERIFY(junction ? moved.isJunction() : moved.isSymLink());
+        // The files behind the link are not counted as the task's own.
+        QCOMPARE(info.totalFiles, 2);
+        QCOMPARE(readFile(dst(QStringLiteral("dir/link/keep1.txt"))), QByteArray("k1"));
+    }
+
+    // A4: the precision rule.
+    void timePrecisionFromTheFileSystem_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<int>("precision");
+        QTest::addColumn<bool>("fat32");
+        QTest::newRow("FAT32") << QStringLiteral("FAT32") << int(TimePrecision::Fat) << true;
+        QTest::newRow("FAT") << QStringLiteral("FAT") << int(TimePrecision::Fat) << true;
+        QTest::newRow("vfat") << QStringLiteral("vfat") << int(TimePrecision::Fat) << true;
+        QTest::newRow("msdos") << QStringLiteral("msdos") << int(TimePrecision::Fat) << true;
+        QTest::newRow("exFAT") << QStringLiteral("exFAT") << int(TimePrecision::ExFat) << false;
+        QTest::newRow("exfat") << QStringLiteral("exfat") << int(TimePrecision::ExFat) << false;
+        QTest::newRow("NTFS") << QStringLiteral("NTFS") << int(TimePrecision::Fine) << false;
+        QTest::newRow("ext4") << QStringLiteral("ext4") << int(TimePrecision::Fine) << false;
+        QTest::newRow("apfs") << QStringLiteral("apfs") << int(TimePrecision::Fine) << false;
+        QTest::newRow("unknown") << QString() << int(TimePrecision::Fine) << false;
+    }
+    void timePrecisionFromTheFileSystem()
+    {
+        QFETCH(QString, type);
+        QFETCH(int, precision);
+        QFETCH(bool, fat32);
+        QCOMPARE(int(timePrecisionOf(type)), precision);
+        QCOMPARE(isFat32(type), fat32);
+        QCOMPARE(coarser(TimePrecision::Fine, timePrecisionOf(type)), timePrecisionOf(type));
+        QCOMPARE(coarser(timePrecisionOf(type), TimePrecision::Fat), TimePrecision::Fat);
+    }
+
+    void timesCompareToThePrecision_data()
+    {
+        QTest::addColumn<int>("precision");
+        QTest::addColumn<qint64>("apartMs"); // a = b + apartMs
+        QTest::addColumn<int>("order");
+        QTest::addColumn<bool>("hourShift");
+        QTest::newRow("NTFS same") << int(TimePrecision::Fine) << qint64(0) << 0 << false;
+        QTest::newRow("NTFS 1 ms") << int(TimePrecision::Fine) << qint64(1) << 1 << false;
+        QTest::newRow("NTFS -1 ms") << int(TimePrecision::Fine) << qint64(-1) << -1 << false;
+        QTest::newRow("NTFS 1 h") << int(TimePrecision::Fine) << qint64(3600000) << 1 << false;
+        QTest::newRow("exFAT 9 ms") << int(TimePrecision::ExFat) << qint64(9) << 0 << false;
+        QTest::newRow("exFAT 10 ms") << int(TimePrecision::ExFat) << qint64(10) << 1 << false;
+        QTest::newRow("exFAT -10 ms") << int(TimePrecision::ExFat) << qint64(-10) << -1 << false;
+        QTest::newRow("exFAT 1 h") << int(TimePrecision::ExFat) << qint64(3600000) << 1 << true;
+        QTest::newRow("exFAT 1 h 5 ms") << int(TimePrecision::ExFat) << qint64(3600005) << 1 << true;
+        QTest::newRow("exFAT 1 h 20 ms") << int(TimePrecision::ExFat) << qint64(3600020) << 1 << false;
+        QTest::newRow("FAT 1 s") << int(TimePrecision::Fat) << qint64(1000) << 0 << false;
+        QTest::newRow("FAT 1.999 s") << int(TimePrecision::Fat) << qint64(1999) << 0 << false;
+        QTest::newRow("FAT -1.999 s") << int(TimePrecision::Fat) << qint64(-1999) << 0 << false;
+        QTest::newRow("FAT 2 s") << int(TimePrecision::Fat) << qint64(2000) << 1 << false;
+        QTest::newRow("FAT -2 s") << int(TimePrecision::Fat) << qint64(-2000) << -1 << false;
+        QTest::newRow("FAT 1 h") << int(TimePrecision::Fat) << qint64(3600000) << 1 << true;
+        QTest::newRow("FAT -1 h") << int(TimePrecision::Fat) << qint64(-3600000) << -1 << true;
+        QTest::newRow("FAT 1 h 1 s") << int(TimePrecision::Fat) << qint64(3601000) << 1 << true;
+        QTest::newRow("FAT 1 h 3 s") << int(TimePrecision::Fat) << qint64(3603000) << 1 << false;
+        QTest::newRow("FAT 2 h") << int(TimePrecision::Fat) << qint64(7200000) << 1 << false;
+    }
+    void timesCompareToThePrecision()
+    {
+        QFETCH(int, precision);
+        QFETCH(qint64, apartMs);
+        QFETCH(int, order);
+        QFETCH(bool, hourShift);
+        const QDateTime a = kOld.addMSecs(apartMs);
+        QCOMPARE(compareTimes(a, kOld, TimePrecision(precision)), order);
+        QCOMPARE(compareTimes(kOld, a, TimePrecision(precision)), -order);
+        QCOMPARE(isHourShift(a, kOld, TimePrecision(precision)), hourShift);
+        QCOMPARE(isHourShift(kOld, a, TimePrecision(precision)), hourShift);
+    }
+
+    // A4 in a task: a file 1 s apart on a FAT target is the same file; on exFAT it is not.
+    void sameFileToTheTargetPrecision_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<bool>("same");
+        QTest::newRow("FAT32") << QStringLiteral("FAT32") << true;
+        QTest::newRow("exFAT") << QStringLiteral("exFAT") << false;
+        QTest::newRow("own type") << QString() << false;
+    }
+    void sameFileToTheTargetPrecision()
+    {
+        QFETCH(QString, type);
+        QFETCH(bool, same);
+        if (!type.isEmpty())
+            m_fs->setType(m_target, type);
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "same", kOld.addMSecs(1500)));
+        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "same", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), same ? 0 : 1);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QCOMPARE(info.alreadyThere, same ? 1 : 0);
+        QCOMPARE(info.copiedFiles, same ? 0 : 1);
+    }
+
+    // A4: "Новіші з двох" on FAT. An exact hour apart (a daylight-saving change) is never
+    // replaced by itself; 3 s newer is replaced; 1 s newer is the same file.
+    void newerOnFatKeepsAnHourShift()
+    {
+        m_fs->setType(m_target, QStringLiteral("FAT32"));
+        QVERIFY(writeFile(src(QStringLiteral("hour.txt")), "in-h", kOld.addSecs(3600)));
+        QVERIFY(writeFile(dst(QStringLiteral("hour.txt")), "ex-h", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("later.txt")), "in-l", kOld.addSecs(3)));
+        QVERIFY(writeFile(dst(QStringLiteral("later.txt")), "ex-l", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("close.txt")), "in-c", kOld.addSecs(1)));
+        QVERIFY(writeFile(dst(QStringLiteral("close.txt")), "in-c", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("hour.txt")), src(QStringLiteral("later.txt")),
+                                         src(QStringLiteral("close.txt"))},
+                                        m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Newer)), 1);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(readFile(dst(QStringLiteral("hour.txt"))), QByteArray("ex-h"));
+        QCOMPARE(readFile(dst(QStringLiteral("later.txt"))), QByteArray("in-l"));
+        QCOMPARE(info.alreadyThere, 1);
+        QCOMPARE(info.copiedFiles, 1);
+        QCOMPARE(info.keptExisting, 1);
+    }
+
+    // A5: a file of 4 GiB or more onto FAT32 is refused before any write; the rest is copied.
+    void tooLargeForFat32Refused()
+    {
+        const qint64 size = 4LL * 1024 * 1024 * 1024 + 1;
+        if (!duo::tests::makeSparseFile(src(QStringLiteral("big.bin")), size))
+            QSKIP("this disk could not make a sparse file of 4 GiB + 1 byte");
+        QVERIFY(writeFile(src(QStringLiteral("small.txt")), "small"));
+        m_fs->setType(m_target, QStringLiteral("FAT32"));
+        m_fs->free = 1024 * 1024; // enough for the small one: the big one never counts
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("big.bin")), src(QStringLiteral("small.txt"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(!info.problem);
+        QCOMPARE(info.failures.size(), 1);
+        QCOMPARE(info.failures.first().kind, TransferErrorKind::TooLargeForFat32);
+        QCOMPARE(info.failures.first().item.source, src(QStringLiteral("big.bin")));
+        QCOMPARE(info.copiedFiles, 1);
+        QCOMPARE(readFile(dst(QStringLiteral("small.txt"))), QByteArray("small"));
+        QVERIFY(!QFileInfo::exists(dst(QStringLiteral("big.bin"))));
+        QVERIFY(temporaryFiles(m_target).isEmpty());
+        QCOMPARE(m_fs->blocks.load(), 1); // only the small file was read
     }
 
     // Section 6: with "New ones" the replaced files free their space, so only the difference
