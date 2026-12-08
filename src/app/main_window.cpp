@@ -23,7 +23,9 @@
 #include "menu_check_style.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
+#include "transfer_attention.h"
 #include "transfer_status_button.h"
+#include "transfer_texts.h"
 #include "transfers_panel.h"
 #include "duo/core/platform/path_case.h"
 
@@ -75,6 +77,8 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     connect(&m_transfers, &core::TransferQueue::changed, this, &MainWindow::onTransfersChanged);
     connect(&m_transfers, &core::TransferQueue::taskFinished, this,
             &MainWindow::onTransferFinished);
+    connect(m_transfersPanel, &TransfersPanel::hiddenByUser, this,
+            [this] { m_panelOpenedByProgram = false; });
     connect(m_transfersPanel, &TransfersPanel::showFolder, this,
             [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); });
     refresh();
@@ -222,13 +226,19 @@ void MainWindow::createStatusBar()
     m_transferButton = new TransferStatusButton(m_transfers, bar);
     bar->addPermanentWidget(m_transferButton);
     connect(m_transferButton, &QAbstractButton::clicked, this, [this] {
-        const bool show = !m_transfersPanel->isVisible();
-        if (show)
-            m_transfersPanel->refreshFromQueue();
-        m_transfersPanel->setVisible(show);
-        // Opened to see a decision or what failed: that row comes into view, reasons open.
-        if (show)
-            m_transfersPanel->scrollToAttention();
+        // A result only waits for the next thing the user does; this click is that.
+        if (m_transferButton->showsResult() && !m_transfers.hasActiveTasks()) {
+            m_transferButton->clearResult();
+            return;
+        }
+        if (m_transfersPanel->isVisible()) {
+            m_transfersPanel->hide();
+            m_panelOpenedByProgram = false;
+            return;
+        }
+        // Opened for a waiting decision: it closes by itself after the answer, as if the
+        // program had opened it. Opened just to look: it stays.
+        showTransfersPanel(m_transferButton->needsDecision());
     });
 }
 
@@ -266,12 +276,56 @@ void MainWindow::onTransfersChanged()
     m_transferButton->refreshFromQueue();
     if (m_transfersPanel->isVisible())
         m_transfersPanel->refreshFromQueue();
+    followTransferAttention();
+}
+
+void MainWindow::showTransfersPanel(bool byProgram)
+{
+    m_panelOpenedByProgram = byProgram;
+    m_transfersPanel->refreshFromQueue();
+    // show() of a widget in the layout does not take the keyboard from the panes.
+    m_transfersPanel->show();
+    // The row with the decision or what failed comes into view, reasons open.
+    m_transfersPanel->scrollToAttention();
+}
+
+void MainWindow::followTransferAttention()
+{
+    QString decision;
+    bool attention = false;
+    for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
+        if (transferNeedsDecision(task)) {
+            attention = true;
+            if (decision.isEmpty())
+                decision = QString::number(task.id) + QLatin1Char('|') + task.conflict->targetPath;
+        } else if (transferHasProblem(task)) {
+            attention = true;
+        }
+    }
+    // A new decision (another object or task) opens the list; the same one does not open it
+    // again after the user hid it.
+    if (!decision.isEmpty() && decision != m_decisionOpenedFor) {
+        m_decisionOpenedFor = decision;
+        if (!m_transfersPanel->isVisible())
+            showTransfersPanel(true);
+        return;
+    }
+    if (!attention && m_panelOpenedByProgram && m_transfersPanel->isVisible()) {
+        m_transfersPanel->hide();
+        m_panelOpenedByProgram = false;
+    }
 }
 
 void MainWindow::onTransferFinished(quint64 id)
 {
     const std::optional<core::TransferTaskInfo> task = m_transfers.task(id);
-    if (!task || task->publishedNames.isEmpty())
+    if (!task)
+        return;
+    // Ended well: not in the list any more; the block says what was done, calmly.
+    if (task->state == core::TransferState::Done && task->failures.isEmpty()
+        && !m_transfers.hasActiveTasks())
+        m_transferButton->showResult(TransferTexts::result(*task), id);
+    if (task->publishedNames.isEmpty())
         return;
     // The pane that shows the target folder selects what arrived.
     for (const core::PaneSide side : {core::PaneSide::Left, core::PaneSide::Right}) {

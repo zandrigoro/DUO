@@ -1,8 +1,11 @@
 #include "transfers_panel.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QEvent>
+#include <QKeyEvent>
+#include <QPainter>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -20,6 +23,7 @@
 
 #include <algorithm>
 
+#include "transfer_attention.h"
 #include "transfer_texts.h"
 
 namespace duo::app {
@@ -60,6 +64,176 @@ QLabel *smallLabel(QWidget *parent)
 
 } // namespace
 
+// ---------------------------------------------------------------- DecisionCard
+
+DecisionCard::DecisionCard(QWidget *parent)
+    : QFrame(parent)
+{
+    // A click on the card (not only on its buttons) gives it the keyboard: Enter and Escape.
+    setFocusPolicy(Qt::ClickFocus);
+    // The frame shows whether the keys go to the card.
+    connect(qApp, &QApplication::focusChanged, this, [this] { update(); });
+}
+
+core::ConflictChoice DecisionCard::mainChoice(core::ConflictKind kind)
+{
+    switch (kind) {
+    case core::ConflictKind::FolderOnFolder:
+        return core::ConflictChoice::Merge;
+    case core::ConflictKind::FileOnFile:
+        return core::ConflictChoice::Replace;
+    case core::ConflictKind::FileAndFolder:
+        return core::ConflictChoice::KeepBoth;
+    }
+    return core::ConflictChoice::Skip;
+}
+
+bool DecisionCard::forAll() const
+{
+    return m_forAll && m_forAll->isChecked();
+}
+
+void DecisionCard::build(const core::TransferConflict &conflict)
+{
+    m_conflict = conflict;
+    delete layout();
+    qDeleteAll(findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setSpacing(4);
+    const QString name = QFileInfo(conflict.targetPath).fileName();
+    auto *question = new QLabel(tr("“%1” is already in the target folder").arg(name), this);
+    question->setTextFormat(Qt::PlainText);
+    question->setMinimumWidth(1);
+    QFont bold = question->font();
+    bold.setBold(true);
+    question->setFont(bold);
+    layout->addWidget(question);
+
+    const bool bothSized = conflict.incoming.size && conflict.existing.size;
+    const bool incomingLarger = bothSized && *conflict.incoming.size > *conflict.existing.size;
+    const bool existingLarger = bothSized && *conflict.existing.size > *conflict.incoming.size;
+    const bool incomingNewer = conflict.incoming.modifiedUtc > conflict.existing.modifiedUtc;
+    const bool existingNewer = conflict.existing.modifiedUtc > conflict.incoming.modifiedUtc;
+    auto *sides = new QLabel(this);
+    sides->setTextFormat(Qt::RichText);
+    sides->setText(tr("New: %1<br>Existing: %2")
+                       .arg(sideText(conflict.incoming, incomingLarger, incomingNewer),
+                            sideText(conflict.existing, existingLarger, existingNewer)));
+    layout->addWidget(sides);
+
+    // "For all" first, so it is seen before a choice; unchecked, so nothing is answered in
+    // bulk unless asked. Then the main choice (the default button), the others, Skip last.
+    auto *choices = new QHBoxLayout;
+    choices->setSpacing(4);
+    m_forAll = new QCheckBox(tr("For all in this task"), this);
+    choices->addWidget(m_forAll);
+    choices->addSpacing(8);
+    const core::ConflictChoice main = mainChoice(conflict.kind);
+    QList<core::ConflictChoice> order{main};
+    for (const core::ConflictChoice choice : core::allowedConflictChoices(conflict.kind)) {
+        if (choice != main && choice != core::ConflictChoice::Skip)
+            order << choice;
+    }
+    order << core::ConflictChoice::Skip;
+    for (const core::ConflictChoice choice : std::as_const(order)) {
+        auto *button = new QPushButton(TransferTexts::choice(choice), this);
+        button->setAutoDefault(false);
+        button->setDefault(choice == main);
+        choices->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [this, choice] {
+            if (choice == core::ConflictChoice::OtherName)
+                showOtherName();
+            else
+                emit chosen(choice);
+        });
+    }
+    choices->addStretch(1);
+    layout->addLayout(choices);
+
+    m_otherNameRow = new QWidget(this);
+    auto *other = new QHBoxLayout(m_otherNameRow);
+    other->setContentsMargins(0, 0, 0, 0);
+    m_otherName = new QLineEdit(m_otherNameRow);
+    m_otherName->setText(name);
+    other->addWidget(m_otherName, 1);
+    auto *ok = new QPushButton(tr("OK"), m_otherNameRow);
+    ok->setAutoDefault(false);
+    other->addWidget(ok);
+    m_otherNameError = new QLabel(m_otherNameRow);
+    m_otherNameError->setTextFormat(Qt::PlainText);
+    other->addWidget(m_otherNameError);
+    m_otherNameRow->hide();
+    layout->addWidget(m_otherNameRow);
+
+    const QString folder = QFileInfo(conflict.targetPath).absolutePath();
+    connect(m_otherName, &QLineEdit::textChanged, this, [this, folder](const QString &text) {
+        m_otherNameError->setText(TransferTexts::nameProblem(core::checkNewName(folder, text)));
+    });
+    connect(m_otherName, &QLineEdit::returnPressed, this, &DecisionCard::submitOtherName);
+    connect(ok, &QPushButton::clicked, this, &DecisionCard::submitOtherName);
+}
+
+void DecisionCard::showOtherName()
+{
+    m_otherNameRow->show();
+    m_otherName->setFocus();
+    m_otherName->selectAll();
+}
+
+void DecisionCard::submitOtherName()
+{
+    if (!m_conflict)
+        return;
+    const QString text = m_otherName->text();
+    const core::NameProblem problem =
+        core::checkNewName(QFileInfo(m_conflict->targetPath).absolutePath(), text);
+    m_otherNameError->setText(TransferTexts::nameProblem(problem));
+    if (problem == core::NameProblem::None)
+        emit otherNameChosen(text);
+}
+
+void DecisionCard::keyPressEvent(QKeyEvent *event)
+{
+    // Typing the other name: Enter is that name (the line edit), Escape closes the field.
+    const QWidget *focus = focusWidget();
+    const bool inOtherName = focus && m_otherNameRow && m_otherNameRow->isAncestorOf(focus);
+    if (m_conflict && !inOtherName && event->modifiers() == Qt::NoModifier) {
+        switch (event->key()) {
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            emit chosen(mainChoice(m_conflict->kind));
+            return;
+        case Qt::Key_Escape:
+            emit chosen(core::ConflictChoice::Skip);
+            return;
+        default:
+            break;
+        }
+    }
+    if (inOtherName && event->key() == Qt::Key_Escape) {
+        m_otherNameRow->hide();
+        setFocus();
+        return;
+    }
+    QFrame::keyPressEvent(event);
+}
+
+void DecisionCard::paintEvent(QPaintEvent *event)
+{
+    QFrame::paintEvent(event);
+    // A light frame: the mid tone of the palette, round corners.
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QColor line = palette().color(QPalette::Mid);
+    if (hasFocus() || isAncestorOf(QApplication::focusWidget()))
+        line = palette().color(QPalette::Highlight);
+    painter.setPen(QPen(line, 1));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+}
+
 // ---------------------------------------------------------------- TransferRow
 
 TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent)
@@ -68,40 +242,53 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     , m_id(id)
 {
     setFrameShape(QFrame::StyledPanel);
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(8, 6, 8, 6);
+    auto *outer = new QHBoxLayout(this);
+    outer->setContentsMargins(8, 6, 8, 6);
+    auto *content = new QWidget(this);
+    content->setMaximumWidth(kRowWidth);
+    outer->addWidget(content, 1);
+    outer->addStretch(0);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(3);
 
-    auto *top = new QHBoxLayout;
-    top->setSpacing(4);
-    m_title = new QLabel(this);
+    m_title = new QLabel(content);
     m_title->setTextFormat(Qt::PlainText);
     m_title->setMinimumWidth(1);
     QFont bold = m_title->font();
     bold.setBold(true);
     m_title->setFont(bold);
-    top->addWidget(m_title, 1);
-    m_up = addButton(top, tr("Up"));
-    m_pause = addButton(top, tr("Pause"));
-    m_retry = addButton(top, tr("Retry"));
-    m_show = addButton(top, tr("Show"));
-    m_cancel = addButton(top, tr("Cancel"));
-    layout->addLayout(top);
+    layout->addWidget(m_title);
 
-    m_bar = new QProgressBar(this);
+    m_bar = new QProgressBar(content);
     m_bar->setTextVisible(false);
     m_bar->setFixedHeight(6);
     m_bar->setRange(0, 100);
     layout->addWidget(m_bar);
 
-    m_progress = new QLabel(this);
+    m_progress = new QLabel(content);
     m_progress->setTextFormat(Qt::PlainText);
     m_progress->setMinimumWidth(1);
     layout->addWidget(m_progress);
-    m_current = smallLabel(this);
+    m_current = smallLabel(content);
     layout->addWidget(m_current);
 
-    m_failedRow = new QWidget(this);
+    // The task's own buttons: one group, on the left, under its text.
+    m_buttons = new QWidget(content);
+    auto *buttons = new QHBoxLayout(m_buttons);
+    buttons->setContentsMargins(0, 2, 0, 0);
+    buttons->setSpacing(4);
+    m_pause = addButton(buttons, tr("Pause"));
+    m_cancel = addButton(buttons, tr("Cancel"));
+    m_up = addButton(buttons, tr("Up"));
+    m_retry = addButton(buttons, tr("Retry"));
+    m_remove = addButton(buttons, tr("Remove"));
+    m_remove->setToolTip(tr("Remove this task from the list"));
+    m_show = addButton(buttons, tr("Show"));
+    buttons->addStretch(1);
+    layout->addWidget(m_buttons);
+
+    m_failedRow = new QWidget(content);
     auto *failed = new QHBoxLayout(m_failedRow);
     failed->setContentsMargins(0, 0, 0, 0);
     m_failed = new QLabel(m_failedRow);
@@ -112,15 +299,15 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     QPushButton *retryFailed = addButton(failed, tr("Retry failed"));
     failed->addStretch(1);
     layout->addWidget(m_failedRow);
-    m_reasons = new QPlainTextEdit(this);
+    m_reasons = new QPlainTextEdit(content);
     m_reasons->setReadOnly(true);
     m_reasons->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_reasons->hide();
     layout->addWidget(m_reasons);
 
-    m_conflictBox = new QWidget(this);
-    m_conflictBox->hide();
-    layout->addWidget(m_conflictBox);
+    m_card = new DecisionCard(content);
+    m_card->hide();
+    layout->addWidget(m_card);
 
     connect(m_up, &QPushButton::clicked, this, [this] { m_queue.moveUp(m_id); });
     connect(m_pause, &QPushButton::clicked, this, [this] {
@@ -130,6 +317,7 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
             m_queue.pause(m_id);
     });
     connect(m_retry, &QPushButton::clicked, this, [this] { m_queue.retry(m_id); });
+    connect(m_remove, &QPushButton::clicked, this, [this] { m_queue.remove(m_id); });
     connect(m_show, &QPushButton::clicked, this, [this] { emit showFolder(m_info.targetFolder); });
     connect(m_cancel, &QPushButton::clicked, this, [this] { m_queue.cancel(m_id); });
     connect(retryFailed, &QPushButton::clicked, this, [this] { m_queue.retryFailed(m_id); });
@@ -137,23 +325,29 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
         m_reasons->setVisible(open);
         m_reasonsButton->setText(open ? tr("Hide reasons") : tr("Show reasons"));
     });
+    connect(m_card, &DecisionCard::chosen, this, [this](core::ConflictChoice choice) {
+        m_queue.answer(m_id, {choice, {}, m_card->forAll()});
+    });
+    connect(m_card, &DecisionCard::otherNameChosen, this, [this](const QString &name) {
+        m_queue.answer(m_id, {core::ConflictChoice::OtherName, name, false});
+    });
 }
 
 bool TransferRow::needsDecision() const
 {
-    return m_info.state == core::TransferState::DecisionNeeded && m_info.conflict.has_value();
+    return transferNeedsDecision(m_info);
 }
 
 bool TransferRow::hasProblem() const
 {
-    return m_info.state == core::TransferState::Failed
-           || (core::isFinishedTransferState(m_info.state) && !m_info.failures.isEmpty());
+    return transferHasProblem(m_info);
 }
 
 QPushButton *TransferRow::addButton(QLayout *layout, const QString &text)
 {
-    auto *button = new QPushButton(text, this);
+    auto *button = new QPushButton(text, layout->parentWidget());
     button->setFocusPolicy(Qt::TabFocus);
+    button->setAutoDefault(false);
     layout->addWidget(button);
     return button;
 }
@@ -183,17 +377,19 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     m_current->setVisible(showCurrent);
     if (showCurrent) {
         const QString path = QDir::toNativeSeparators(info.currentFile);
-        m_current->setText(m_current->fontMetrics().elidedText(path, Qt::ElideMiddle,
-                                                               std::max(width() - 20, 100)));
+        m_current->setText(m_current->fontMetrics().elidedText(
+            path, Qt::ElideMiddle, std::max(m_progress->width(), 100)));
         m_current->setToolTip(path);
     }
 
-    m_up->setVisible(state == TransferState::Queued);
+    // Unavailable actions are hidden, not greyed (SPEC).
     m_pause->setVisible(state == TransferState::Running || state == TransferState::Paused);
     m_pause->setText(state == TransferState::Paused ? tr("Resume") : tr("Pause"));
+    m_cancel->setVisible(active);
+    m_up->setVisible(state == TransferState::Queued);
     m_retry->setVisible(state == TransferState::Failed);
+    m_remove->setVisible(core::isFinishedTransferState(state));
     m_show->setVisible(state == TransferState::Done || state == TransferState::Cancelled);
-    m_cancel->setVisible(active || state == TransferState::Failed);
 
     const qsizetype failedCount = info.failures.size();
     m_failedRow->setVisible(failedCount > 0);
@@ -228,102 +424,46 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
         m_reasonsButton->setChecked(false);
     }
 
-    if (info.conflict && state == TransferState::DecisionNeeded) {
+    if (transferNeedsDecision(info)) {
         const QString key = info.conflict->source + QLatin1Char('|') + info.conflict->targetPath;
         if (key != m_conflictKey)
-            buildConflict(*info.conflict);
+            m_card->build(*info.conflict);
         m_conflictKey = key;
-        m_conflictBox->show();
+        m_card->show();
     } else {
         m_conflictKey.clear();
-        m_conflictBox->hide();
+        m_card->hide();
     }
 }
 
-void TransferRow::buildConflict(const core::TransferConflict &conflict)
+// ---------------------------------------------------------------- CloseCross
+
+CloseCross::CloseCross(QWidget *parent)
+    : QAbstractButton(parent)
 {
-    delete m_conflictBox->layout();
-    qDeleteAll(m_conflictBox->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
-
-    auto *layout = new QVBoxLayout(m_conflictBox);
-    layout->setContentsMargins(0, 4, 0, 0);
-    layout->setSpacing(3);
-    const QString name = QFileInfo(conflict.targetPath).fileName();
-    auto *question = new QLabel(tr("“%1” is already in the target folder").arg(name), m_conflictBox);
-    question->setTextFormat(Qt::PlainText);
-    question->setMinimumWidth(1);
-    layout->addWidget(question);
-
-    const bool bothSized = conflict.incoming.size && conflict.existing.size;
-    const bool incomingLarger = bothSized && *conflict.incoming.size > *conflict.existing.size;
-    const bool existingLarger = bothSized && *conflict.existing.size > *conflict.incoming.size;
-    const bool incomingNewer = conflict.incoming.modifiedUtc > conflict.existing.modifiedUtc;
-    const bool existingNewer = conflict.existing.modifiedUtc > conflict.incoming.modifiedUtc;
-    auto *sides = new QLabel(m_conflictBox);
-    sides->setTextFormat(Qt::RichText);
-    sides->setText(tr("New: %1<br>Existing: %2")
-                       .arg(sideText(conflict.incoming, incomingLarger, incomingNewer),
-                            sideText(conflict.existing, existingLarger, existingNewer)));
-    layout->addWidget(sides);
-
-    // "For all" comes first on the line, so it is seen before a choice is made. Unchecked:
-    // nothing is answered in bulk unless the user asks.
-    auto *choices = new QHBoxLayout;
-    choices->setSpacing(4);
-    m_forAll = new QCheckBox(tr("For all in this task"), m_conflictBox);
-    choices->addWidget(m_forAll);
-    choices->addSpacing(8);
-    for (const core::ConflictChoice choice : core::allowedConflictChoices(conflict.kind)) {
-        auto *button = new QPushButton(TransferTexts::choice(choice), m_conflictBox);
-        choices->addWidget(button);
-        connect(button, &QPushButton::clicked, this, [this, choice] { answer(choice); });
-    }
-    choices->addStretch(1);
-    layout->addLayout(choices);
-
-    m_otherNameRow = new QWidget(m_conflictBox);
-    auto *other = new QHBoxLayout(m_otherNameRow);
-    other->setContentsMargins(0, 0, 0, 0);
-    m_otherName = new QLineEdit(m_otherNameRow);
-    m_otherName->setText(name);
-    other->addWidget(m_otherName, 1);
-    auto *ok = new QPushButton(tr("OK"), m_otherNameRow);
-    other->addWidget(ok);
-    m_otherNameError = new QLabel(m_otherNameRow);
-    m_otherNameError->setTextFormat(Qt::PlainText);
-    other->addWidget(m_otherNameError);
-    m_otherNameRow->hide();
-    layout->addWidget(m_otherNameRow);
-
-    const QString folder = QFileInfo(conflict.targetPath).absolutePath();
-    connect(m_otherName, &QLineEdit::textChanged, this, [this, folder](const QString &text) {
-        m_otherNameError->setText(TransferTexts::nameProblem(core::checkNewName(folder, text)));
-    });
-    connect(m_otherName, &QLineEdit::returnPressed, this, &TransferRow::submitOtherName);
-    connect(ok, &QPushButton::clicked, this, &TransferRow::submitOtherName);
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::TabFocus);
+    setAttribute(Qt::WA_Hover);
 }
 
-void TransferRow::answer(core::ConflictChoice choice)
+QSize CloseCross::sizeHint() const
 {
-    if (choice == core::ConflictChoice::OtherName) {
-        m_otherNameRow->show();
-        m_otherName->setFocus();
-        m_otherName->selectAll();
-        return;
-    }
-    m_queue.answer(m_id, {choice, {}, m_forAll && m_forAll->isChecked()});
+    const int side = fontMetrics().height() + 8;
+    return {side, side};
 }
 
-void TransferRow::submitOtherName()
+void CloseCross::paintEvent(QPaintEvent *)
 {
-    if (!m_info.conflict)
-        return;
-    const QString text = m_otherName->text();
-    const core::NameProblem problem =
-        core::checkNewName(QFileInfo(m_info.conflict->targetPath).absolutePath(), text);
-    m_otherNameError->setText(TransferTexts::nameProblem(problem));
-    if (problem == core::NameProblem::None)
-        m_queue.answer(m_id, {core::ConflictChoice::OtherName, text, false});
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QPalette &pal = palette();
+    if (underMouse() || isDown() || hasFocus())
+        painter.fillRect(rect(), pal.color(QPalette::Midlight));
+    const qreal arm = std::min(width(), height()) * 0.22;
+    const QPointF centre = QRectF(rect()).center();
+    painter.setPen(QPen(pal.color(QPalette::WindowText), 1.4, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(centre + QPointF(-arm, -arm), centre + QPointF(arm, arm));
+    painter.drawLine(centre + QPointF(-arm, arm), centre + QPointF(arm, -arm));
 }
 
 // ---------------------------------------------------------------- TransfersPanel
@@ -343,13 +483,15 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     bold.setBold(true);
     title->setFont(bold);
     header->addWidget(title);
-    header->addStretch(1);
+    header->addSpacing(8);
     m_cancelAll = new QPushButton(tr("Cancel all"), this);
-    m_clear = new QPushButton(tr("Clear"), this);
-    m_clear->setToolTip(tr("Remove the finished transfers from the list"));
-    auto *close = new QPushButton(tr("Hide"), this);
+    m_cancelAll->setFocusPolicy(Qt::TabFocus);
+    m_cancelAll->setAutoDefault(false);
     header->addWidget(m_cancelAll);
-    header->addWidget(m_clear);
+    header->addStretch(1);
+    auto *close = new CloseCross(this);
+    close->setToolTip(tr("Hide"));
+    close->setAccessibleName(tr("Hide"));
     header->addWidget(close);
     layout->addLayout(header);
 
@@ -368,8 +510,10 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     layout->addWidget(m_scroll, 1);
 
     connect(m_cancelAll, &QPushButton::clicked, &m_queue, &core::TransferQueue::cancelAll);
-    connect(m_clear, &QPushButton::clicked, &m_queue, &core::TransferQueue::clearFinished);
-    connect(close, &QPushButton::clicked, this, &QWidget::hide);
+    connect(close, &QAbstractButton::clicked, this, [this] {
+        hide();
+        emit hiddenByUser();
+    });
     fitHeight();
 }
 
@@ -435,13 +579,14 @@ void TransfersPanel::refreshFromQueue()
 {
     const QList<core::TransferTaskInfo> tasks = m_queue.tasks();
     QSet<quint64> present;
-    bool anyActive = false;
-    bool anyFinished = false;
     int position = 1; // after m_empty
+    int activeCount = 0;
     for (const core::TransferTaskInfo &task : tasks) {
+        activeCount += core::isActiveTransferState(task.state) ? 1 : 0;
+        // A task that ended well is not listed; the block shows its result (020-fix-5).
+        if (transferLeavesList(task))
+            continue;
         present.insert(task.id);
-        anyActive = anyActive || core::isActiveTransferState(task.state);
-        anyFinished = anyFinished || core::isFinishedTransferState(task.state);
         TransferRow *row = m_rows.value(task.id);
         if (!row) {
             row = new TransferRow(m_queue, task.id, m_scroll->widget());
@@ -464,10 +609,9 @@ void TransfersPanel::refreshFromQueue()
             ++it;
         }
     }
-    m_empty->setVisible(tasks.isEmpty());
-    // Unavailable actions are hidden, not greyed (SPEC).
-    m_cancelAll->setVisible(anyActive);
-    m_clear->setVisible(anyFinished);
+    m_empty->setVisible(present.isEmpty());
+    // Unavailable actions are hidden, not greyed (SPEC); one active task has its own Cancel.
+    m_cancelAll->setVisible(activeCount >= 2);
     fitHeight();
 
     // A new decision comes into view by itself (with two or more tasks it can be lower down).

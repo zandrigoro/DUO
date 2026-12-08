@@ -159,6 +159,41 @@ QString TransferTexts::progress(const core::TransferTaskInfo &task)
     return text;
 }
 
+QString TransferTexts::result(const core::TransferTaskInfo &task)
+{
+    const bool copy = task.kind == core::TransferKind::Copy;
+    const int copied = static_cast<int>(task.copiedFiles);
+    const int skipped = static_cast<int>(std::max<qint64>(0, task.doneFiles - task.copiedFiles));
+    if (copied == 0) {
+        switch (unit(task, skipped)) {
+        case Unit::Files:
+            return tr("Skipped: %n file(s)", nullptr, skipped);
+        case Unit::Objects:
+            return tr("Skipped: %n object(s)", nullptr, skipped);
+        case Unit::Folder:
+            return tr("Skipped: %n folder(s)", nullptr, skipped);
+        }
+        return {};
+    }
+    QString text;
+    switch (unit(task, copied)) {
+    case Unit::Files:
+        text = copy ? tr("Copied: %n file(s)", nullptr, copied) : tr("Moved: %n file(s)", nullptr, copied);
+        break;
+    case Unit::Objects:
+        text = copy ? tr("Copied: %n object(s)", nullptr, copied)
+                    : tr("Moved: %n object(s)", nullptr, copied);
+        break;
+    case Unit::Folder:
+        text = copy ? tr("Copied: %n folder(s)", nullptr, copied)
+                    : tr("Moved: %n folder(s)", nullptr, copied);
+        break;
+    }
+    if (skipped > 0)
+        text += tr(", skipped: %1").arg(skipped);
+    return text;
+}
+
 QString TransferTexts::failedCount(const core::TransferTaskInfo &task)
 {
     const int count = static_cast<int>(task.failures.size());

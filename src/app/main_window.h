@@ -88,6 +88,10 @@ private:
     void syncSettingsMenu();
     void onTransfersChanged();
     void onTransferFinished(quint64 id);
+    // The list opens by itself for a new decision and closes by itself, when the program
+    // opened it, once nothing in it needs attention (020-fix-5).
+    void followTransferAttention();
+    void showTransfersPanel(bool byProgram);
     // The exit question while transfers run; true when the window may close.
     bool confirmCloseWithTransfers();
 
@@ -101,6 +105,8 @@ private:
     core::TransferQueue &m_transfers;
     TransferStatusButton *m_transferButton = nullptr;
     TransfersPanel *m_transfersPanel = nullptr;
+    bool m_panelOpenedByProgram = false;
+    QString m_decisionOpenedFor; // the decision the list already opened for (or was hidden on)
     QPushButton *m_workspaceButton = nullptr;
     QPushButton *m_layoutButton = nullptr;
     QPushButton *m_onePaneButton = nullptr;

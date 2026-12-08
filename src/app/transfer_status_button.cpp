@@ -1,8 +1,10 @@
 #include "transfer_status_button.h"
 
+#include <QApplication>
 #include <QPainter>
 #include <QStyleOption>
 
+#include "transfer_attention.h"
 #include "transfer_texts.h"
 
 namespace duo::app {
@@ -34,7 +36,9 @@ void TransferStatusButton::refreshFromQueue()
     int active = 0;
     bool decision = false;
     bool problem = false;
+    bool newer = false;
     for (const core::TransferTaskInfo &task : tasks) {
+        newer = newer || task.id > m_resultTask;
         if (core::isActiveTransferState(task.state)) {
             ++active;
             if (task.state == core::TransferState::DecisionNeeded)
@@ -42,27 +46,94 @@ void TransferStatusButton::refreshFromQueue()
             if (!current || (current->state != core::TransferState::Running
                              && task.state == core::TransferState::Running))
                 current = &task;
-        } else if (task.state == core::TransferState::Failed
-                   || (task.state == core::TransferState::Done && !task.failures.isEmpty())) {
+        } else if (transferHasProblem(task)) {
             problem = true;
         }
     }
 
+    if (!m_result.isEmpty() && (current || newer)) {
+        clearResult(); // a new transfer replaces the result at once
+        return;        // clearResult() has looked again
+    }
     m_decision = decision;
-    m_problem = !current && problem;
+    m_problem = !current && m_result.isEmpty() && problem;
     if (current) {
         m_text = decision ? tr("Decision needed") : TransferTexts::summary(*current);
         if (active > 1)
             m_text += tr("  +%1").arg(active - 1);
         m_percent = decision ? -1 : TransferTexts::percent(*current);
+    } else if (!m_result.isEmpty()) {
+        m_text = m_result;
+        m_percent = -1;
     } else if (problem) {
         m_text = tr("Transfers: something failed");
         m_percent = -1;
     }
-    setVisible(current || problem);
+    setVisible(current || problem || !m_result.isEmpty());
     setText(m_text);
     updateGeometry();
     update();
+}
+
+void TransferStatusButton::showResult(const QString &text, quint64 taskId)
+{
+    if (text.isEmpty())
+        return;
+    if (m_result.isEmpty())
+        qApp->installEventFilter(this);
+    m_result = text;
+    m_resultTask = taskId;
+    m_resultClock.invalidate();
+    if (window()->isActiveWindow())
+        m_resultClock.start();
+    refreshFromQueue();
+}
+
+void TransferStatusButton::clearResult()
+{
+    if (m_result.isEmpty())
+        return;
+    m_result.clear();
+    qApp->removeEventFilter(this);
+    refreshFromQueue();
+}
+
+namespace {
+
+// A widget of the DUO window, or of a menu or popup opened from it.
+bool belongsTo(const QWidget *widget, const QWidget *window)
+{
+    for (const QWidget *top = widget->window(); top;
+         top = top->parentWidget() ? top->parentWidget()->window() : nullptr) {
+        if (top == window)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+bool TransferStatusButton::eventFilter(QObject *watched, QEvent *event)
+{
+    const QEvent::Type type = event->type();
+    if (type != QEvent::MouseButtonPress && type != QEvent::KeyPress
+        && type != QEvent::WindowActivate)
+        return false;
+    auto *widget = qobject_cast<QWidget *>(watched);
+    if (!widget || !belongsTo(widget, window()))
+        return false;
+    if (!m_resultClock.isValid()) {
+        // The window was in the background: the result is seen from now on.
+        if (window()->isActiveWindow() || type == QEvent::WindowActivate)
+            m_resultClock.start();
+        return false;
+    }
+    // A click on the block itself is handled by its own click (it only puts the result away).
+    if (type == QEvent::WindowActivate || widget == this
+        || m_resultClock.elapsed() < kResultMinMs)
+        return false;
+    clearResult();
+    return false; // the click or key still does its own job
 }
 
 QSize TransferStatusButton::sizeHint() const

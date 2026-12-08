@@ -324,6 +324,17 @@ void TransferQueue::retry(quint64 id)
     ensureTicking();
 }
 
+void TransferQueue::remove(quint64 id)
+{
+    const auto it = std::find_if(m_tasks.begin(), m_tasks.end(),
+                                 [id](const auto &task) { return task->info.id == id; });
+    if (it == m_tasks.end() || !isFinishedTransferState((*it)->info.state) || (*it)->thread.joinable())
+        return;
+    m_tasks.erase(it);
+    m_dirty = true;
+    ensureTicking();
+}
+
 void TransferQueue::clearFinished()
 {
     const auto end = std::remove_if(m_tasks.begin(), m_tasks.end(), [](const auto &task) {

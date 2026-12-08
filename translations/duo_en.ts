@@ -167,7 +167,79 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="169"/>
+        <location filename="../src/app/transfer_texts.cpp" line="170"/>
+        <source>Skipped: %n file(s)</source>
+        <translation>
+            <numerusform>Skipped: %n file</numerusform>
+            <numerusform>Skipped: %n files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="172"/>
+        <source>Skipped: %n object(s)</source>
+        <translation>
+            <numerusform>Skipped: %n object</numerusform>
+            <numerusform>Skipped: %n objects</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="174"/>
+        <source>Skipped: %n folder(s)</source>
+        <translation>
+            <numerusform>Skipped: %n folder</numerusform>
+            <numerusform>Skipped: %n folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="181"/>
+        <source>Copied: %n file(s)</source>
+        <translation>
+            <numerusform>Copied: %n file</numerusform>
+            <numerusform>Copied: %n files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="181"/>
+        <source>Moved: %n file(s)</source>
+        <translation>
+            <numerusform>Moved: %n file</numerusform>
+            <numerusform>Moved: %n files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="184"/>
+        <source>Copied: %n object(s)</source>
+        <translation>
+            <numerusform>Copied: %n object</numerusform>
+            <numerusform>Copied: %n objects</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="185"/>
+        <source>Moved: %n object(s)</source>
+        <translation>
+            <numerusform>Moved: %n object</numerusform>
+            <numerusform>Moved: %n objects</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="188"/>
+        <source>Copied: %n folder(s)</source>
+        <translation>
+            <numerusform>Copied: %n folder</numerusform>
+            <numerusform>Copied: %n folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="189"/>
+        <source>Moved: %n folder(s)</source>
+        <translation>
+            <numerusform>Moved: %n folder</numerusform>
+            <numerusform>Moved: %n folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="204"/>
         <source>Failed: %n object(s)</source>
         <translation>
             <numerusform>Failed: %n object</numerusform>
@@ -175,7 +247,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="170"/>
+        <location filename="../src/app/transfer_texts.cpp" line="205"/>
         <source>Failed: %n file(s)</source>
         <translation>
             <numerusform>Failed: %n file</numerusform>

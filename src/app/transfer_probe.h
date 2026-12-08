@@ -24,8 +24,12 @@ class MainWindow;
 // scenes (a copy in the status bar, two tasks in the list, a conflict, failed files, not
 // enough space, a conflict below other tasks in the smallest window, a click on "something
 // failed") and saves a screenshot of the window for each; DUO_TRANSFER_SHOTS_THEME=light
-// |dark picks the theme. DUO_TRANSFER_SHOTS_LOG=<file> records whether the row that needs
-// attention is wholly in view in the last two scenes. The scenes use a slow file system with fake failures and fake free
+// |dark picks the theme. Scenes 8-10 (020-fix-5) repeat the author's case (a folder copied,
+// then copied back) and check in the real app that the list opens and closes by itself, that
+// a task that ended well leaves the list and its result waits in the block for the next click
+// or key, and that a failed task stays until "Remove"; they are taken in the smallest and in a
+// wide window. DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether
+// the row that needs attention is wholly in view. The scenes use a slow file system with fake failures and fake free
 // space (transferProbeFileSystem), so they look the same on every run.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
                           core::WindowLayoutState &state);

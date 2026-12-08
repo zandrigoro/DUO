@@ -1020,6 +1020,25 @@ private slots:
         QCOMPARE(info.totalFiles, 8); // 6 files, only-in-b.txt, sub/s.txt
     }
 
+    // "Remove" on a row: a finished task leaves the queue, an active one stays (020-fix-5).
+    void removeFinishedTask()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "a"));
+        m_fs->blockDelayMs = 50;
+        QVERIFY(writeFile(src(QStringLiteral("big.bin")), QByteArray(8 * 1024 * 1024, 'x')));
+        const quint64 done = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, done), TransferState::Done, kWaitMs);
+        const quint64 running = m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, running), TransferState::Running, kWaitMs);
+        m_queue->remove(running);
+        QVERIFY(m_queue->task(running).has_value());
+        m_queue->remove(done);
+        QVERIFY(!m_queue->task(done).has_value());
+        m_queue->cancel(running);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, running), TransferState::Cancelled, kWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT((m_queue->remove(running), !m_queue->task(running).has_value()), kWaitMs);
+    }
+
     // What the counts count, so the window never calls a folder a file (020-fix-3).
     void countsSayWhatTheyCount()
     {

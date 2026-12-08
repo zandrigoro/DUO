@@ -26,6 +26,9 @@ public:
     static QString progress(const core::TransferTaskInfo &task);
     // "Не вдалося: 3 файли".
     static QString failedCount(const core::TransferTaskInfo &task);
+    // The calm result of a task that ended well, for the status bar block: "Copied: 371
+    // files", "Moved: 1 folder", "Skipped: 371 files", "Copied: 12 files, skipped: 3".
+    static QString result(const core::TransferTaskInfo &task);
     static QString problem(const core::TransferProblem &problem);
     static QString error(core::TransferErrorKind kind);
     static QString choice(core::ConflictChoice choice);

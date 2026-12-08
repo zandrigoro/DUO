@@ -77,6 +77,9 @@ public:
     void retry(quint64 id);
     // Removes the finished tasks (done, cancelled, failed) from the list.
     void clearFinished();
+    // Removes one finished task (done, cancelled, failed) from the list ("Remove" on its row).
+    // Nothing happens while it is active.
+    void remove(quint64 id);
     // The answer to the conflict of a task in DecisionNeeded. False (nothing changes) when the
     // task does not wait, the choice is not offered for that conflict, or the other name is
     // not valid or taken (checkNewName).

@@ -1,6 +1,10 @@
 #include "transfer_probe.h"
 
 #include <QAbstractItemView>
+#include <QApplication>
+#include <QCheckBox>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QScrollArea>
 #include <QCoreApplication>
 #include <QDir>
@@ -21,6 +25,9 @@
 #include "duo/core/window_metrics.h"
 #include "main_window.h"
 #include "transfer_status_button.h"
+#include "file_list_view.h"
+#include "pane_widget.h"
+#include "transfer_texts.h"
 #include "transfers_panel.h"
 
 namespace duo::app {
@@ -337,17 +344,305 @@ private:
                 after(600, [this] {
                     checkInView(QStringLiteral("7b-something-failed-opened"));
                     grab(QStringLiteral("7b-something-failed-opened"));
-                    m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
-                    QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+                    m_queue.cancelAllAndWait();
+                    after(300, [this] { scene8(); });
                 });
             });
         });
     }
 
+    // Opens the list with a click on the block, unless it is open already (a decision opens
+    // it by itself since 020-fix-5).
     void clickBlock()
     {
+        if (m_window.transfersPanel()->isVisible())
+            return;
         if (auto *block = m_window.findChild<TransferStatusButton *>())
             block->click();
+    }
+
+    // ------------------------------------------------ 020-fix-5: checks and scenes 8-10
+
+    void check(const QString &name, bool ok, const QString &detail = {})
+    {
+        const QString path = qEnvironmentVariable("DUO_TRANSFER_SHOTS_LOG");
+        if (path.isEmpty())
+            return;
+        QFile file(path);
+        if (!file.open(QIODevice::Append | QIODevice::Text))
+            return;
+        QTextStream(&file) << (ok ? "PASS " : "FAIL ") << name
+                           << (detail.isEmpty() ? QString() : QStringLiteral(" (") + detail + QLatin1Char(')'))
+                           << '\n';
+    }
+
+    TransferStatusButton *block() const { return m_window.transferButton(); }
+    TransfersPanel *panel() const { return m_window.transfersPanel(); }
+    bool panelHasFocus() const
+    {
+        const QWidget *focus = QApplication::focusWidget();
+        return focus && panel()->isAncestorOf(focus);
+    }
+    int listedRows() const
+    {
+        panel()->refreshFromQueue(); // a hidden list is not kept up to date
+        int rows = 0;
+        for (const TransferRow *row : panel()->findChildren<TransferRow *>())
+            rows += panel()->row(row->id()) == row ? 1 : 0; // removed rows wait for deleteLater
+        return rows;
+    }
+
+    // The same scene in the smallest window and in a wide one.
+    void grabBoth(const QString &name, std::function<void()> next)
+    {
+        m_window.resize(core::minimumWindowSize());
+        after(400, [this, name, next] {
+            grab(name + QStringLiteral("-780"));
+            const QRect area = m_window.screen()->availableGeometry();
+            m_window.resize(std::min(1900, area.width() - 20), core::minimumWindowSize().height());
+            m_window.move(area.left() + 5, m_window.y());
+            after(400, [this, name, next] {
+                grab(name + QStringLiteral("-wide"));
+                m_window.resize(core::minimumWindowSize());
+                after(300, next);
+            });
+        });
+    }
+
+    void sendKey(QWidget *to, int key)
+    {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(to, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(to, &release);
+    }
+
+    void sendClick(QWidget *to)
+    {
+        const QPointF local = QRectF(to->rect()).center();
+        const QPointF global = to->mapToGlobal(local);
+        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton,
+                          Qt::NoModifier);
+        QCoreApplication::sendEvent(to, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(to, &release);
+    }
+
+    // The author's case, part 1: folder "02" copied from A to B ends well. Not listed; the
+    // block shows the result until the next click or key, not earlier than 1.5 s, not while
+    // DUO is in the background; that key still does its job.
+    void scene8()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        for (int i = 1; i <= 12; ++i)
+            writeBytes(data(QStringLiteral("A/02/doc-%1.txt").arg(i, 2, 10, QLatin1Char('0'))), 4 * 1024);
+        QDir().mkpath(data(QStringLiteral("B")));
+        m_window.resize(core::minimumWindowSize());
+        m_window.activateWindow();
+        m_window.pane(core::PaneSide::Left)->listView()->setFocus();
+        m_first = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("A/02"))},
+                              data(QStringLiteral("B")));
+        after(2500, [this] {
+            const auto info = m_queue.task(m_first);
+            check(QStringLiteral("copy A->B ended well"),
+                  info && info->state == core::TransferState::Done && info->failures.isEmpty());
+            check(QStringLiteral("successful task not in the list"),
+                  listedRows() == 0 && !panel()->row(m_first),
+                  QStringLiteral("rows %1").arg(listedRows()));
+            check(QStringLiteral("panel did not open for a task that ended well"), !panel()->isVisible());
+            check(QStringLiteral("result shown in the block"), block()->showsResult(),
+                  block()->shownText());
+            grabBoth(QStringLiteral("9-result-in-block"), [this] { scene8Input(); });
+        });
+    }
+
+    void scene8Input()
+    {
+        // Input in the first 1.5 s: a new result, then a key at once.
+        block()->showResult(block()->shownText(), m_first);
+        QWidget *list = m_window.pane(core::PaneSide::Left)->listView();
+        sendKey(list, Qt::Key_End);
+        check(QStringLiteral("key in the first 1.5 s keeps the result"), block()->showsResult());
+
+        // DUO in the background: another window of this program is active for 2 s.
+        auto *other = new QWidget(nullptr, Qt::Tool);
+        other->resize(200, 100);
+        other->show();
+        other->activateWindow();
+        after(600, [this, other, list] {
+            const bool background = !m_window.isActiveWindow();
+            block()->showResult(block()->shownText(), m_first); // appears while DUO is in the background
+            after(2000, [this, other, list, background] {
+                other->close();
+                other->deleteLater();
+                m_window.activateWindow();
+                after(150, [this, list, background] {
+                    sendKey(list, Qt::Key_Home);
+                    check(QStringLiteral("result waits while DUO is in the background"),
+                          block()->showsResult(),
+                          background ? QStringLiteral("DUO was in the background")
+                                     : QStringLiteral("DUO stayed active, check not meaningful"));
+                    after(TransferStatusButton::kResultMinMs + 200, [this, list] {
+                        const int before = qobject_cast<QAbstractItemView *>(list)->currentIndex().row();
+                        sendKey(list, Qt::Key_Down);
+                        const int afterRow = qobject_cast<QAbstractItemView *>(list)->currentIndex().row();
+                        check(QStringLiteral("next key hides the result"), !block()->showsResult());
+                        check(QStringLiteral("that key still did its job"), afterRow == before + 1,
+                              QStringLiteral("row %1 -> %2").arg(before).arg(afterRow));
+                        // The same with a click: "One pane" still switches.
+                        block()->showResult(QStringLiteral("x"), m_first);
+                        after(TransferStatusButton::kResultMinMs + 200, [this] {
+                            QPushButton *onePane = nullptr;
+                            for (QPushButton *button : m_window.findChildren<QPushButton *>()) {
+                                if (button->isCheckable() && button->text() == MainWindow::tr("One pane"))
+                                    onePane = button;
+                            }
+                            const bool was = onePane && onePane->isChecked();
+                            if (onePane)
+                                sendClick(onePane);
+                            check(QStringLiteral("next click hides the result"), !block()->showsResult());
+                            check(QStringLiteral("that click still did its job"),
+                                  onePane && onePane->isChecked() != was);
+                            if (onePane && onePane->isChecked() != was)
+                                onePane->click(); // back to two panes
+                            after(500, [this] { scene9(); });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    // The author's case, part 2: "02" copied back from B to A. The list opens by itself with
+    // only this task; Hide does not bring it back for the same question; opened again from the
+    // block, Merge, then For all + Skip: it closes by itself.
+    void scene9()
+    {
+        m_window.pane(core::PaneSide::Left)->listView()->setFocus();
+        m_back = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("B/02"))},
+                             data(QStringLiteral("A")));
+        after(1500, [this] {
+            check(QStringLiteral("decision opened the list"), panel()->isVisible());
+            check(QStringLiteral("the list did not take the keyboard"), !panelHasFocus());
+            check(QStringLiteral("only the current task is listed"), listedRows() == 1,
+                  QStringLiteral("rows %1").arg(listedRows()));
+            checkInView(QStringLiteral("8-decision-opened"));
+            grabBoth(QStringLiteral("8-decision-opened"), [this] {
+                panel()->findChild<CloseCross *>()->click();
+                after(1200, [this] {
+                    check(QStringLiteral("not reopened for the same decision after Hide"),
+                          !panel()->isVisible());
+                    clickBlock();
+                    after(400, [this] {
+                        check(QStringLiteral("block click opens the list for the decision"),
+                              panel()->isVisible());
+                        choose(core::ConflictChoice::Merge, false);
+                        after(1000, [this] {
+                            check(QStringLiteral("a new decision (a file inside) keeps the list open"),
+                                  panel()->isVisible());
+                            choose(core::ConflictChoice::Skip, true);
+                            after(1500, [this] {
+                                check(QStringLiteral("closed by itself after the answer"),
+                                      !panel()->isVisible());
+                                const auto info = m_queue.task(m_back);
+                                check(QStringLiteral("all skipped: result in the block"),
+                                      block()->showsResult(), block()->shownText());
+                                Q_UNUSED(info);
+                                scene10();
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    void choose(core::ConflictChoice choice, bool forAll)
+    {
+        for (TransferRow *row : panel()->findChildren<TransferRow *>()) {
+            if (!row->needsDecision())
+                continue;
+            if (forAll)
+                row->card()->findChild<QCheckBox *>()->setChecked(true);
+            for (QPushButton *button : row->card()->findChildren<QPushButton *>()) {
+                if (button->text() == TransferTexts::choice(choice)) {
+                    button->click();
+                    return;
+                }
+            }
+        }
+        check(QStringLiteral("choice button found"), false, TransferTexts::choice(choice));
+    }
+
+    // Opened by the user while a copy runs: it stays when the copy ends. Then a failed task
+    // stays in the list until "Remove".
+    void scene10()
+    {
+        block()->clearResult();
+        m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото/відпустка.mp4"))},
+                    data(QStringLiteral("B")));
+        after(800, [this] {
+            clickBlock();
+            after(400, [this] {
+                const bool opened = panel()->isVisible();
+                m_queue.cancelAll();
+                after(1500, [this, opened] {
+                    check(QStringLiteral("opened by the user, stays after the task ends"),
+                          opened && panel()->isVisible());
+                    panel()->hide();
+                    m_failed = m_queue.add(core::TransferKind::Copy,
+                                           {data(QStringLiteral("Документи/unreadable-рахунок.pdf")),
+                                            data(QStringLiteral("Документи/план.xlsx"))},
+                                           data(QStringLiteral("B")));
+                    after(1500, [this] {
+                        const auto failed = m_queue.task(m_failed);
+                        check(QStringLiteral("failed task: the block says something failed"),
+                              block()->showsProblem(),
+                              block()->shownText()
+                                  + (failed ? QStringLiteral(" | state %1 failures %2 copied %3 done %4/%5")
+                                                  .arg(int(failed->state))
+                                                  .arg(failed->failures.size())
+                                                  .arg(failed->copiedFiles)
+                                                  .arg(failed->doneFiles)
+                                                  .arg(failed->totalFiles)
+                                            : QStringLiteral(" | gone")));
+                        clickBlock();
+                        after(500, [this] {
+                            TransferRow *row = panel()->row(m_failed);
+                            check(QStringLiteral("failed task stays in the list"),
+                                  row && row->isVisibleTo(panel()));
+                            grabBoth(QStringLiteral("10-failed-stays"), [this] {
+                                after(300, [this] { removeFailed(); });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    void removeFailed()
+    {
+        TransferRow *row = panel()->row(m_failed);
+        QPushButton *remove = nullptr;
+        if (row) {
+            for (QPushButton *button : row->findChildren<QPushButton *>()) {
+                if (button->text() == TransferRow::tr("Remove"))
+                    remove = button;
+            }
+        }
+        check(QStringLiteral("failed row has Remove"), remove && remove->isVisible());
+        if (remove)
+            remove->click();
+        after(500, [this] {
+            check(QStringLiteral("Remove takes the failed task away"),
+                  !m_queue.task(m_failed) && !panel()->row(m_failed));
+            check(QStringLiteral("then the block has nothing to show"), !block()->isVisible());
+            m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+        });
     }
 
     // Writes to DUO_TRANSFER_SHOTS_LOG whether the row that needs attention is wholly in view.
@@ -406,6 +701,9 @@ private:
     QString m_data;
     QString m_theme;
     quint64 m_conflict = 0;
+    quint64 m_first = 0;
+    quint64 m_back = 0;
+    quint64 m_failed = 0;
 };
 
 } // namespace
