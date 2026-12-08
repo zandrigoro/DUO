@@ -56,6 +56,9 @@ His proposals (2026-12-08), which the manager accepts:
 ### 3. Same rules as before
 Auto-open on a decision, auto-close, the result in the status-bar block, the primary choice first, and the check box unchecked by default: all unchanged.
 
+### 4. Also: the address tooltip always (author, 2026-12-08)
+Task 019 showed the full-path tooltip on the address field only when some segments were hidden behind «. The author wants it **always**, also when the whole path is visible: the breadcrumb shows "C: › Users › AZ", and the tooltip gives the real path "C:\Users\AZ". Edit mode (Ctrl+L) still shows no tooltip. Update the 019 test or probe check: the tooltip is set in both cases.
+
 ## Acceptance criteria
 1. In the author's case (a move of 67 objects waiting for a decision, 785×597), the panel uses **at least 3 lines fewer** than in fix-5. The probe log prints the panel height before and after, and checks that the decision row is in view.
 2. Screenshots in `docs/screenshots/020/`, light and dark, at 780×560 and about 1900 px wide: `8-decision-opened` again, plus `11-one-line-running` (two tasks running, one paused, "Скасувати все" visible) and `12-narrow-path-shortened`.

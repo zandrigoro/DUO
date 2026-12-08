@@ -31,3 +31,5 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 - 2026-12-08 Interface language: DUO follows the system language, English when the system language has no translation. A language choice in Settings comes with C10, not earlier (author).
 - 2026-12-08 Distinct icons (author, after 018): the history button is a **clock**, the "All tabs" button is a **double chevron ⌃⌄** (they were the same ▾ one above the other). Replaces the 2026-12-07 note "All tabs keeps ▾". Both painted. Fix: task 018-fix-2.
 - 2026-12-08 Keys (author, decision card): **F5 copies, F6 moves** the selection to the other pane, as in classic two-pane managers. Refresh stays on **Ctrl+R** and the ↻ button; F5 no longer refreshes (replaces the 015 key). Task 020.
+
+2026-12-08 Address tooltip (author): the address field shows the full native path as a tooltip **always**, also when every segment is visible (replaces the 019 rule "only when segments are hidden"). Not in edit mode. Task 020-fix-6.
