@@ -7,8 +7,10 @@
 #include <QTimeZone>
 
 #include <algorithm>
+#include <latch>
 #include <limits>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "duo/core/folders/folder_source_registry.h"
@@ -170,6 +172,40 @@ class TestFileList : public QObject
     Q_OBJECT
 
 private slots:
+    // First in this program on purpose: the first collator use of the process is the one that
+    // crashed. Two pane reads prepare their listings on pool threads at the same time; on
+    // macOS the collator's one-time locale setup was not thread-safe (task 018-fix-1). Several
+    // threads start together, each time on a locale not used before in this process.
+    void listingsPreparedOnSeveralThreadsAtOnce()
+    {
+        QList<FolderItem> items;
+        for (int i = 0; i < 200; ++i)
+            items << file(QStringLiteral("name %1.txt").arg(199 - i));
+        const QList<QLocale> locales = {
+            QLocale(QLocale::German, QLocale::Germany),   QLocale(QLocale::French, QLocale::France),
+            QLocale(QLocale::Swedish, QLocale::Sweden),   QLocale(QLocale::Polish, QLocale::Poland),
+            QLocale(QLocale::Turkish, QLocale::Turkey),   QLocale(QLocale::Spanish, QLocale::Spain),
+            QLocale(QLocale::Czech, QLocale::CzechRepublic), QLocale(QLocale::Japanese, QLocale::Japan)};
+        constexpr int kThreads = 8;
+        for (const QLocale &locale : locales) {
+            std::latch start(kThreads);
+            std::vector<std::vector<int>> ranks(kThreads);
+            std::vector<std::thread> threads;
+            for (int t = 0; t < kThreads; ++t) {
+                threads.emplace_back([&, t] {
+                    start.arrive_and_wait();
+                    ranks[static_cast<std::size_t>(t)] = prepareListing(items, locale).nameRank;
+                });
+            }
+            for (std::thread &thread : threads)
+                thread.join();
+            for (int t = 1; t < kThreads; ++t)
+                QCOMPARE(ranks[static_cast<std::size_t>(t)], ranks[0]);
+            // "name 2" before "name 10": the collator works (natural order).
+            QVERIFY(ranks[0][197] < ranks[0][189]);
+        }
+    }
+
     void sortsByEachColumnInBothDirections()
     {
         const QList<FolderItem> items = {

@@ -2,6 +2,8 @@
 
 #include <QCollator>
 #include <QHash>
+#include <QMutex>
+#include <QSet>
 
 #include <algorithm>
 #include <array>
@@ -24,7 +26,28 @@ QCollator makeCollator(const QLocale &locale)
 {
     // Qt's collator ignores the numeric mode and the case setting for the C locale
     // (it compares code points), so "file10" would come before "file2".
-    QCollator collator(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale);
+    const QLocale used = locale.language() == QLocale::C ? QLocale(QLocale::English) : locale;
+
+    // The first use of a locale's collator must not happen on two threads at once. On macOS
+    // Qt's collator goes into CarbonCore, whose one-time locale setup (INIT_Locales) is not
+    // thread-safe: two pane reads collating at the same time for the first time crashed
+    // (task 018-fix-1). So each locale is used once here, under a lock, before any collator
+    // for it is handed out; later sort keys run in parallel without a lock.
+    static QMutex warmUpLock;
+    static QSet<QString> warmedUp;
+    {
+        const QMutexLocker locker(&warmUpLock);
+        if (!warmedUp.contains(used.name())) {
+            QCollator first(used);
+            first.setNumericMode(true);
+            first.setCaseSensitivity(Qt::CaseInsensitive);
+            (void)first.sortKey(QStringLiteral("a1"));
+            (void)first.compare(QStringLiteral("a1"), QStringLiteral("A2"));
+            warmedUp.insert(used.name());
+        }
+    }
+
+    QCollator collator(used);
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     return collator;
