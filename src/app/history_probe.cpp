@@ -232,8 +232,8 @@ private:
         QTimer::singleShot(60, this, [this, n] { addressKey(n + 1); });
     }
 
-    // Task 019: the address field's tooltip is the full path only while segments are hidden
-    // behind «; none while all are shown and none in edit mode.
+    // The address field's tooltip is the full path while the segments are shown, whether some
+    // are hidden behind « or not (020-fix-6; task 019 showed it only with «); none in edit mode.
     bool checkToolTip(const char *what, bool wantPath)
     {
         AddressField *address = pane()->addressField();
@@ -263,13 +263,12 @@ private:
         const QRect area = m_window.screen()->availableGeometry();
         m_window.resize(area.width(), m_window.height());
         QTimer::singleShot(600, this, [this, ok]() mutable {
-            ok = checkToolTip("wide", pane()->addressField()->segmentBar()->hiddenCount() > 0)
-                 && ok;
+            ok = checkToolTip("wide", true) && ok;
             const bool allShown = pane()->addressField()->segmentBar()->hiddenCount() == 0;
             m_window.resize(m_window.minimumWidth(), m_window.height());
             QTimer::singleShot(600, this, [this, ok, allShown]() mutable {
                 const bool hidden = pane()->addressField()->segmentBar()->hiddenCount() > 0;
-                ok = checkToolTip("narrow", hidden) && ok;
+                ok = checkToolTip("narrow", true) && ok;
                 write(QStringLiteral("summary address_tooltip %1 (all shown when wide %2, "
                                      "hidden when narrow %3)")
                           .arg(ok ? QStringLiteral("ok") : QStringLiteral("FAIL"))

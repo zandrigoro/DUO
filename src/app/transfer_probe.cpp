@@ -529,8 +529,18 @@ private:
             check(QStringLiteral("only the current task is listed"), listedRows() == 1,
                   QStringLiteral("rows %1").arg(listedRows()));
             checkInView(QStringLiteral("8-decision-opened"));
+            // fix-5 logged 232 px for this scene in the same window (title line, task title,
+            // bar, numbers, buttons, card); one line per task saves at least three lines.
+            constexpr int kFix5Height = 232;
+            const int lines = (kFix5Height - panel()->height()) / panel()->fontMetrics().height();
+            check(QStringLiteral("at least 3 lines fewer than fix-5"), lines >= 3,
+                  QStringLiteral("fix-5 %1 px, now %2 px, %3 lines of %4 px fewer")
+                      .arg(kFix5Height)
+                      .arg(panel()->height())
+                      .arg(lines)
+                      .arg(panel()->fontMetrics().height()));
             grabBoth(QStringLiteral("8-decision-opened"), [this] {
-                panel()->findChild<CloseCross *>()->click();
+                panel()->findChild<HideChevron *>()->click();
                 after(1200, [this] {
                     check(QStringLiteral("not reopened for the same decision after Hide"),
                           !panel()->isVisible());
@@ -623,6 +633,147 @@ private:
         });
     }
 
+    // ------------------------------------------------ 020-fix-6: one line per task
+
+    TransferRow *firstRowOf(quint64 id) const { return panel()->row(id); }
+
+    // Two tasks, one paused: "Cancel all" next to ⌄; each task one line with its buttons.
+    void scene11()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        QDir().mkpath(data(QStringLiteral("Копія 11a")));
+        QDir().mkpath(data(QStringLiteral("Копія 11b")));
+        m_paused = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото/відпустка.mp4"))},
+                               data(QStringLiteral("Копія 11a")));
+        after(700, [this] {
+            m_queue.pause(m_paused);
+            // Many small files: each one is slowed down, so this task is still running for the
+            // picture (one big file is copied natively in well under a second).
+            for (int i = 0; i < 150; ++i)
+                writeBytes(data(QStringLiteral("Звіти/звіт %1.txt").arg(i, 3, 10, QLatin1Char('0'))),
+                           4096);
+            m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Звіти"))},
+                        data(QStringLiteral("Копія 11b")));
+            after(1500, [this] {
+                clickBlock();
+                after(500, [this] {
+                    QPushButton *cancelAll = nullptr;
+                    for (QPushButton *button : panel()->findChildren<QPushButton *>()) {
+                        if (button->text() == TransfersPanel::tr("Cancel all"))
+                            cancelAll = button;
+                    }
+                    check(QStringLiteral("two active tasks: Cancel all shown"),
+                          cancelAll && cancelAll->isVisible());
+                    const TransferRow *row = firstRowOf(m_paused);
+                    check(QStringLiteral("paused task on one line"),
+                          row && row->info().state == core::TransferState::Paused,
+                          row ? row->lineText() : QString());
+                    grabBoth(QStringLiteral("11-one-line-running"), [this] { scene12(); });
+                });
+            });
+        });
+    }
+
+    // Long folder names in a narrow window: the route is shortened in the middle, the buttons
+    // stay whole. Then ⌄ and Escape hide the panel.
+    void scene12()
+    {
+        m_queue.cancelAllAndWait();
+        m_queue.clearFinished();
+        const QString from = QStringLiteral("Дуже довга назва папки з фотографіями відпустки 2026 року");
+        const QString to = QStringLiteral("Ще одна дуже довга назва цільової папки для копій фотографій");
+        writeBytes(data(from + QStringLiteral("/відео.mp4")), 24LL * 1024 * 1024);
+        QDir().mkpath(data(to));
+        m_long = m_queue.add(core::TransferKind::Copy, {data(from + QStringLiteral("/відео.mp4"))}, data(to));
+        m_window.resize(core::minimumWindowSize());
+        after(300, [this] { m_queue.pause(m_long); }); // stays on screen with its buttons
+        after(1200, [this] {
+            clickBlock();
+            after(500, [this] {
+                TransferRow *row = firstRowOf(m_long);
+                const QString line = row ? row->lineText() : QString();
+                bool buttonsWhole = row != nullptr;
+                if (row) {
+                    const QRect area(row->mapToGlobal(QPoint(0, 0)), row->size());
+                    for (QPushButton *button : row->findChildren<QPushButton *>()) {
+                        if (button->isVisible() && !area.contains(QRect(button->mapToGlobal(QPoint(0, 0)),
+                                                                        button->size())))
+                            buttonsWhole = false;
+                    }
+                }
+                const auto info = m_queue.task(m_long);
+                check(QStringLiteral("narrow: route shortened in the middle"),
+                      row && !row->info().counting && line.contains(QChar(0x2026))
+                          && !line.endsWith(QStringLiteral(" · ")),
+                      line + QStringLiteral(" | state %1 counting %2 panel %3")
+                                 .arg(info ? int(info->state) : -1)
+                                 .arg(info ? int(info->counting) : -1)
+                                 .arg(panel()->isVisible()));
+                check(QStringLiteral("narrow: buttons whole"), buttonsWhole);
+                grabBoth(QStringLiteral("12-narrow-path-shortened"), [this] { hideChecks(); });
+            });
+        });
+    }
+
+    void hideChecks()
+    {
+        panel()->findChild<HideChevron *>()->click();
+        after(300, [this] {
+            check(QStringLiteral("chevron hides the panel"), !panel()->isVisible());
+            clickBlock();
+            after(300, [this] {
+                QPushButton *focusable = nullptr;
+                if (TransferRow *row = firstRowOf(m_long)) {
+                    for (QPushButton *button : row->findChildren<QPushButton *>()) {
+                        if (button->isVisible() && !focusable)
+                            focusable = button;
+                    }
+                }
+                if (focusable) {
+                    focusable->setFocus();
+                    sendKey(focusable, Qt::Key_Escape);
+                }
+                after(300, [this] {
+                    check(QStringLiteral("Escape in the panel hides it"), !panel()->isVisible());
+                    scene13();
+                });
+            });
+        });
+    }
+
+    // The author's case at 785x597: a move of 67 objects on one volume waits for a decision.
+    void scene13()
+    {
+        m_queue.cancelAllAndWait();
+        m_queue.clearFinished();
+        for (int i = 1; i <= 67; ++i)
+            writeBytes(data(QStringLiteral("AZ/Telegram Desktop/file-%1.dat").arg(i, 2, 10, QLatin1Char('0'))), 1024);
+        QDir().mkpath(data(QStringLiteral("Downloads")));
+        m_window.resize(785, 597);
+        const quint64 copy = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("AZ/Telegram Desktop"))},
+                                         data(QStringLiteral("Downloads")));
+        after(3000, [this, copy] {
+            check(QStringLiteral("author's case: copy done"),
+                  m_queue.task(copy) && m_queue.task(copy)->state == core::TransferState::Done);
+            m_author = m_queue.add(core::TransferKind::Move,
+                                   {data(QStringLiteral("Downloads/Telegram Desktop"))},
+                                   data(QStringLiteral("AZ")));
+            after(1200, [this] {
+                choose(core::ConflictChoice::Merge, false); // the folder; now a file asks
+                after(1200, [this] {
+                    TransferRow *row = firstRowOf(m_author);
+                    check(QStringLiteral("author's case: one line"),
+                          row && row->needsDecision(),
+                          row ? row->lineText() : QString());
+                    checkInView(QStringLiteral("13-author-case-785x597"));
+                    m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
+                    QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+                });
+            });
+        });
+    }
+
     void removeFailed()
     {
         TransferRow *row = panel()->row(m_failed);
@@ -640,8 +791,8 @@ private:
             check(QStringLiteral("Remove takes the failed task away"),
                   !m_queue.task(m_failed) && !panel()->row(m_failed));
             check(QStringLiteral("then the block has nothing to show"), !block()->isVisible());
-            m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
-            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            m_queue.cancelAllAndWait();
+            after(300, [this] { scene11(); });
         });
     }
 
@@ -700,10 +851,13 @@ private:
     QString m_folder;
     QString m_data;
     QString m_theme;
+    quint64 m_paused = 0;
     quint64 m_conflict = 0;
     quint64 m_first = 0;
     quint64 m_back = 0;
     quint64 m_failed = 0;
+    quint64 m_long = 0;
+    quint64 m_author = 0;
 };
 
 } // namespace

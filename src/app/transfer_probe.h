@@ -28,9 +28,12 @@ class MainWindow;
 // then copied back) and check in the real app that the list opens and closes by itself, that
 // a task that ended well leaves the list and its result waits in the block for the next click
 // or key, and that a failed task stays until "Remove"; they are taken in the smallest and in a
-// wide window. DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether
-// the row that needs attention is wholly in view. The scenes use a slow file system with fake failures and fake free
-// space (transferProbeFileSystem), so they look the same on every run.
+// wide window. Scenes 11-13 (020-fix-6) check one line per task: two active tasks with one
+// paused and "Cancel all", a long route shortened in the middle in the smallest window, ⌄ and
+// Escape hiding the panel, and the author's move of 67 objects waiting for a decision at
+// 785x597. DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether the
+// row that needs attention is wholly in view. The scenes use a slow file system with fake
+// failures and fake free space (transferProbeFileSystem), so they look the same on every run.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
                           core::WindowLayoutState &state);
 

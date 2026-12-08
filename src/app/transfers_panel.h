@@ -52,10 +52,13 @@ private:
     QLabel *m_otherNameError = nullptr;
 };
 
-// One task in the transfers list: name, bar, numbers, the current file; under them, on the
-// left, the task's own buttons (Pause / Resume, Cancel, Up, Retry, Remove, Show); the failed
-// objects with their reasons; a conflict as a DecisionCard. Text and buttons stay within
-// kRowWidth, so nothing is far from the rest on a wide window.
+// One task in the transfers list (020-fix-6): one line "Переміщення · 6 з 67 об'єктів ·
+// Telegram Desktop → AZ" followed by the task's own buttons (Pause / Resume, Cancel, Up,
+// Retry, Remove, Show); under it the thin bar with sizes, speed and time left in small grey
+// text; the failed objects with their reasons; a conflict as a DecisionCard. Everything stays
+// within kRowWidth, so nothing is far from the rest on a wide window. When the line does not
+// fit, its route is shortened in the middle; the buttons never wrap or hide. The current file
+// and the full folders are the line's tooltip.
 class TransferRow : public QFrame
 {
     Q_OBJECT
@@ -72,22 +75,28 @@ public:
     bool needsDecision() const;
     bool hasProblem() const;
     DecisionCard *card() const { return m_card; }
+    QString lineText() const; // the task line as shown
 
 signals:
     // "Show": open this folder in the active pane.
     void showFolder(const QString &folder);
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     QPushButton *addButton(QLayout *layout, const QString &text);
+    void updateLine();
 
     core::TransferQueue &m_queue;
     quint64 m_id;
     core::TransferTaskInfo m_info;
-    QLabel *m_title = nullptr;
+    QLabel *m_line = nullptr;
+    QString m_headline;
+    QString m_route;
+    QWidget *m_barRow = nullptr;
     QProgressBar *m_bar = nullptr;
-    QLabel *m_progress = nullptr;
-    QLabel *m_current = nullptr;
-    QWidget *m_buttons = nullptr;
+    QLabel *m_details = nullptr;
     QPushButton *m_pause = nullptr;
     QPushButton *m_cancel = nullptr;
     QPushButton *m_up = nullptr;
@@ -103,23 +112,25 @@ private:
     QString m_conflictKey; // the conflict shown, so a new one rebuilds the card
 };
 
-// A small painted × (no font glyph).
-class CloseCross : public QAbstractButton
+// A small painted ⌄ (no font glyph): "hide the panel". A chevron, not ×, so it is not read
+// as "cancel this task".
+class HideChevron : public QAbstractButton
 {
     Q_OBJECT
 
 public:
-    explicit CloseCross(QWidget *parent = nullptr);
+    explicit HideChevron(QWidget *parent = nullptr);
     QSize sizeHint() const override;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 };
 
-// The flat, non-modal list of transfers above the window status bar (task 020): the title
-// with "Cancel all" (two or more active tasks) and × at the right; one TransferRow per task
-// that needs to be seen. A task that ended well is not listed: the status bar block shows its
-// result (020-fix-5). It never takes the keyboard from the panes unless clicked.
+// The flat, non-modal list of transfers above the window status bar (task 020): one
+// TransferRow per task that needs to be seen, no title line; at the right edge, on the first
+// task's line, "Cancel all" (two or more active tasks) and ⌄ to hide it (020-fix-6). Escape
+// with the focus in it hides it too. A task that ended well is not listed: the status bar
+// block shows its result (020-fix-5). It never takes the keyboard from the panes unless clicked.
 class TransfersPanel : public QFrame
 {
     Q_OBJECT
@@ -135,12 +146,13 @@ public:
 
 signals:
     void showFolder(const QString &folder);
-    // × was clicked.
+    // ⌄ was clicked, or Escape pressed in the panel.
     void hiddenByUser();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     // The panel grows to show its rows, up to a share of the window, but always enough to show
@@ -151,6 +163,7 @@ private:
     core::TransferQueue &m_queue;
     QString m_decisionShown; // the decision last scrolled to, so the user can scroll away
     QPushButton *m_cancelAll = nullptr;
+    QWidget *m_corner = nullptr; // "Cancel all" and ⌄
     QLabel *m_empty = nullptr;
     QScrollArea *m_scroll = nullptr;
     QVBoxLayout *m_rowsLayout = nullptr;

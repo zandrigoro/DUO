@@ -1,5 +1,6 @@
 #include "duo/core/transfers/transfer_names.h"
 
+#include "duo/core/platform/path_case.h"
 #include "duo/core/platform/platform_os.h"
 
 #include <QDir>
@@ -72,6 +73,65 @@ QString keepBothName(const QString &folder, const QString &name, bool isFolder)
         const QString candidate = numberedName(name, n, isFolder);
         if (!existsIn(folder, candidate))
             return candidate;
+    }
+}
+
+namespace {
+
+// The root ("C:/", "/", "//server/share") and then each folder name.
+QStringList folderParts(const QString &path)
+{
+    QString rest = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    QStringList parts;
+    if (rest.startsWith(QLatin1String("//"))) {
+        const qsizetype share = rest.indexOf(QLatin1Char('/'), 2);
+        const qsizetype end = share < 0 ? -1 : rest.indexOf(QLatin1Char('/'), share + 1);
+        parts << (end < 0 ? rest : rest.left(end));
+        rest = end < 0 ? QString() : rest.mid(end + 1);
+    } else if (rest.size() >= 2 && rest.at(1) == QLatin1Char(':')) {
+        parts << rest.left(2) + QLatin1Char('/');
+        rest = rest.mid(3);
+    } else if (rest.startsWith(QLatin1Char('/'))) {
+        parts << QStringLiteral("/");
+        rest = rest.mid(1);
+    }
+    parts << rest.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    return parts;
+}
+
+QString lastParts(const QStringList &parts, qsizetype count)
+{
+    count = std::min(count, parts.size());
+    QStringList tail = parts.mid(parts.size() - count);
+    QString text;
+    if (count == parts.size() && !tail.isEmpty()) { // from the root
+        QString root = tail.takeFirst();
+        if (!root.endsWith(QLatin1Char('/')) && !tail.isEmpty())
+            root += QLatin1Char('/');
+        text = root + tail.join(QLatin1Char('/'));
+    } else {
+        text = tail.join(QLatin1Char('/'));
+    }
+    return QDir::toNativeSeparators(text);
+}
+
+} // namespace
+
+std::pair<QString, QString> shortFolderNames(const QString &from, const QString &to)
+{
+    const QStringList a = folderParts(from);
+    const QStringList b = folderParts(to);
+    const Qt::CaseSensitivity cs = platform::defaultPathCaseSensitivity(to);
+    qsizetype count = 1;
+    for (;;) {
+        const QString left = lastParts(a, count);
+        const QString right = lastParts(b, count);
+        if (QString::compare(left.normalized(QString::NormalizationForm_C),
+                             right.normalized(QString::NormalizationForm_C), cs)
+                != 0
+            || (count >= a.size() && count >= b.size()))
+            return {left, right};
+        ++count;
     }
 }
 

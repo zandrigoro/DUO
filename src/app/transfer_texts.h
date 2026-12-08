@@ -24,6 +24,19 @@ public:
     static QString summary(const core::TransferTaskInfo &task);
     // The numbers line of a row: done of total, size, speed, time left; or the result.
     static QString progress(const core::TransferTaskInfo &task);
+    // The one line of a task in the list (020-fix-6), before its route: "Переміщення · 6 з 67
+    // об'єктів", "Копіювання · рахую…", "Скопійовано 21 з 22 файлів", a problem.
+    static QString headline(const core::TransferTaskInfo &task);
+    // "Telegram Desktop → AZ": the last folder names of the source and the target
+    // (core::shortFolderNames).
+    static QString route(const core::TransferTaskInfo &task);
+    // The full source and target folders, and the file being copied: the line's tooltip.
+    static QString routeToolTip(const core::TransferTaskInfo &task);
+    // What only a long copy needs, right of the bar: "2,6 МБ з 3,5 МБ · 4,8 МБ/с · ще 1 хв",
+    // or "пауза". Empty when nothing applies.
+    static QString details(const core::TransferTaskInfo &task);
+    // The tooltip of a choice, where its name needs one ("Keep the newer").
+    static QString choiceToolTip(core::ConflictChoice choice);
     // "Не вдалося: 3 файли".
     static QString failedCount(const core::TransferTaskInfo &task);
     // The calm result of a task that ended well, for the status bar block: "Copied: 371

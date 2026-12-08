@@ -1,6 +1,9 @@
 #include "transfer_texts.h"
 
 #include <QDir>
+#include <QFileInfo>
+
+#include "duo/core/transfers/transfer_names.h"
 #include <QLocale>
 
 namespace duo::app {
@@ -159,6 +162,109 @@ QString TransferTexts::progress(const core::TransferTaskInfo &task)
     return text;
 }
 
+QString TransferTexts::headline(const core::TransferTaskInfo &task)
+{
+    using core::TransferState;
+    const bool copy = task.kind == core::TransferKind::Copy;
+    const int total = static_cast<int>(task.totalFiles);
+    const Unit counted = unit(task, total);
+    switch (task.state) {
+    case TransferState::Failed:
+        return task.problem ? problem(*task.problem) : QString();
+    case TransferState::Cancelled:
+        return progress(task); // "Скасовано: 3 з 22 файлів"
+    case TransferState::Done: {
+        const qint64 copied = task.copiedFiles;
+        switch (counted) {
+        case Unit::Files:
+            return copy ? tr("Copied %1 of %n file(s)", nullptr, total).arg(copied)
+                        : tr("Moved %1 of %n file(s)", nullptr, total).arg(copied);
+        case Unit::Objects:
+            return copy ? tr("Copied %1 of %n object(s)", nullptr, total).arg(copied)
+                        : tr("Moved %1 of %n object(s)", nullptr, total).arg(copied);
+        case Unit::Folder:
+            return copy ? tr("Copied %1 of %n folder(s)", nullptr, total).arg(copied)
+                        : tr("Moved %1 of %n folder(s)", nullptr, total).arg(copied);
+        }
+        return {};
+    }
+    case TransferState::Queued:
+        return copy ? tr("Copying · queued") : tr("Moving · queued");
+    default:
+        break;
+    }
+    if (task.counting)
+        return copy ? tr("Copying · counting…") : tr("Moving · counting…");
+    const qint64 done = task.doneFiles;
+    switch (counted) {
+    case Unit::Files:
+        return copy ? tr("Copying · %1 of %n file(s)", nullptr, total).arg(done)
+                    : tr("Moving · %1 of %n file(s)", nullptr, total).arg(done);
+    case Unit::Objects:
+        return copy ? tr("Copying · %1 of %n object(s)", nullptr, total).arg(done)
+                    : tr("Moving · %1 of %n object(s)", nullptr, total).arg(done);
+    case Unit::Folder:
+        return copy ? tr("Copying · %1 of %n folder(s)", nullptr, total).arg(done)
+                    : tr("Moving · %1 of %n folder(s)", nullptr, total).arg(done);
+    }
+    return {};
+}
+
+namespace {
+
+QString sourceFolder(const core::TransferTaskInfo &task)
+{
+    return task.items.isEmpty() ? QString() : QFileInfo(task.items.first().source).absolutePath();
+}
+
+} // namespace
+
+QString TransferTexts::route(const core::TransferTaskInfo &task)
+{
+    const QString from = sourceFolder(task);
+    if (from.isEmpty())
+        return core::shortFolderNames(task.targetFolder, task.targetFolder).second;
+    const auto [shortFrom, shortTo] = core::shortFolderNames(from, task.targetFolder);
+    return tr("%1 → %2").arg(shortFrom, shortTo);
+}
+
+QString TransferTexts::routeToolTip(const core::TransferTaskInfo &task)
+{
+    QString text = tr("%1 → %2").arg(QDir::toNativeSeparators(sourceFolder(task)),
+                                      QDir::toNativeSeparators(task.targetFolder));
+    if ((task.state == TransferState::Running || task.state == TransferState::Paused)
+        && !task.currentFile.isEmpty())
+        text += QLatin1Char('\n') + QDir::toNativeSeparators(task.currentFile);
+    return text;
+}
+
+QString TransferTexts::details(const core::TransferTaskInfo &task)
+{
+    if (!core::isActiveTransferState(task.state) || task.counting
+        || task.state == TransferState::Queued)
+        return {};
+    QStringList parts;
+    if (task.totalBytes > 0)
+        parts << tr("%1 of %2").arg(size(task.doneBytes), size(task.totalBytes));
+    if (task.state == TransferState::Paused) {
+        parts << tr("paused");
+    } else if (task.state == TransferState::Running) {
+        if (task.bytesPerSecond > 0)
+            parts << speed(task.bytesPerSecond);
+        if (task.secondsLeft)
+            parts << duration(*task.secondsLeft);
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
+QString TransferTexts::choiceToolTip(core::ConflictChoice choice)
+{
+    if (choice == core::ConflictChoice::ReplaceIfNewer)
+        return tr("Replace only if the new file is newer than the existing one; otherwise keep "
+                  "the existing one");
+    return {};
+}
+
 QString TransferTexts::result(const core::TransferTaskInfo &task)
 {
     const bool copy = task.kind == core::TransferKind::Copy;
@@ -255,7 +361,7 @@ QString TransferTexts::choice(core::ConflictChoice choice)
     case ConflictChoice::Replace:
         return tr("Replace");
     case ConflictChoice::ReplaceIfNewer:
-        return tr("Replace if newer");
+        return tr("Keep the newer");
     case ConflictChoice::KeepBoth:
         return tr("Keep both");
     case ConflictChoice::OtherName:

@@ -250,6 +250,36 @@ private slots:
 
     // ---------------------------------------------------------------- names
 
+    // The "from -> to" of a task line: last folder names, more parents while equal (020-fix-6).
+    void shortFolderNamesOfATask_data()
+    {
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<QString>("to");
+        QTest::addColumn<QString>("shortFrom");
+        QTest::addColumn<QString>("shortTo");
+        QTest::newRow("different") << "C:/Users/AZ/Downloads/Telegram Desktop" << "C:/Users/AZ"
+                                   << "Telegram Desktop" << "AZ";
+        QTest::newRow("same last name") << "D:/A/Photos" << "D:/B/Photos" << "A/Photos" << "B/Photos";
+        QTest::newRow("same two names") << "D:/x/A/Photos" << "D:/y/A/Photos" << "x/A/Photos"
+                                        << "y/A/Photos";
+        QTest::newRow("drive root") << "C:/" << "D:/Copy" << "C:/" << "Copy";
+        QTest::newRow("same name, one at the root") << "C:/Photos" << "D:/B/Photos" << "C:/Photos"
+                                                    << "B/Photos";
+        QTest::newRow("unix root") << "/" << "/home/az" << "/" << "az";
+        QTest::newRow("unix same name") << "/mnt/a/docs" << "/home/b/docs" << "a/docs" << "b/docs";
+    }
+
+    void shortFolderNamesOfATask()
+    {
+        QFETCH(QString, from);
+        QFETCH(QString, to);
+        QFETCH(QString, shortFrom);
+        QFETCH(QString, shortTo);
+        const auto [a, b] = duo::core::shortFolderNames(from, to);
+        QCOMPARE(a, QDir::toNativeSeparators(shortFrom));
+        QCOMPARE(b, QDir::toNativeSeparators(shortTo));
+    }
+
     void numberedNames()
     {
         QCOMPARE(numberedName(QStringLiteral("photo.jpg"), 2, false), QStringLiteral("photo (2).jpg"));

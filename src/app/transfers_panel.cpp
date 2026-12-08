@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QPainter>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -33,23 +34,6 @@ namespace {
 constexpr int kPanelHeight = 260;      // the usual most: room for about two rows
 constexpr int kWindowShare = 45;       // percent of the window height the panel may take
 constexpr int kReasonsLines = 5;       // more reasons scroll
-
-QString sideText(const core::ConflictSide &side, bool larger, bool newer)
-{
-    QStringList parts;
-    if (side.isFolder) {
-        parts << TransferTexts::tr("folder");
-    } else if (side.size) {
-        const QString size = TransferTexts::size(*side.size).toHtmlEscaped();
-        parts << (larger ? QStringLiteral("<b>%1</b>").arg(size) : size);
-    }
-    if (side.modifiedUtc.isValid()) {
-        const QString date =
-            QLocale::system().toString(side.modifiedUtc.toLocalTime(), QLocale::ShortFormat).toHtmlEscaped();
-        parts << (newer ? QStringLiteral("<b>%1</b>").arg(date) : date);
-    }
-    return parts.join(QStringLiteral(" · "));
-}
 
 QLabel *smallLabel(QWidget *parent)
 {
@@ -111,17 +95,52 @@ void DecisionCard::build(const core::TransferConflict &conflict)
     question->setFont(bold);
     layout->addWidget(question);
 
+    // "New" and "Existing" in a small grid: label, size (right-aligned), date and time, with
+    // equal-width digits where the font has them, so equal parts sit under each other. The
+    // larger and the newer are bold; a folder says so in the size column.
     const bool bothSized = conflict.incoming.size && conflict.existing.size;
     const bool incomingLarger = bothSized && *conflict.incoming.size > *conflict.existing.size;
     const bool existingLarger = bothSized && *conflict.existing.size > *conflict.incoming.size;
     const bool incomingNewer = conflict.incoming.modifiedUtc > conflict.existing.modifiedUtc;
     const bool existingNewer = conflict.existing.modifiedUtc > conflict.incoming.modifiedUtc;
-    auto *sides = new QLabel(this);
-    sides->setTextFormat(Qt::RichText);
-    sides->setText(tr("New: %1<br>Existing: %2")
-                       .arg(sideText(conflict.incoming, incomingLarger, incomingNewer),
-                            sideText(conflict.existing, existingLarger, existingNewer)));
-    layout->addWidget(sides);
+    QFont digits = font();
+    digits.setFeature(QFont::Tag("tnum"), 1);
+    auto cell = [this, &digits](const QString &text, bool strong, Qt::Alignment align) {
+        auto *label = new QLabel(text, this);
+        label->setTextFormat(Qt::PlainText);
+        QFont f = digits;
+        f.setBold(strong);
+        label->setFont(f);
+        label->setAlignment(align | Qt::AlignVCenter);
+        return label;
+    };
+    auto *grid = new QGridLayout;
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(12);
+    grid->setVerticalSpacing(1);
+    const struct
+    {
+        QString label;
+        const core::ConflictSide &side;
+        bool larger;
+        bool newer;
+    } rows[] = {{tr("New:"), conflict.incoming, incomingLarger, incomingNewer},
+                {tr("Existing:"), conflict.existing, existingLarger, existingNewer}};
+    for (int r = 0; r < 2; ++r) {
+        const core::ConflictSide &side = rows[r].side;
+        grid->addWidget(cell(rows[r].label, false, Qt::AlignLeft), r, 0);
+        const QString size = side.isFolder ? TransferTexts::tr("folder")
+                             : side.size  ? TransferTexts::size(*side.size)
+                                          : QString();
+        grid->addWidget(cell(size, rows[r].larger, Qt::AlignRight), r, 1);
+        const QString date =
+            side.modifiedUtc.isValid()
+                ? QLocale::system().toString(side.modifiedUtc.toLocalTime(), QLocale::ShortFormat)
+                : QString();
+        grid->addWidget(cell(date, rows[r].newer, Qt::AlignLeft), r, 2);
+    }
+    grid->setColumnStretch(3, 1);
+    layout->addLayout(grid);
 
     // "For all" first, so it is seen before a choice; unchecked, so nothing is answered in
     // bulk unless asked. Then the main choice (the default button), the others, Skip last.
@@ -139,6 +158,7 @@ void DecisionCard::build(const core::TransferConflict &conflict)
     order << core::ConflictChoice::Skip;
     for (const core::ConflictChoice choice : std::as_const(order)) {
         auto *button = new QPushButton(TransferTexts::choice(choice), this);
+        button->setToolTip(TransferTexts::choiceToolTip(choice));
         button->setAutoDefault(false);
         button->setDefault(choice == main);
         choices->addWidget(button);
@@ -252,41 +272,41 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(3);
 
-    m_title = new QLabel(content);
-    m_title->setTextFormat(Qt::PlainText);
-    m_title->setMinimumWidth(1);
-    QFont bold = m_title->font();
+    // One line: what, how far, from where to where; then the task's own buttons.
+    auto *line = new QHBoxLayout;
+    line->setSpacing(4);
+    m_line = new QLabel(content);
+    m_line->setTextFormat(Qt::PlainText);
+    m_line->setMinimumWidth(1);
+    m_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    QFont bold = m_line->font();
     bold.setBold(true);
-    m_title->setFont(bold);
-    layout->addWidget(m_title);
+    m_line->setFont(bold);
+    m_line->installEventFilter(this); // shortened again when its width changes
+    line->addWidget(m_line, 1);
+    line->addSpacing(6);
+    m_pause = addButton(line, tr("Pause"));
+    m_cancel = addButton(line, tr("Cancel"));
+    m_up = addButton(line, tr("Up"));
+    m_retry = addButton(line, tr("Retry"));
+    m_remove = addButton(line, tr("Remove"));
+    m_remove->setToolTip(tr("Remove this task from the list"));
+    m_show = addButton(line, tr("Show"));
+    layout->addLayout(line);
 
-    m_bar = new QProgressBar(content);
+    // The thin bar, and right of it what only a long copy needs.
+    m_barRow = new QWidget(content);
+    auto *barRow = new QHBoxLayout(m_barRow);
+    barRow->setContentsMargins(0, 0, 0, 0);
+    barRow->setSpacing(8);
+    m_bar = new QProgressBar(m_barRow);
     m_bar->setTextVisible(false);
     m_bar->setFixedHeight(6);
     m_bar->setRange(0, 100);
-    layout->addWidget(m_bar);
-
-    m_progress = new QLabel(content);
-    m_progress->setTextFormat(Qt::PlainText);
-    m_progress->setMinimumWidth(1);
-    layout->addWidget(m_progress);
-    m_current = smallLabel(content);
-    layout->addWidget(m_current);
-
-    // The task's own buttons: one group, on the left, under its text.
-    m_buttons = new QWidget(content);
-    auto *buttons = new QHBoxLayout(m_buttons);
-    buttons->setContentsMargins(0, 2, 0, 0);
-    buttons->setSpacing(4);
-    m_pause = addButton(buttons, tr("Pause"));
-    m_cancel = addButton(buttons, tr("Cancel"));
-    m_up = addButton(buttons, tr("Up"));
-    m_retry = addButton(buttons, tr("Retry"));
-    m_remove = addButton(buttons, tr("Remove"));
-    m_remove->setToolTip(tr("Remove this task from the list"));
-    m_show = addButton(buttons, tr("Show"));
-    buttons->addStretch(1);
-    layout->addWidget(m_buttons);
+    barRow->addWidget(m_bar, 1);
+    m_details = smallLabel(m_barRow);
+    barRow->addWidget(m_details);
+    layout->addWidget(m_barRow);
 
     m_failedRow = new QWidget(content);
     auto *failed = new QHBoxLayout(m_failedRow);
@@ -333,6 +353,34 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     });
 }
 
+bool TransferRow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_line && event->type() == QEvent::Resize)
+        updateLine();
+    return QFrame::eventFilter(watched, event);
+}
+
+void TransferRow::updateLine()
+{
+    // The route is shortened in the middle when the line does not fit (as in the address bar).
+    const QString separator = QStringLiteral(" · ");
+    const QString full = m_route.isEmpty() ? m_headline : m_headline + separator + m_route;
+    const QFontMetrics metrics = m_line->fontMetrics();
+    const int width = m_line->width();
+    QString text = full;
+    if (metrics.horizontalAdvance(full) > width && !m_route.isEmpty()) {
+        const int room = width - metrics.horizontalAdvance(m_headline + separator);
+        text = m_headline + separator + metrics.elidedText(m_route, Qt::ElideMiddle, std::max(room, 0));
+    }
+    if (m_line->text() != text)
+        m_line->setText(text);
+}
+
+QString TransferRow::lineText() const
+{
+    return m_line->text();
+}
+
 bool TransferRow::needsDecision() const
 {
     return transferNeedsDecision(m_info);
@@ -359,9 +407,10 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     const TransferState state = info.state;
     const bool active = core::isActiveTransferState(state);
 
-    m_title->setText(TransferTexts::title(info));
-    m_title->setToolTip(m_title->text());
-    m_progress->setText(TransferTexts::progress(info));
+    m_headline = TransferTexts::headline(info);
+    m_route = TransferTexts::route(info);
+    m_line->setToolTip(TransferTexts::routeToolTip(info));
+    updateLine();
 
     const int percent = TransferTexts::percent(info);
     m_bar->setVisible(active);
@@ -371,16 +420,10 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
         m_bar->setRange(0, 100);
         m_bar->setValue(percent);
     }
-
-    const bool showCurrent = (state == TransferState::Running || state == TransferState::Paused)
-                             && !info.currentFile.isEmpty();
-    m_current->setVisible(showCurrent);
-    if (showCurrent) {
-        const QString path = QDir::toNativeSeparators(info.currentFile);
-        m_current->setText(m_current->fontMetrics().elidedText(
-            path, Qt::ElideMiddle, std::max(m_progress->width(), 100)));
-        m_current->setToolTip(path);
-    }
+    const QString details = TransferTexts::details(info);
+    m_details->setText(details);
+    m_details->setVisible(!details.isEmpty());
+    m_barRow->setVisible(active);
 
     // Unavailable actions are hidden, not greyed (SPEC).
     m_pause->setVisible(state == TransferState::Running || state == TransferState::Paused);
@@ -436,9 +479,9 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     }
 }
 
-// ---------------------------------------------------------------- CloseCross
+// ---------------------------------------------------------------- HideChevron
 
-CloseCross::CloseCross(QWidget *parent)
+HideChevron::HideChevron(QWidget *parent)
     : QAbstractButton(parent)
 {
     setCursor(Qt::PointingHandCursor);
@@ -446,24 +489,26 @@ CloseCross::CloseCross(QWidget *parent)
     setAttribute(Qt::WA_Hover);
 }
 
-QSize CloseCross::sizeHint() const
+QSize HideChevron::sizeHint() const
 {
     const int side = fontMetrics().height() + 8;
     return {side, side};
 }
 
-void CloseCross::paintEvent(QPaintEvent *)
+void HideChevron::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     const QPalette &pal = palette();
     if (underMouse() || isDown() || hasFocus())
         painter.fillRect(rect(), pal.color(QPalette::Midlight));
-    const qreal arm = std::min(width(), height()) * 0.22;
-    const QPointF centre = QRectF(rect()).center();
-    painter.setPen(QPen(pal.color(QPalette::WindowText), 1.4, Qt::SolidLine, Qt::RoundCap));
-    painter.drawLine(centre + QPointF(-arm, -arm), centre + QPointF(arm, arm));
-    painter.drawLine(centre + QPointF(-arm, arm), centre + QPointF(arm, -arm));
+    const qreal arm = std::min(width(), height()) * 0.24;
+    const QPointF centre = QRectF(rect()).center() + QPointF(0, arm * 0.35);
+    painter.setPen(QPen(pal.color(QPalette::WindowText), 1.5, Qt::SolidLine, Qt::RoundCap,
+                        Qt::RoundJoin));
+    const QPointF points[] = {centre + QPointF(-arm, -arm * 0.7), centre + QPointF(0, arm * 0.3),
+                              centre + QPointF(arm, -arm * 0.7)};
+    painter.drawPolyline(points, 3);
 }
 
 // ---------------------------------------------------------------- TransfersPanel
@@ -473,27 +518,12 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     , m_queue(queue)
 {
     setFrameShape(QFrame::StyledPanel);
-    auto *layout = new QVBoxLayout(this);
+    // No title line: the rows start at the top; "Cancel all" and ⌄ sit at the right edge,
+    // level with the first task's line.
+    auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(6, 4, 6, 4);
     layout->setSpacing(4);
-
-    auto *header = new QHBoxLayout;
-    auto *title = new QLabel(tr("Transfers"), this);
-    QFont bold = title->font();
-    bold.setBold(true);
-    title->setFont(bold);
-    header->addWidget(title);
-    header->addSpacing(8);
-    m_cancelAll = new QPushButton(tr("Cancel all"), this);
-    m_cancelAll->setFocusPolicy(Qt::TabFocus);
-    m_cancelAll->setAutoDefault(false);
-    header->addWidget(m_cancelAll);
-    header->addStretch(1);
-    auto *close = new CloseCross(this);
-    close->setToolTip(tr("Hide"));
-    close->setAccessibleName(tr("Hide"));
-    header->addWidget(close);
-    layout->addLayout(header);
+    setFocusPolicy(Qt::ClickFocus); // Escape works after a click on the panel
 
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
@@ -509,12 +539,37 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     m_scroll->setWidget(content);
     layout->addWidget(m_scroll, 1);
 
+    m_corner = new QWidget(this);
+    auto *corner = new QHBoxLayout(m_corner);
+    corner->setContentsMargins(0, 4, 0, 0);
+    corner->setSpacing(4);
+    m_cancelAll = new QPushButton(tr("Cancel all"), m_corner);
+    m_cancelAll->setFocusPolicy(Qt::TabFocus);
+    m_cancelAll->setAutoDefault(false);
+    corner->addWidget(m_cancelAll);
+    auto *hide = new HideChevron(m_corner);
+    hide->setToolTip(tr("Hide the panel"));
+    hide->setAccessibleName(tr("Hide the panel"));
+    corner->addWidget(hide);
+    layout->addWidget(m_corner, 0, Qt::AlignTop);
+
     connect(m_cancelAll, &QPushButton::clicked, &m_queue, &core::TransferQueue::cancelAll);
-    connect(close, &QAbstractButton::clicked, this, [this] {
-        hide();
+    connect(hide, &QAbstractButton::clicked, this, [this] {
+        this->hide();
         emit hiddenByUser();
     });
     fitHeight();
+}
+
+void TransfersPanel::keyPressEvent(QKeyEvent *event)
+{
+    // Escape that nothing inside took (the decision card takes it as Skip).
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
+        hide();
+        emit hiddenByUser();
+        return;
+    }
+    QFrame::keyPressEvent(event);
 }
 
 void TransfersPanel::showEvent(QShowEvent *event)
@@ -548,9 +603,8 @@ void TransfersPanel::fitHeight()
     QWidget *content = m_scroll->widget();
     content->layout()->activate();
     const QMargins margins = layout()->contentsMargins();
-    const int chrome = margins.top() + margins.bottom() + 2 * frameWidth()
-                       + layout()->itemAt(0)->sizeHint().height() + layout()->spacing();
-    const int wanted = chrome + content->sizeHint().height();
+    const int chrome = margins.top() + margins.bottom() + 2 * frameWidth();
+    const int wanted = chrome + std::max(content->sizeHint().height(), m_corner->sizeHint().height());
     int most = std::max(kPanelHeight, window()->height() * kWindowShare / 100);
     if (const TransferRow *decision = firstRow(&TransferRow::needsDecision))
         most = std::max(most, chrome + decision->sizeHint().height());
