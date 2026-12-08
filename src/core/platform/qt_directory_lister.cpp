@@ -46,7 +46,7 @@ ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int bat
         // checked here too: on macOS the QFileInfo that QDirIterator gives reported a dot
         // file as not hidden (CI, task 008-fix-1); a QFileInfo made from the path did not.
         item.isHidden = info.isHidden() || item.name.startsWith(QLatin1Char('.'));
-        item.isSymbolicLink = info.isSymLink();
+        item.isSymbolicLink = info.isSymbolicLink(); // not a macOS Finder alias
         if (!item.isFolder)
             item.size = info.size();
         // Asked in UTC directly: lastModified().toUTC() goes through the local time zone and

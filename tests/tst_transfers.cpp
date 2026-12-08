@@ -415,6 +415,90 @@ private slots:
         QCOMPARE(m_queue->task(id)->failures.size(), 1);
     }
 
+    // Windows shortcut files (.lnk) are copied, moved and renamed as ordinary files: the same
+    // bytes, never a symbolic link (020-fix-4).
+    void shortcutsCopiedAsFiles_data()
+    {
+        QTest::addColumn<int>("kind"); // 0 copy, 1 move on one volume, 2 move to another volume
+        QTest::newRow("copy") << 0;
+        QTest::newRow("move-same-volume") << 1;
+        QTest::newRow("move-other-volume") << 2;
+    }
+
+    void shortcutsCopiedAsFiles()
+    {
+        QFETCH(int, kind);
+        if (!duo::tests::isWindows())
+            QSKIP("Shortcut files (.lnk) are a Windows thing");
+        QVERIFY(writeFile(src(QStringLiteral("app/program.txt")), "program"));
+        const QString toFile = src(QStringLiteral("to-file.lnk"));
+        const QString toFolder = src(QStringLiteral("to-folder.lnk"));
+        QVERIFY(duo::tests::makeWindowsShortcut(src(QStringLiteral("app/program.txt")), toFile));
+        QVERIFY(duo::tests::makeWindowsShortcut(src(QStringLiteral("app")), toFolder));
+        // A broken shortcut: its target is gone.
+        const QString broken = src(QStringLiteral("broken.lnk"));
+        QVERIFY(writeFile(src(QStringLiteral("gone.txt")), "gone"));
+        QVERIFY(duo::tests::makeWindowsShortcut(src(QStringLiteral("gone.txt")), broken));
+        QVERIFY(QFile::remove(src(QStringLiteral("gone.txt"))));
+        const QByteArray fileBytes = readFile(toFile);
+        const QByteArray folderBytes = readFile(toFolder);
+        const QByteArray brokenBytes = readFile(broken);
+        QVERIFY(!fileBytes.isEmpty());
+        QVERIFY(!folderBytes.isEmpty());
+        QVERIFY(!brokenBytes.isEmpty());
+        if (kind == 2)
+            m_fs->otherVolume = QDir::cleanPath(m_target);
+
+        const quint64 id = m_queue->add(kind == 0 ? TransferKind::Copy : TransferKind::Move,
+                                        {toFile, toFolder, broken}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY2(info.failures.isEmpty(), qPrintable(info.failures.value(0).detail));
+        QCOMPARE(info.totalFiles, 3);
+        QCOMPARE(info.copiedFiles, 3);
+        QCOMPARE(m_fs->copyCalls.load(), kind == 1 ? 0 : 3); // a rename on one volume
+        for (const auto &[name, bytes] : {std::pair{QStringLiteral("to-file.lnk"), fileBytes},
+                                         std::pair{QStringLiteral("to-folder.lnk"), folderBytes},
+                                         std::pair{QStringLiteral("broken.lnk"), brokenBytes}}) {
+            const QFileInfo copy(dst(name));
+            QVERIFY2(copy.isShortcut(), qPrintable(name));
+            QVERIFY(!copy.isSymbolicLink());
+            QCOMPARE(readFile(dst(name)), bytes);
+            QCOMPARE(QFileInfo(src(name)).isShortcut(), kind == 0); // the source went on a move
+        }
+        if (kind == 0)
+            QCOMPARE(info.totalBytes,
+                     qint64(fileBytes.size() + folderBytes.size() + brokenBytes.size()));
+        QVERIFY(temporaryFiles(m_target).isEmpty());
+    }
+
+    // A conflict on a shortcut is a file on a file.
+    void shortcutConflictIsFileOnFile()
+    {
+        if (!duo::tests::isWindows())
+            QSKIP("Shortcut files (.lnk) are a Windows thing");
+        QVERIFY(QDir().mkpath(src(QStringLiteral("app"))));
+        const QString shortcut = src(QStringLiteral("app.lnk"));
+        QVERIFY(duo::tests::makeWindowsShortcut(src(QStringLiteral("app")), shortcut));
+        const quint64 first = m_queue->add(TransferKind::Copy, {shortcut}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, first), TransferState::Done, kWaitMs);
+
+        const quint64 second = m_queue->add(TransferKind::Copy, {shortcut}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, second), TransferState::DecisionNeeded, kWaitMs);
+        const TransferConflict conflict = *m_queue->task(second)->conflict;
+        QCOMPARE(conflict.kind, ConflictKind::FileOnFile);
+        QVERIFY(!conflict.incoming.isFolder);
+        QVERIFY(!conflict.existing.isFolder);
+        // The shortcut's own size, not its target's (a folder, which QFileInfo reports as 0).
+        QCOMPARE(conflict.incoming.size.value_or(-1), qint64(readFile(shortcut).size()));
+        QCOMPARE(allowedConflictChoices(conflict.kind),
+                 allowedConflictChoices(ConflictKind::FileOnFile));
+        QVERIFY(m_queue->answer(second, {ConflictChoice::Replace, {}, false}));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, second), TransferState::Done, kWaitMs);
+        QVERIFY(m_queue->task(second)->failures.isEmpty());
+        QCOMPARE(readFile(dst(QStringLiteral("app.lnk"))), readFile(shortcut));
+    }
+
     void symbolicLinksCopiedAsLinks()
     {
         QVERIFY(writeFile(src(QStringLiteral("real/file.txt")), "r"));

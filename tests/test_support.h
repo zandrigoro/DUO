@@ -45,9 +45,16 @@ inline bool makeSymbolicLink(const QString &target, const QString &link, bool di
         if (directory)
             args << QStringLiteral("/D");
         args << QDir::toNativeSeparators(link) << QDir::toNativeSeparators(target);
-        return runWindowsCommand(args) && QFileInfo(link).isSymLink();
+        return runWindowsCommand(args) && QFileInfo(link).isSymbolicLink();
     }
     return QFile::link(target, link);
+}
+
+// Windows only: creates a shell shortcut file (.lnk) at `shortcut` that opens `target`.
+// QFile::link makes a real shortcut on Windows (through the shell's IShellLink).
+inline bool makeWindowsShortcut(const QString &target, const QString &shortcut)
+{
+    return isWindows() && QFile::link(target, shortcut) && QFileInfo(shortcut).isShortcut();
 }
 
 } // namespace duo::tests

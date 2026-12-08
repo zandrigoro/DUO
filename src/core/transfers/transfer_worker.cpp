@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QRandomGenerator>
 #include <QTimeZone>
 
@@ -15,19 +16,45 @@ namespace {
 constexpr QDir::Filters kAllEntries =
     QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
 
+// A Windows shortcut (.lnk) is an ordinary small file and is copied as one (020-fix-4). But
+// QFileInfo describes the shortcut's target: isDir(), exists(), size() and the times are the
+// target's. So the shortcut's own size and time are read from the open file.
 bool isLink(const QFileInfo &info)
 {
-    return info.isSymLink() || info.isJunction();
+    return info.isSymbolicLink() || info.isJunction();
+}
+
+bool isFolder(const QFileInfo &info)
+{
+    return info.isDir() && !info.isShortcut();
 }
 
 bool isRealFolder(const QFileInfo &info)
 {
-    return info.isDir() && !isLink(info);
+    return isFolder(info) && !isLink(info);
 }
 
 bool existsAt(const QFileInfo &info)
 {
-    return info.exists() || isLink(info);
+    return info.exists() || isLink(info) || info.isShortcut(); // a broken link still takes the name
+}
+
+qint64 sizeOf(const QFileInfo &info)
+{
+    if (!info.isShortcut())
+        return info.size();
+    QFile file(info.absoluteFilePath());
+    return file.open(QIODevice::ReadOnly) ? file.size() : 0;
+}
+
+QDateTime modifiedUtcOf(const QFileInfo &info)
+{
+    if (!info.isShortcut())
+        return info.lastModified(QTimeZone::UTC);
+    QFile file(info.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return file.fileTime(QFileDevice::FileModificationTime).toTimeZone(QTimeZone::UTC);
 }
 
 QString cleanAbsolute(const QString &path)
@@ -60,8 +87,8 @@ ConflictSide sideOf(const QFileInfo &info)
     ConflictSide side;
     side.isFolder = isRealFolder(info);
     if (!side.isFolder)
-        side.size = info.size();
-    side.modifiedUtc = info.lastModified(QTimeZone::UTC);
+        side.size = sizeOf(info);
+    side.modifiedUtc = modifiedUtcOf(info);
     return side;
 }
 
@@ -181,8 +208,8 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
 {
     if (isLink(info))
         return {1, 0};
-    if (!info.isDir())
-        return {1, info.exists() ? info.size() : 0};
+    if (!isFolder(info))
+        return {1, existsAt(info) ? sizeOf(info) : 0};
     Counts counts;
     QDirIterator it(info.absoluteFilePath(), kAllEntries, QDirIterator::Subdirectories);
     int sinceCheck = 0;
@@ -190,9 +217,9 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
         const QFileInfo entry = it.nextFileInfo();
         if (isLink(entry)) {
             ++counts.files;
-        } else if (!entry.isDir()) {
+        } else if (!isFolder(entry)) {
             ++counts.files;
-            counts.bytes += entry.size();
+            counts.bytes += sizeOf(entry);
         }
         if (++sinceCheck == 1000) {
             sinceCheck = 0;
@@ -265,7 +292,7 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
         renameItem(source, targetFolder, name, resolution, depth);
     } else if (isLink(source)) {
         copyLink(source, targetFolder, name, mode, resolution == Resolution::Replace, depth);
-    } else if (source.isDir()) {
+    } else if (isFolder(source)) {
         copyFolder(source, targetFolder, name, mode, resolution == Resolution::Merge, depth);
     } else {
         copyFile(source, targetFolder, name, mode, resolution == Resolution::Replace, depth);
@@ -377,7 +404,7 @@ void TransferWorker::renameItem(const QFileInfo &source, const QString &targetFo
     addTotal(counts.files - 1, counts.bytes);
     if (isLink(source))
         copyLink(source, targetFolder, name, Mode::CopyThenRemove, false, depth);
-    else if (source.isDir())
+    else if (isFolder(source))
         copyFolder(source, targetFolder, name, Mode::CopyThenRemove, false, depth);
     else
         copyFile(source, targetFolder, name, Mode::CopyThenRemove, false, depth);
@@ -461,7 +488,7 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
         QStringLiteral("%1.duo-%2.tmp")
             .arg(name)
             .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
-    const qint64 size = source.size();
+    const qint64 size = sizeOf(source);
     qint64 written = 0;
 
     const platform::CopyResult result =

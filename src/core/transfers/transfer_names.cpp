@@ -14,7 +14,8 @@ constexpr int kMaxNameLength = 255;
 bool existsIn(const QString &folder, const QString &name)
 {
     const QFileInfo info(QDir(folder).filePath(name));
-    return info.exists() || info.isSymLink();
+    // A broken link or shortcut still takes the name (QFileInfo follows a .lnk on Windows).
+    return info.exists() || info.isSymbolicLink() || info.isShortcut();
 }
 
 bool isWindowsReserved(const QString &name)

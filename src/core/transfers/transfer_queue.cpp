@@ -101,7 +101,8 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.singleFolder = false;
     if (info.items.size() == 1) {
         const QFileInfo only(info.items.first().source);
-        info.singleFolder = only.isDir() && !only.isSymLink() && !only.isJunction();
+        info.singleFolder = only.isDir() && !only.isShortcut() && !only.isSymbolicLink()
+                            && !only.isJunction();
     }
     info.state = TransferState::Queued;
     info.counting = true;
