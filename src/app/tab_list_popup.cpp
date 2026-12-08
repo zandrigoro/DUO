@@ -17,9 +17,8 @@ namespace duo::app {
 
 namespace {
 
-constexpr int kMaxRows = 20;
+constexpr int kMaxRows = 12; // two-line rows (018-fix-2): not taller than 20 one-line rows
 constexpr int kMinimumWidth = 220;  // logical pixels
-constexpr int kPathGap = NamePathDelegate::kPathGap;
 
 } // namespace
 
@@ -112,13 +111,14 @@ void TabListPopup::updateSize()
         QFont bold = m_list->font();
         bold.setBold(true);
         const QFontMetrics boldMetrics(bold);
+        const QFontMetrics pathMetrics(NamePathDelegate::pathFont(m_list->font()));
         int longest = 0;
         for (int row = 0; row < m_tabs->rowCount(); ++row) {
             const QModelIndex index = m_tabs->index(row);
-            longest = std::max(longest,
-                               boldMetrics.horizontalAdvance(index.data().toString()) + kPathGap
-                                   + metrics.horizontalAdvance(
-                                       index.data(core::TabListModel::PathRole).toString()));
+            // Two lines: the name over the path.
+            longest = std::max({longest, boldMetrics.horizontalAdvance(index.data().toString()),
+                                pathMetrics.horizontalAdvance(
+                                    index.data(core::TabListModel::PathRole).toString())});
         }
         const int scrollBar = m_tabs->totalCount() > kMaxRows
                                   ? m_list->verticalScrollBar()->sizeHint().width()

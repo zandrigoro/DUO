@@ -79,10 +79,12 @@ add_library(duo_core STATIC
     include/duo/core/navigation/typed_path.h
     include/duo/core/navigation/address_segments.h
     include/duo/core/navigation/folder_drop_down.h
+    include/duo/core/navigation/short_path.h
     navigation/pane_navigator.cpp
     navigation/typed_path.cpp
     navigation/address_segments.cpp
     navigation/folder_drop_down.cpp
+    navigation/short_path.cpp
 
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h

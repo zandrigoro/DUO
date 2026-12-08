@@ -122,7 +122,7 @@ int main(int argc, char* argv[])
 
     duo::app::installStartupProbe(window);
     duo::app::installStateProbe(window, stateStore);
-    duo::app::installHistoryProbe(window, journal);
+    duo::app::installHistoryProbe(window, journal, layoutState);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
     duo::app::installTreeProbe(window, layoutState, leftTree);

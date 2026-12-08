@@ -2,6 +2,7 @@
 
 namespace duo::core {
 class HistoryJournal;
+class WindowLayoutState;
 }
 
 namespace duo::app {
@@ -20,10 +21,12 @@ class MainWindow;
 //   popup_key <n> '<char>' rows <rows> ms <ms>
 //   address_key <n> '<char>' rows <rows> shown <0|1> ms <ms>
 //   summary <what> median_ms <ms> longest_ms <ms>
-// DUO_HISTORY_SHOTS holding a folder instead: the pictures of the task 018 report (the
-// journal popup, filtered; the list under the address; Settings; the "Clear history"
-// question), grabbed from the screen area of the window into that folder; then it quits.
+// DUO_HISTORY_SHOTS holding a folder instead: the pictures of the task 018-fix-2 report (the
+// tab and address rows with their buttons; the journal popup, filtered; the list under the
+// address; "All tabs" with more than 10 tabs), grabbed from the screen area of the window
+// into that folder, names ending in the scale ("-100", "-150"); then it quits.
 // Without the variables it does nothing.
-void installHistoryProbe(MainWindow &window, core::HistoryJournal &journal);
+void installHistoryProbe(MainWindow &window, core::HistoryJournal &journal,
+                         core::WindowLayoutState &state);
 
 } // namespace duo::app

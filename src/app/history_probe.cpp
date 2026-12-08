@@ -22,7 +22,9 @@
 
 #include "address_field.h"
 #include "duo/core/history/history_journal.h"
+#include "duo/core/layout/window_layout_state.h"
 #include "history_popup.h"
+#include "tab_list_popup.h"
 #include "main_window.h"
 #include "pane_widget.h"
 
@@ -227,16 +229,18 @@ private:
     std::vector<double> m_addressKeys;
 };
 
-// The pictures of the task 018 report (DUO_HISTORY_SHOTS): DUO puts itself in each state and
-// grabs the screen area of its window (popups and the question included, as the screen shows
-// them).
+// The pictures of the task 018-fix-2 report (DUO_HISTORY_SHOTS): DUO puts itself in each
+// state and grabs the screen area of its window (popups included, as the screen shows them).
+// The file names end in the scale, e.g. "-150" at 150 % (QT_SCALE_FACTOR=1.5).
 class HistoryShots : public QObject
 {
 public:
-    HistoryShots(MainWindow &window, core::HistoryJournal &journal, const QString &folder)
+    HistoryShots(MainWindow &window, core::HistoryJournal &journal,
+                 core::WindowLayoutState &state, const QString &folder)
         : QObject(&window)
         , m_window(window)
         , m_journal(journal)
+        , m_state(state)
         , m_folder(folder)
     {
         QDir().mkpath(folder);
@@ -264,7 +268,13 @@ private:
             painter.setClipRegion(outside);
             painter.fillRect(shot.rect(), Qt::white);
         }
-        shot.save(QDir(m_folder).filePath(name));
+        save(shot, name);
+    }
+
+    void save(const QPixmap &shot, const QString &name) const
+    {
+        const int scale = qRound(m_window.devicePixelRatioF() * 100);
+        shot.save(QDir(m_folder).filePath(QStringLiteral("%1-%2.png").arg(name).arg(scale)));
     }
 
     // Steps `ms` apart; each step may open something that blocks (a menu, a question): the
@@ -311,6 +321,8 @@ private:
         QDir source(QCoreApplication::applicationDirPath());
         for (int up = 0; up < 6 && !source.exists(QStringLiteral("src/app/main.cpp")); ++up)
             source.cdUp();
+        if (!source.exists(QStringLiteral("src/app/main.cpp")))
+            source = QDir::current(); // a build outside the source folder, started in it
         if (source.exists(QStringLiteral("src/app/main.cpp"))) {
             for (const QString &sub : {QStringLiteral("docs"), QStringLiteral("src"),
                                        QStringLiteral("src/core"), QStringLiteral("src/app"),
@@ -318,16 +330,21 @@ private:
                                        QStringLiteral("translations")})
                 places << source.filePath(sub);
         }
+        // Last (on top): a deep folder, to show a path shortened to the root and the last
+        // folders. The folder of this DUO program is a real one.
+        places << QCoreApplication::applicationDirPath();
         for (const QString &place : places)
             m_journal.record(core::FolderTarget{QDir::cleanPath(place)});
+        m_places = places;
 
+        buttons();
         pane()->showHistory();
         after(600, [this] {
-            grab(QStringLiteral("1-history-popup.png"));
+            grab(QStringLiteral("2-history-popup"));
             if (HistoryPopup *popup = pane()->historyPopup())
                 sendText(popup->searchField(), QStringLiteral("src"));
             after(400, [this] {
-                grab(QStringLiteral("2-history-filtered.png"));
+                grab(QStringLiteral("3-history-filtered"));
                 if (HistoryPopup *popup = pane()->historyPopup())
                     popup->close();
                 after(500, [this] { typing(); });
@@ -341,44 +358,42 @@ private:
         address->startEditing();
         sendText(address, QStringLiteral("doc"));
         after(500, [this, address] {
-            grab(QStringLiteral("3-address-typing-list.png"));
+            grab(QStringLiteral("4-address-typing-list"));
             sendKey(address, Qt::Key_Escape); // the list
             sendKey(address, Qt::Key_Escape); // edit mode
-            after(400, [this] { settings(); });
+            after(400, [this] { allTabs(); });
         });
     }
 
-    void settings()
+    // The tab row and the address row of the left pane: the double chevron and the clock.
+    void buttons()
     {
-        QToolButton *button = nullptr;
-        for (QToolButton *candidate : m_window.findChildren<QToolButton *>()) {
-            if (candidate->menu())
-                button = candidate;
-        }
-        if (!button)
-            return question();
-        after(600, [this, button] {
-            grab(QStringLiteral("4-settings-save-history.png"), button->menu()->geometry());
-            button->menu()->close();
-            after(400, [this] { question(); });
-        });
-        button->showMenu(); // runs until the menu closes
+        PaneWidget *left = pane();
+        const QPoint top = left->allTabsButton()->mapTo(left, QPoint(0, 0));
+        const QPoint bottom = left->addressField()->mapTo(
+            left, QPoint(0, left->addressField()->height()));
+        const QRect local(0, top.y() - 2, left->width(), bottom.y() - top.y() + 4);
+        const QRect global(left->mapToGlobal(local.topLeft()), local.size());
+        QScreen *screen = m_window.screen();
+        const QRect area = screen->geometry();
+        save(screen->grabWindow(0, global.x() - area.x(), global.y() - area.y(), global.width(),
+                                global.height()),
+             QStringLiteral("1-buttons"));
     }
 
-    void question()
+    // "All tabs" with more than 10 tabs.
+    void allTabs()
     {
-        pane()->showHistory();
-        after(500, [this] {
-            HistoryPopup *popup = pane()->historyPopup();
-            if (!popup)
-                return finish();
-            after(700, [this] {
-                grab(QStringLiteral("5-clear-history-question.png"));
-                if (QWidget *box = QApplication::activeModalWidget())
-                    box->close(); // No: nothing is cleared
+        for (const QString &place : m_places)
+            m_state.openInNewTab(core::PaneSide::Left, core::FolderTarget{QDir::cleanPath(place)},
+                                 false);
+        after(800, [this] {
+            pane()->showAllTabs();
+            after(600, [this] {
+                const TabListPopup *popup = pane()->tabListPopup();
+                grab(QStringLiteral("5-all-tabs"), popup ? popup->geometry() : QRect());
                 after(300, [this] { finish(); });
             });
-            popup->clearButton()->click(); // the question runs until it is answered
         });
     }
 
@@ -386,16 +401,19 @@ private:
 
     MainWindow &m_window;
     core::HistoryJournal &m_journal;
+    core::WindowLayoutState &m_state;
     QString m_folder;
+    QStringList m_places;
 };
 
 } // namespace
 
-void installHistoryProbe(MainWindow &window, core::HistoryJournal &journal)
+void installHistoryProbe(MainWindow &window, core::HistoryJournal &journal,
+                         core::WindowLayoutState &state)
 {
     const QString shots = qEnvironmentVariable("DUO_HISTORY_SHOTS");
     if (!shots.isEmpty()) {
-        new HistoryShots(window, journal, shots);
+        new HistoryShots(window, journal, state, shots);
         return;
     }
     const QString path = qEnvironmentVariable("DUO_HISTORY_PROBE");

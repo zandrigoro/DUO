@@ -155,7 +155,7 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     tabRow->setSpacing(2);
     m_tabBar = new TabBar(this);
     tabRow->addWidget(m_tabBar, 1);
-    m_allTabsButton = new DropArrowButton(this);
+    m_allTabsButton = new DropArrowButton(DropArrowButton::Sign::UpDown, this);
     m_allTabsButton->setToolTip(tr("All tabs"));
     m_allTabsButton->setAccessibleName(tr("All tabs"));
     m_allTabsButton->setFixedHeight(m_tabBar->sizeHint().height());
@@ -202,7 +202,7 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_address->setAccessibleName(tr("Address"));
     navigationRow->addWidget(m_address, 1);
     // ▾ "History": the journal of the places visited in both panes, always shown.
-    m_historyButton = new DropArrowButton(this);
+    m_historyButton = new DropArrowButton(DropArrowButton::Sign::Clock, this);
     m_historyButton->setToolTip(tr("History"));
     m_historyButton->setAccessibleName(tr("History"));
     m_historyButton->setFixedHeight(m_address->sizeHint().height());

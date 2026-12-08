@@ -20,7 +20,7 @@ namespace duo::app {
 
 namespace {
 
-constexpr int kMaxRows = 20;
+constexpr int kMaxRows = 12; // two-line rows (018-fix-2): not taller than 20 one-line rows
 constexpr int kMinimumWidth = 220; // logical pixels, as the "All tabs" list
 
 } // namespace
