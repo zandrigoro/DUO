@@ -47,6 +47,10 @@ public:
 
     // The form paths are compared in (case not folded).
     QString normalizedPath(const QString &path) const;
+    // A key for `path` that is equal for two paths exactly when pathsEqual() says so: the
+    // normalized path, case folded where the case rule ignores case (for lists that must not
+    // hold the same place twice).
+    QString pathKey(const QString &path) const;
 
 private:
     QString resolveLinks(const QString &cleanAbsolutePath) const;

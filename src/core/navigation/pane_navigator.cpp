@@ -207,6 +207,13 @@ void PaneNavigator::openFolder(const QString &path)
         m_state.navigateActiveTab(side(), FolderTarget{path});
 }
 
+void PaneNavigator::openRememberedFolder(const QString &path)
+{
+    m_list.setFollowVanishedOnNextMove(true);
+    openFolder(path);
+    m_list.setFollowVanishedOnNextMove(false);
+}
+
 bool PaneNavigator::openSegmentInNewTab(int index, bool activate)
 {
     const QList<AddressSegment> all = segments();

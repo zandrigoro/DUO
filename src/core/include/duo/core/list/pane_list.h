@@ -137,6 +137,11 @@ public:
     // The shown folder's volume is gone; the pane waits for it (status Unavailable).
     bool waitingForVolume() const { return m_waitingForVolume; }
 
+    // The next move of the active tab treats a missing folder as vanished (the nearest
+    // existing parent with the message), as a tab shown after another one does. Set around a
+    // move to a remembered place (the history journal, task 018).
+    void setFollowVanishedOnNextMove(bool follow) { m_followVanishedNextMove = follow; }
+
     // The vanished-folder message, while it is shown.
     const std::optional<VanishedNotice> &vanishedNotice() const { return m_notice; }
     void dismissVanishedNotice();
@@ -210,6 +215,11 @@ signals:
     void canStopChanged();
     // vanishedNotice() appeared or went away.
     void vanishedNoticeChanged();
+    // A place is shown in this pane (task 018, the history journal): the first time the
+    // folder of a move, of another tab or of the start is listed. Not for a folder that could
+    // not be read (it does not exist, its drive is unavailable: the place shown instead, the
+    // nearest existing parent, is announced), and not for a re-read of the same place.
+    void placeShown(const duo::core::Target &target);
 
 private:
     void syncWithTab();
@@ -238,6 +248,8 @@ private:
     void onHint();
     void scheduleRefresh();
     void setNotice(std::optional<VanishedNotice> notice);
+    // Emits placeShown() for the loaded target once, when it is first listed.
+    void announcePlace();
     ViewState currentView() const;
     // Applies `change` to the complete column list; stores it only if that changes something.
     void changeColumns(const std::function<void(QList<ColumnState> &)> &change);
@@ -262,10 +274,13 @@ private:
 
     // The item to focus when the running read is done (see syncWithTab); empty = first row.
     QString m_focusAfterRead;
+    // The loaded target has not been announced with placeShown() yet.
+    bool m_placeToAnnounce = false;
 
     std::optional<ReadKind> m_running;
     // The running first read treats a missing folder as vanished (see the class comment).
     bool m_followVanished = false;
+    bool m_followVanishedNextMove = false;
     bool m_longRead = false;
     QTimer m_longReadTimer;
     int m_readsStarted = 0;

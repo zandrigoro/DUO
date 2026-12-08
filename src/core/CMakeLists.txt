@@ -61,10 +61,18 @@ add_library(duo_core STATIC
     tabs/tab_list.cpp
 
     # Saved state: workspace, layout, window, settings in one file (task 017)
+    include/duo/core/state/json_file_store.h
     include/duo/core/state/saved_state.h
     include/duo/core/state/state_store.h
+    state/json_file_store.cpp
     state/saved_state.cpp
     state/state_store.cpp
+
+    # History journal: places visited in both panes, kept in history.json (task 018)
+    include/duo/core/history/history_journal.h
+    include/duo/core/history/history_store.h
+    history/history_journal.cpp
+    history/history_store.cpp
 
     # Navigation of a pane: open, back, forward, up, typed path, address segments
     include/duo/core/navigation/pane_navigator.h

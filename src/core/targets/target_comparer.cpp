@@ -108,6 +108,12 @@ QString TargetComparer::normalizedPath(const QString &path) const
     return result;
 }
 
+QString TargetComparer::pathKey(const QString &path) const
+{
+    const QString normalized = normalizedPath(path);
+    return m_caseRule(normalized) == Qt::CaseSensitive ? normalized : normalized.toCaseFolded();
+}
+
 QString TargetComparer::resolveLinks(const QString &cleanAbsolutePath) const
 {
     // canonicalFilePath follows every link in every segment, but is empty for a path that

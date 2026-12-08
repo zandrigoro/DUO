@@ -24,7 +24,11 @@ QString folderPathOf(const Tab &tab)
 
 QString tabTitle(const Tab &tab)
 {
-    const QString path = folderPathOf(tab);
+    return folderTitle(folderPathOf(tab));
+}
+
+QString folderTitle(const QString &path)
+{
     if (path.isEmpty())
         return {};
     const QString clean = QDir::cleanPath(path);

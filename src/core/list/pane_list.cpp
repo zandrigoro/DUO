@@ -117,7 +117,7 @@ void PaneList::syncWithTab()
             return;
         // A tab shown after another one (also the first tab at start: a restored workspace)
         // whose folder is gone is handled as a re-read that finds it gone (task 017).
-        startRead(tab->target(), otherTab);
+        startRead(tab->target(), otherTab || m_followVanishedNextMove);
         m_focusAfterRead = focus;
     } else {
         cancelRead();
@@ -159,9 +159,11 @@ bool PaneList::showKeptListing(const Tab &tab)
     KeptListing kept = std::move(*found);
     m_kept.erase(found);
 
-    // As startRead(), but the rows are there at once.
+    // As startRead(), but the rows are there at once. The place is announced when the read
+    // below confirms the folder is still there.
     cancelRead();
     m_target = kept.target;
+    m_placeToAnnounce = true;
     m_focusAfterRead.clear();
     m_reason.reset();
     m_waitingForVolume = false;
@@ -195,6 +197,7 @@ void PaneList::startRead(const Target &target, bool followVanished)
     cancelRead();
     m_followVanished = followVanished;
     m_target = target;
+    m_placeToAnnounce = true;
     m_focusAfterRead.clear();
     m_model.clear();
     m_progress = 0;
@@ -342,6 +345,7 @@ void PaneList::onPrepared()
                            platform::defaultPathCaseSensitivity(folderPath()));
         watchFolder(); // when the folder could not be watched before the read
         emit statusChanged();
+        announcePlace();
     }
     scheduleRefresh(); // hints that came during the read
 }
@@ -370,6 +374,7 @@ void PaneList::applyRefreshResult(PreparedRead prepared)
         watchFolder();
         if (statusChanges || rowsChange)
             emit statusChanged(); // counts, or the list is back
+        announcePlace(); // a kept listing confirmed, or the drive is back
         return;
     }
 
@@ -517,6 +522,15 @@ void PaneList::setNotice(std::optional<VanishedNotice> notice)
     else
         m_noticeTimer.stop();
     emit vanishedNoticeChanged();
+}
+
+void PaneList::announcePlace()
+{
+    if (!m_placeToAnnounce || !m_target)
+        return;
+    m_placeToAnnounce = false;
+    const Target target = *m_target; // a slot may move this pane
+    emit placeShown(target);
 }
 
 void PaneList::dismissVanishedNotice()
