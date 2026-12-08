@@ -37,7 +37,7 @@ The manager proposed the changes below in the thread. The author did not object.
   - The click or key that hides it still does its normal job: it is not swallowed.
   - A new transfer replaces it at once.
   - Implement this with one application-level event filter that is installed only while a result is shown and removed when it hides, so it costs nothing the rest of the time.
-Examples: "Скопійовано: 371 файл", "Переміщено: 1 папка", "Пропущено: 371 файл" (when nothing was copied because all were skipped), or "Скопійовано: 12 файлів, пропущено: 3".
+  - Examples: "Скопійовано: 371 файл", "Переміщено: 1 папка", "Пропущено: 371 файл" (when nothing was copied because all were skipped), or "Скопійовано: 12 файлів, пропущено: 3".
 - A task that is cancelled with some objects published, failed, did not start, or has failed files stays in the list until the user removes it. Each such row gets a small "Прибрати" button.
 - The queue in Core may keep finished tasks as now (Ctrl+Z, task 022, will need them). Only the **list** stops showing successful ones.
 - "Очистити" goes away: nothing is left for it to do.
