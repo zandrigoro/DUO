@@ -382,17 +382,60 @@ private slots:
     void symbolicLinksCopiedAsLinks()
     {
         QVERIFY(writeFile(src(QStringLiteral("real/file.txt")), "r"));
-        if (!duo::tests::makeSymbolicLink(src(QStringLiteral("real")), src(QStringLiteral("dir/link"))))
-            QSKIP("cannot create a symbolic link here");
-        // A link back up: following it would loop.
-        duo::tests::makeSymbolicLink(src(QStringLiteral("dir")), src(QStringLiteral("dir/loop")));
+        QVERIFY(writeFile(src(QStringLiteral("dir/plain.txt")), "p")); // creates src/dir too
+        const QString link = src(QStringLiteral("dir/link"));
+        const QString loop = src(QStringLiteral("dir/loop"));
+        if (!duo::tests::makeSymbolicLink(src(QStringLiteral("real")), link)) {
+            // Only Windows without the right to create links (no Developer Mode, not admin).
+            QVERIFY2(duo::tests::isWindows(), "Linux and macOS can always create a link");
+            QSKIP("Windows does not let this account create a symbolic link");
+        }
+        // A link back up to its own folder: following it would loop.
+        QVERIFY(duo::tests::makeSymbolicLink(src(QStringLiteral("dir")), loop));
+        const auto rawTarget = [](const QString &path) {
+            return QDir::cleanPath(QDir::fromNativeSeparators(QFileInfo(path).readSymLink()));
+        };
+        const QString linkTarget = rawTarget(link);
+        const QString loopTarget = rawTarget(loop);
+        QVERIFY(!linkTarget.isEmpty() && !loopTarget.isEmpty());
+
         const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("dir"))}, m_target);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        const QFileInfo link(dst(QStringLiteral("dir/link")));
-        QVERIFY(link.isSymLink());
-        QCOMPARE(QDir::cleanPath(link.symLinkTarget()),
-                 QDir::cleanPath(QFileInfo(src(QStringLiteral("real"))).absoluteFilePath()));
-        QVERIFY(!QFileInfo::exists(dst(QStringLiteral("dir/link/file.txt"))) || link.isSymLink());
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.totalFiles, 3); // plain.txt and the two links, nothing behind them
+        QCOMPARE(info.copiedFiles, 3);
+        QCOMPARE(m_fs->copyCalls.load(), 1); // only plain.txt has data to copy
+
+        // Both links are links in the target, with the same targets.
+        QVERIFY(QFileInfo(dst(QStringLiteral("dir/link"))).isSymLink());
+        QCOMPARE(rawTarget(dst(QStringLiteral("dir/link"))), linkTarget);
+        QVERIFY(QFileInfo(dst(QStringLiteral("dir/loop"))).isSymLink());
+        QCOMPARE(rawTarget(dst(QStringLiteral("dir/loop"))), loopTarget);
+        // The copy did not go into the links: the target folder holds exactly the three
+        // objects, and nothing under the target is a real folder or file reached through them.
+        QCOMPARE(QDir(dst(QStringLiteral("dir")))
+                     .entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
+                                QDir::Name),
+                 (QStringList{QStringLiteral("link"), QStringLiteral("loop"), QStringLiteral("plain.txt")}));
+        QStringList real;
+        QDirIterator walk(m_target, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
+                          QDirIterator::Subdirectories); // does not follow links
+        while (walk.hasNext()) {
+            const QFileInfo entry = walk.nextFileInfo();
+            if (!entry.isSymLink())
+                real << QDir(m_target).relativeFilePath(entry.absoluteFilePath());
+        }
+        real.sort();
+        QCOMPARE(real, (QStringList{QStringLiteral("dir"), QStringLiteral("dir/plain.txt")}));
+
+        // The sources are unchanged.
+        QVERIFY(QFileInfo(link).isSymLink());
+        QCOMPARE(rawTarget(link), linkTarget);
+        QVERIFY(QFileInfo(loop).isSymLink());
+        QCOMPARE(rawTarget(loop), loopTarget);
+        QCOMPARE(readFile(src(QStringLiteral("real/file.txt"))), QByteArray("r"));
+        QCOMPARE(readFile(src(QStringLiteral("dir/plain.txt"))), QByteArray("p"));
     }
 
     void folderIntoItselfRefused()
