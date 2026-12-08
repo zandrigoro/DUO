@@ -25,6 +25,12 @@ struct TransferTask;
 // target, one target inside the other, or one's source in or around the other's target)
 // never run at the same time: the later one stays queued until the other ends (020-fix-7).
 //
+// Before anything is written the task classifies every object against the target
+// (docs/design/transfer-conflicts.md): new ones are written, the same file is left alone (a
+// move removes its source), folders on folders are merged, a file meeting a folder is saved
+// as "name (2)". Only files whose name is taken by a different file wait, for one question
+// per task; everything else goes on meanwhile.
+//
 // Files are written safely: into "<name>.duo-<random>.tmp" in the target folder, the size
 // checked, then renamed to the final name (Replace swaps it in only when it is complete).
 // Pause and cancel act between data blocks; cancel removes the unfinished temporary file and
@@ -84,9 +90,8 @@ public:
     // list that showed it, so it was seen; 020-fix-7).
     // Nothing happens while it is active.
     void remove(quint64 id);
-    // The answer to the conflict of a task in DecisionNeeded. False (nothing changes) when the
-    // task does not wait, the choice is not offered for that conflict, or the other name is
-    // not valid or taken (checkNewName).
+    // The answer to the task's question (design section 3). False (nothing changes) when no
+    // question waits, or a PerFile answer does not have one row per different file.
     bool answer(quint64 id, const ConflictAnswer &answer);
 
     // changed() notifications so far (for tests and probes).

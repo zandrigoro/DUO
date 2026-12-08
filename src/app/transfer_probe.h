@@ -16,7 +16,8 @@ class MainWindow;
 // DUO_TRANSFER_PROBE=<log file>: after the first paint, copies DUO_TRANSFER_PROBE_SOURCE (a
 // file or a folder) into the folder DUO_TRANSFER_PROBE_TARGET through the app's queue, with
 // the transfers list open. A 10 ms timer measures how long the UI thread was away (the
-// longest gap, gaps over 50 ms). Writes the time, the bytes per second and those numbers, then
+// longest gap, gaps over 50 ms). Writes when the counting ended, the time, the bytes per
+// second and those numbers, then
 // quits (DUO_TRANSFER_PROBE_KEEP=1: stays open, for resize-probe during a copy;
 // DUO_TRANSFER_PROBE_NO_LIST=1: the list stays closed, only the status bar block shows).
 //
@@ -31,9 +32,11 @@ class MainWindow;
 // wide window. Scenes 11-13 (020-fix-6) check one line per task: two active tasks with one
 // paused and "Cancel all", a long route shortened in the middle in the smallest window, ⌄ and
 // Escape hiding the panel, and the author's move of 67 objects waiting for a decision at
-// 785x597. Scenes 14-16 (020-fix-7): the folder card with its count of same-name files and
-// one answer for everything inside, a waiting card in view below two other tasks, F5 pressed
-// eight times, a failed row without "Remove", and hiding the list as "seen".
+// 785x597. Scenes 14-16 (020-fix-7): a waiting card in view below two other tasks, F5 pressed
+// eight times, a failed row without "Remove", and hiding the list as "seen". Scenes 18-21
+// (020-fix-8, docs/design/transfer-conflicts.md): one question for 140 different files with
+// its four answers, one different file with its size and date, the list "Вирішити для
+// кожного…" with its check boxes, and a result line with only the parts that apply.
 // DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether the
 // row that needs attention is wholly in view. The scenes use a slow file system with fake
 // failures and fake free space (transferProbeFileSystem), so they look the same on every run.

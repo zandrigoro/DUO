@@ -41,7 +41,7 @@ void TransferStatusButton::refreshFromQueue()
         newer = newer || task.id > m_resultTask;
         if (core::isActiveTransferState(task.state)) {
             ++active;
-            if (task.state == core::TransferState::DecisionNeeded)
+            if (transferNeedsDecision(task))
                 decision = true;
             if (!current || (current->state != core::TransferState::Running
                              && task.state == core::TransferState::Running))

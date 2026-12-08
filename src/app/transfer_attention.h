@@ -9,7 +9,7 @@ namespace duo::app {
 // A question waits for the user.
 inline bool transferNeedsDecision(const core::TransferTaskInfo &task)
 {
-    return task.state == core::TransferState::DecisionNeeded && task.conflict.has_value();
+    return task.question.has_value() && !task.question->files.isEmpty();
 }
 
 // The task did not start, or some of its objects failed.

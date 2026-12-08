@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include <optional>
+#include <utility>
 
 namespace duo::core {
 
@@ -19,7 +20,7 @@ enum class TransferState {
     Queued,         // waits for its turn
     Running,        // counting or copying
     Paused,         // stopped at a block boundary by the user
-    DecisionNeeded, // waits for the answer to a conflict (conflict())
+    DecisionNeeded, // only the different files are left; they wait for question()'s answer
     Failed,         // did not start: problem() says why; nothing was written
     Done,           // finished; failures() lists what could not be done
     Cancelled,      // stopped by the user; what was published stays
@@ -53,6 +54,8 @@ enum class TransferErrorKind {
     // A move on one volume: everything inside the folder moved, but the emptied source folder
     // could not be removed (nothing was copied).
     CannotRemoveMovedFolder,
+    // A move: the same file was in the target already, but the source could not be removed.
+    CannotRemoveMovedFile,
 };
 
 struct TransferFailure
@@ -62,62 +65,68 @@ struct TransferFailure
     QString detail;
 };
 
-// What meets what when a name is taken in the target folder.
-enum class ConflictKind {
-    FileOnFile,
-    FolderOnFolder,
-    FileAndFolder, // a file and a folder: they never replace each other
-};
-
-// One side of a conflict, as the row shows it.
+// One side of a conflict, as the card shows it.
 struct ConflictSide
 {
-    bool isFolder = false;
-    std::optional<qint64> size; // files only
+    qint64 size = 0;
     QDateTime modifiedUtc;
 };
 
+// A file whose name is taken in the target by a file with another size or time (design
+// docs/design/transfer-conflicts.md, section 1): the only kind of conflict DUO asks about.
 struct TransferConflict
 {
-    QString source;     // the object being copied or moved
-    QString targetPath; // the object already in the target folder
-    ConflictKind kind = ConflictKind::FileOnFile;
+    QString source;     // the incoming file
+    QString targetPath; // the existing file
     ConflictSide incoming;
     ConflictSide existing;
-    // FolderOnFolder: how many files and links inside the new folder (nested folders too)
-    // already have their name in the existing folder (names only). Empty while counting.
-    std::optional<qint64> sameNameFiles;
 };
 
-enum class ConflictChoice {
-    Skip,
-    Replace,        // files only; written to a temporary file first, then swapped
-    ReplaceIfNewer, // files only; else skipped
-    KeepBoth,       // the new one gets " (2)", " (3)"... before the extension
-    OtherName,      // the new one gets the name the user typed
-    Merge,          // folder onto folder: the content goes on with its own conflicts
+// The one question of a task (design section 3): every different file it found, and what it
+// does without asking, for the card's grey line.
+struct TransferQuestion
+{
+    QList<TransferConflict> files;
+    qint64 sameFiles = 0;     // same name, size and time: left alone
+    qint64 mergedFolders = 0; // folders that exist on both sides: merged
 };
 
-// The choices the row offers for a conflict of this kind.
-QList<ConflictChoice> allowedConflictChoices(ConflictKind kind);
-bool isConflictChoiceAllowed(ConflictKind kind, ConflictChoice choice);
+// Which version stays (design section 3).
+enum class ConflictOutcome {
+    Incoming, // "Нові": the incoming versions replace the existing ones
+    Existing, // "Наявні": the existing versions stay; on a move the incoming ones stay in the source
+    Newer,    // "Новіші з двох": per file, the later modification time stays
+    Both,     // "Обидві": the incoming one is saved as "name (2).ext"
+    PerFile,  // "Вирішити для кожного…": ConflictAnswer::perFile
+};
+
+// One row of "Вирішити для кожного…": which versions stay. Both: keep both; none: the
+// existing one stays.
+struct KeepVersions
+{
+    bool incoming = false;
+    bool existing = false;
+};
 
 struct ConflictAnswer
 {
-    ConflictChoice choice = ConflictChoice::Skip;
-    QString otherName; // ConflictChoice::OtherName
-    // "For all in this task": the same choice for the next conflicts of the same kind
-    // (not for OtherName).
-    bool forAll = false;
-    // Merge only: what happens to every file inside whose name is taken (Skip, Replace,
-    // ReplaceIfNewer or KeepBoth), nested folders merged the same way, without asking
-    // (020-fix-7). Empty: each conflict inside is asked about. A file meeting a folder is
-    // always asked about.
-    std::optional<ConflictChoice> sameFiles;
-};
+    ConflictOutcome outcome = ConflictOutcome::Existing;
+    QList<KeepVersions> perFile; // PerFile: one per TransferQuestion::files, in that order
 
-// The choices a Merge may apply to the same-name files inside.
-bool isSameFilesRuleAllowed(ConflictChoice choice);
+    static ConflictAnswer all(ConflictOutcome outcome)
+    {
+        ConflictAnswer answer;
+        answer.outcome = outcome;
+        return answer;
+    }
+    static ConflictAnswer each(QList<KeepVersions> rows)
+    {
+        ConflictAnswer answer;
+        answer.outcome = ConflictOutcome::PerFile;
+        answer.perFile = std::move(rows);
+        return answer;
+    }
+};
 
 // Why a task did not start.
 struct TransferProblem
@@ -151,13 +160,20 @@ struct TransferTaskInfo
     qint64 totalBytes = 0;
     qint64 doneFiles = 0;   // handled: copied, skipped or failed
     qint64 doneBytes = 0;
-    qint64 copiedFiles = 0; // published in the target
+    qint64 copiedFiles = 0; // published in the target (a move: moved)
+    // The result line (design section 7).
+    qint64 alreadyThere = 0;   // a copy: the same file was there already
+    qint64 savedAsNumbered = 0; // saved as "name (2)": a type clash, or "Both"
+    qint64 keptExisting = 0;   // a copy: the existing version stayed ("Наявні")
+    qint64 leftInSource = 0;   // a move: stayed in the source because the existing one stayed
     double bytesPerSecond = 0;           // smoothed
     std::optional<qint64> secondsLeft;   // after kTimeLeftAfterMs of running
     QString currentFile;                 // the source being copied
 
     QList<TransferFailure> failures;
-    std::optional<TransferConflict> conflict; // state DecisionNeeded
+    // The one question, from the end of the counting until it is answered: the task goes on
+    // with everything else meanwhile (design section 2).
+    std::optional<TransferQuestion> question;
     std::optional<TransferProblem> problem;   // state Failed
     QStringList publishedNames; // names published directly in targetFolder
 };

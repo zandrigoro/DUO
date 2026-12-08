@@ -2,7 +2,6 @@
 
 #include <QApplication>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDir>
 #include <QEvent>
 #include <QKeyEvent>
@@ -11,7 +10,6 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QLocale>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -49,248 +47,364 @@ QLabel *smallLabel(QWidget *parent)
 
 } // namespace
 
-// ---------------------------------------------------------------- DecisionCard
+// ---------------------------------------------------------------- QuestionCard
 
-DecisionCard::DecisionCard(QWidget *parent)
+namespace {
+
+QString dateText(const QDateTime &utc)
+{
+    return utc.isValid() ? QLocale::system().toString(utc.toLocalTime(), QLocale::ShortFormat)
+                         : QString();
+}
+
+// A cell of the facts: equal-width digits where the font has them, bold when it wins.
+QLabel *factLabel(QWidget *parent, const QString &text, bool strong, Qt::Alignment align)
+{
+    auto *label = new QLabel(text, parent);
+    label->setTextFormat(Qt::PlainText);
+    QFont font = label->font();
+    font.setFeature(QFont::Tag("tnum"), 1);
+    font.setBold(strong);
+    label->setFont(font);
+    label->setAlignment(align | Qt::AlignVCenter);
+    return label;
+}
+
+// The folder's own name; a drive or the root as it is written.
+QString folderName(const QString &path)
+{
+    const QString name = QFileInfo(QDir::cleanPath(path)).fileName();
+    return name.isEmpty() ? QDir::toNativeSeparators(path) : name;
+}
+
+} // namespace
+
+QuestionCard::QuestionCard(QWidget *parent)
     : QFrame(parent)
 {
-    // A click on the card (not only on its buttons) gives it the keyboard: Enter and Escape.
+    // A click on the card gives it the keyboard (Escape); it never takes it by itself.
     setFocusPolicy(Qt::ClickFocus);
-    // The frame shows whether the keys go to the card.
     connect(qApp, &QApplication::focusChanged, this, [this] { update(); });
+    keepTicksVisible();
 }
 
-core::ConflictChoice DecisionCard::mainChoice(core::ConflictKind kind)
+// Qt's dark Windows 11 palette gives an inactive window the window colour as its accent, so a
+// ticked check box vanished while another program was in front. The card keeps the active
+// accent, as the popups keep their selection colour.
+void QuestionCard::keepTicksVisible()
 {
-    switch (kind) {
-    case core::ConflictKind::FolderOnFolder:
-        return core::ConflictChoice::Merge;
-    case core::ConflictKind::FileOnFile:
-        return core::ConflictChoice::Replace;
-    case core::ConflictKind::FileAndFolder:
-        return core::ConflictChoice::KeepBoth;
-    }
-    return core::ConflictChoice::Skip;
-}
-
-bool DecisionCard::forAll() const
-{
-    return m_forAll && m_forAll->isChecked();
-}
-
-std::optional<core::ConflictChoice> DecisionCard::sameFilesRule() const
-{
-    if (!m_sameFiles || !m_sameFilesRow || m_sameFilesRow->isHidden())
-        return core::ConflictChoice::ReplaceIfNewer; // nothing to decide; never asks
-    const int value = m_sameFiles->currentData().toInt();
-    if (value < 0)
-        return std::nullopt;
-    return static_cast<core::ConflictChoice>(value);
-}
-
-void DecisionCard::setSameNameFiles(std::optional<qint64> count)
-{
-    if (!m_conflict || m_conflict->kind != core::ConflictKind::FolderOnFolder || !m_question)
+    QPalette colors = palette();
+    const QColor accent = colors.color(QPalette::Active, QPalette::Accent);
+    if (colors.color(QPalette::Inactive, QPalette::Accent) == accent)
         return;
-    m_conflict->sameNameFiles = count;
-    const QString name = QFileInfo(m_conflict->targetPath).fileName();
-    const QString head = tr("Folder “%1” is already in the target folder").arg(name);
-    m_question->setText(count ? head + QStringLiteral(" · ")
-                                    + tr("same-name files inside: %1").arg(*count)
-                              : head + QStringLiteral(" · ") + tr("counting…"));
-    // Nothing to decide about when no file inside meets another.
-    m_sameFilesRow->setVisible(!count || *count > 0);
+    colors.setColor(QPalette::Inactive, QPalette::Accent, accent);
+    setPalette(colors);
 }
 
-void DecisionCard::build(const core::TransferConflict &conflict)
+void QuestionCard::changeEvent(QEvent *event)
 {
-    m_conflict = conflict;
+    QFrame::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange)
+        keepTicksVisible(); // the theme changed: the new active accent
+}
+
+void QuestionCard::clear()
+{
     delete layout();
     qDeleteAll(findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
+    m_keepIncoming.clear();
+    m_keepExisting.clear();
+    m_allIncoming = m_allExisting = nullptr;
+    m_done = nullptr;
+    m_list = nullptr;
+}
 
+void QuestionCard::build(const core::TransferQuestion &question, const QString &targetFolder)
+{
+    m_question = question;
+    m_targetFolder = targetFolder;
+    m_listShown = false;
+    clear();
+    if (question.files.size() == 1)
+        buildOne();
+    else
+        buildMany();
+    emit heightChanged();
+}
+
+void QuestionCard::fitList(int spare)
+{
+    if (!m_list)
+        return;
+    const int height = std::clamp(m_list->maximumHeight() + spare, m_listLeast, m_listMost);
+    if (height != m_list->maximumHeight())
+        m_list->setFixedHeight(height);
+}
+
+QPushButton *QuestionCard::addOutcome(QLayout *layout, const QString &text,
+                                      core::ConflictOutcome outcome)
+{
+    auto *button = new QPushButton(text, this);
+    // No default: a conflict has no safe answer (design, principle 3).
+    button->setAutoDefault(false);
+    button->setDefault(false);
+    layout->addWidget(button);
+    connect(button, &QPushButton::clicked, this,
+            [this, outcome] { emit answered(core::ConflictAnswer::all(outcome)); });
+    return button;
+}
+
+void QuestionCard::buildMany()
+{
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(10, 8, 10, 8);
     layout->setSpacing(4);
-    const QString name = QFileInfo(conflict.targetPath).fileName();
-    const bool folders = conflict.kind == core::ConflictKind::FolderOnFolder;
-    m_question = new QLabel(tr("“%1” is already in the target folder").arg(name), this);
-    m_question->setTextFormat(Qt::PlainText);
-    m_question->setMinimumWidth(1);
-    QFont bold = m_question->font();
+    const int count = static_cast<int>(m_question.files.size());
+    auto *question = new QLabel(
+        tr("“%1” already has %n file(s) with the same names but other content.", nullptr, count)
+                .arg(folderName(m_targetFolder))
+            + QLatin1Char(' ') + tr("Which versions to keep?"),
+        this);
+    question->setTextFormat(Qt::PlainText);
+    question->setWordWrap(true);
+    QFont bold = question->font();
     bold.setBold(true);
-    m_question->setFont(bold);
-    layout->addWidget(m_question);
+    question->setFont(bold);
+    layout->addWidget(question);
 
-    // "New" and "Existing" in a small grid: label, size (right-aligned), date and time, with
-    // equal-width digits where the font has them, so equal parts sit under each other. The
-    // larger and the newer are bold; a folder says so in the size column.
-    const bool bothSized = conflict.incoming.size && conflict.existing.size;
-    const bool incomingLarger = bothSized && *conflict.incoming.size > *conflict.existing.size;
-    const bool existingLarger = bothSized && *conflict.existing.size > *conflict.incoming.size;
-    const bool incomingNewer = conflict.incoming.modifiedUtc > conflict.existing.modifiedUtc;
-    const bool existingNewer = conflict.existing.modifiedUtc > conflict.incoming.modifiedUtc;
-    QFont digits = font();
-    digits.setFeature(QFont::Tag("tnum"), 1);
-    auto cell = [this, &digits](const QString &text, bool strong, Qt::Alignment align) {
-        auto *label = new QLabel(text, this);
-        label->setTextFormat(Qt::PlainText);
-        QFont f = digits;
-        f.setBold(strong);
-        label->setFont(f);
-        label->setAlignment(align | Qt::AlignVCenter);
-        return label;
-    };
+    auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(4);
+    addOutcome(buttons, tr("New ones"), core::ConflictOutcome::Incoming);
+    addOutcome(buttons, tr("Existing ones"), core::ConflictOutcome::Existing);
+    addOutcome(buttons, tr("The newer of the two"), core::ConflictOutcome::Newer);
+    addOutcome(buttons, tr("Both", "versions of many files"), core::ConflictOutcome::Both);
+    buttons->addSpacing(16);
+    auto *each = new QPushButton(tr("Decide for each…"), this);
+    each->setFlat(true);
+    each->setAutoDefault(false);
+    each->setCursor(Qt::PointingHandCursor);
+    buttons->addWidget(each);
+    buttons->addStretch(1);
+    layout->addLayout(buttons);
+    connect(each, &QPushButton::clicked, this, &QuestionCard::showList);
+
+    // What is done without asking: only the parts that apply.
+    QStringList info;
+    if (m_question.sameFiles > 0)
+        info << tr("%n more file(s) are the same: left alone.", nullptr,
+                   static_cast<int>(m_question.sameFiles));
+    if (m_question.mergedFolders > 0)
+        info << tr("Folders with the same names are merged (%1).").arg(m_question.mergedFolders);
+    if (!info.isEmpty()) {
+        QLabel *grey = smallLabel(this);
+        grey->setText(info.join(QLatin1Char(' ')));
+        grey->setWordWrap(true);
+        layout->addWidget(grey);
+    }
+}
+
+void QuestionCard::buildOne()
+{
+    const core::TransferConflict &file = m_question.files.first();
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setSpacing(4);
+    auto *question = new QLabel(tr("“%1” is already in “%2”")
+                                    .arg(QFileInfo(file.targetPath).fileName(),
+                                         folderName(QFileInfo(file.targetPath).absolutePath())),
+                                this);
+    question->setTextFormat(Qt::PlainText);
+    question->setMinimumWidth(1);
+    question->setToolTip(QDir::toNativeSeparators(file.targetPath));
+    QFont bold = question->font();
+    bold.setBold(true);
+    question->setFont(bold);
+    layout->addWidget(question);
+
+    // Facts, not adjectives: the larger and the newer value in bold.
     auto *grid = new QGridLayout;
     grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(12);
+    grid->setHorizontalSpacing(16);
     grid->setVerticalSpacing(1);
+    grid->addWidget(smallLabel(this), 0, 0);
+    QLabel *sizeHead = smallLabel(this);
+    sizeHead->setText(tr("Size"));
+    sizeHead->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(sizeHead, 0, 1);
+    QLabel *dateHead = smallLabel(this);
+    dateHead->setText(tr("Modified"));
+    grid->addWidget(dateHead, 0, 2);
+    const core::ConflictSide &in = file.incoming;
+    const core::ConflictSide &ex = file.existing;
     const struct
     {
         QString label;
         const core::ConflictSide &side;
         bool larger;
         bool newer;
-    } rows[] = {{folders ? tr("New:", "a folder") : tr("New:"), conflict.incoming, incomingLarger,
-                 incomingNewer},
-                {folders ? tr("Existing:", "a folder") : tr("Existing:"), conflict.existing,
-                 existingLarger, existingNewer}};
+    } rows[] = {{tr("New", "one version"), in, in.size > ex.size, in.modifiedUtc > ex.modifiedUtc},
+                {tr("Existing", "one version"), ex, ex.size > in.size, ex.modifiedUtc > in.modifiedUtc}};
     for (int r = 0; r < 2; ++r) {
-        const core::ConflictSide &side = rows[r].side;
-        grid->addWidget(cell(rows[r].label, false, Qt::AlignLeft), r, 0);
-        const QString size = side.isFolder ? TransferTexts::tr("folder")
-                             : side.size  ? TransferTexts::size(*side.size)
-                                          : QString();
-        grid->addWidget(cell(size, rows[r].larger, Qt::AlignRight), r, 1);
-        const QString date =
-            side.modifiedUtc.isValid()
-                ? QLocale::system().toString(side.modifiedUtc.toLocalTime(), QLocale::ShortFormat)
-                : QString();
-        grid->addWidget(cell(date, rows[r].newer, Qt::AlignLeft), r, 2);
+        grid->addWidget(factLabel(this, rows[r].label, false, Qt::AlignLeft), r + 1, 0);
+        grid->addWidget(factLabel(this, TransferTexts::size(rows[r].side.size), rows[r].larger,
+                                  Qt::AlignRight),
+                        r + 1, 1);
+        grid->addWidget(factLabel(this, dateText(rows[r].side.modifiedUtc), rows[r].newer,
+                                  Qt::AlignLeft),
+                        r + 1, 2);
     }
     grid->setColumnStretch(3, 1);
     layout->addLayout(grid);
 
-    // A folder: what Merge does with the files inside whose name is taken (020-fix-7).
-    m_sameFilesRow = nullptr;
-    m_sameFiles = nullptr;
-    if (folders) {
-        m_sameFilesRow = new QWidget(this);
-        auto *rule = new QHBoxLayout(m_sameFilesRow);
-        rule->setContentsMargins(0, 2, 0, 2);
-        rule->setSpacing(8);
-        rule->addWidget(new QLabel(tr("Same-name files:"), m_sameFilesRow));
-        m_sameFiles = new QComboBox(m_sameFilesRow);
-        m_sameFiles->setFocusPolicy(Qt::StrongFocus);
-        const std::optional<core::ConflictChoice> rules[] = {
-            core::ConflictChoice::ReplaceIfNewer, core::ConflictChoice::Replace,
-            core::ConflictChoice::Skip, core::ConflictChoice::KeepBoth, std::nullopt};
-        for (const std::optional<core::ConflictChoice> &r : rules)
-            m_sameFiles->addItem(TransferTexts::sameFilesRule(r), r ? static_cast<int>(*r) : -1);
-        rule->addWidget(m_sameFiles);
-        rule->addStretch(1);
-        layout->addWidget(m_sameFilesRow);
-        setSameNameFiles(conflict.sameNameFiles);
-    }
+    auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(4);
+    auto *which = new QLabel(tr("Which one to keep?"), this);
+    buttons->addWidget(which);
+    buttons->addSpacing(8);
+    addOutcome(buttons, tr("New", "keep one version"), core::ConflictOutcome::Incoming);
+    addOutcome(buttons, tr("Existing", "keep one version"), core::ConflictOutcome::Existing);
+    addOutcome(buttons, tr("Both", "versions of one file"), core::ConflictOutcome::Both);
+    buttons->addStretch(1);
+    layout->addLayout(buttons);
+}
 
-    // "For all" first, so it is seen before a choice; unchecked, so nothing is answered in
-    // bulk unless asked. Then the main choice (the default button), the others, Skip last.
-    auto *choices = new QHBoxLayout;
-    choices->setSpacing(4);
-    m_forAll = new QCheckBox(tr("For all in this task"), this);
-    choices->addWidget(m_forAll);
-    choices->addSpacing(8);
-    const core::ConflictChoice main = mainChoice(conflict.kind);
-    QList<core::ConflictChoice> order{main};
-    for (const core::ConflictChoice choice : core::allowedConflictChoices(conflict.kind)) {
-        if (choice != main && choice != core::ConflictChoice::Skip)
-            order << choice;
-    }
-    order << core::ConflictChoice::Skip;
-    for (const core::ConflictChoice choice : std::as_const(order)) {
-        auto *button = new QPushButton(TransferTexts::choice(choice, folders), this);
-        button->setToolTip(TransferTexts::choiceToolTip(choice));
-        button->setAutoDefault(false);
-        button->setDefault(choice == main);
-        choices->addWidget(button);
-        connect(button, &QPushButton::clicked, this, [this, choice] {
-            if (choice == core::ConflictChoice::OtherName)
-                showOtherName();
-            else
-                emit chosen(choice);
-        });
-    }
-    choices->addStretch(1);
-    layout->addLayout(choices);
+void QuestionCard::showList()
+{
+    clear();
+    m_listShown = true;
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setSpacing(4);
+    QString from;
+    if (!m_question.files.isEmpty())
+        from = folderName(QFileInfo(m_question.files.first().source).absolutePath());
 
-    m_otherNameRow = new QWidget(this);
-    auto *other = new QHBoxLayout(m_otherNameRow);
-    other->setContentsMargins(0, 0, 0, 0);
-    m_otherName = new QLineEdit(m_otherNameRow);
-    m_otherName->setText(name);
-    other->addWidget(m_otherName, 1);
-    auto *ok = new QPushButton(tr("OK"), m_otherNameRow);
-    ok->setAutoDefault(false);
-    other->addWidget(ok);
-    m_otherNameError = new QLabel(m_otherNameRow);
-    m_otherNameError->setTextFormat(Qt::PlainText);
-    other->addWidget(m_otherNameError);
-    m_otherNameRow->hide();
-    layout->addWidget(m_otherNameRow);
+    // One row per file: its name, then each version with its own check box.
+    auto *rows = new QWidget(this);
+    auto *grid = new QGridLayout(rows);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(12);
+    grid->setVerticalSpacing(2);
+    QLabel *newHead = smallLabel(rows);
+    newHead->setText(tr("New ones (from “%1”)").arg(from));
+    grid->addWidget(newHead, 0, 1, 1, 3);
+    QLabel *oldHead = smallLabel(rows);
+    oldHead->setText(tr("Existing ones (in “%1”)").arg(folderName(m_targetFolder)));
+    grid->addWidget(oldHead, 0, 4, 1, 3);
+    int r = 1;
+    for (const core::TransferConflict &file : std::as_const(m_question.files)) {
+        const core::ConflictSide &in = file.incoming;
+        const core::ConflictSide &ex = file.existing;
+        auto *name = new QLabel(QFileInfo(file.targetPath).fileName(), rows);
+        name->setTextFormat(Qt::PlainText);
+        name->setToolTip(QDir::toNativeSeparators(file.source) + QLatin1Char('\n')
+                         + QDir::toNativeSeparators(file.targetPath));
+        grid->addWidget(name, r, 0);
+        auto *keepIn = new QCheckBox(rows);
+        keepIn->setAccessibleName(tr("Keep the new version of %1").arg(name->text()));
+        grid->addWidget(keepIn, r, 1);
+        grid->addWidget(factLabel(rows, TransferTexts::size(in.size), in.size > ex.size, Qt::AlignRight), r, 2);
+        grid->addWidget(factLabel(rows, dateText(in.modifiedUtc), in.modifiedUtc > ex.modifiedUtc, Qt::AlignLeft), r, 3);
+        auto *keepEx = new QCheckBox(rows);
+        keepEx->setAccessibleName(tr("Keep the existing version of %1").arg(name->text()));
+        grid->addWidget(keepEx, r, 4);
+        grid->addWidget(factLabel(rows, TransferTexts::size(ex.size), ex.size > in.size, Qt::AlignRight), r, 5);
+        grid->addWidget(factLabel(rows, dateText(ex.modifiedUtc), ex.modifiedUtc > in.modifiedUtc, Qt::AlignLeft), r, 6);
+        m_keepIncoming << keepIn;
+        m_keepExisting << keepEx;
+        connect(keepIn, &QCheckBox::toggled, this, &QuestionCard::updateDone);
+        connect(keepEx, &QCheckBox::toggled, this, &QuestionCard::updateDone);
+        ++r;
+    }
+    grid->setColumnStretch(7, 1);
+    // A scrolling list, not a dialog: up to nine rows, then it scrolls; fewer when the panel
+    // has less room (fitList), but always three.
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidget(rows);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    rows->adjustSize();
+    const int rowHeight = rows->sizeHint().height() / std::max(1, r);
+    m_listMost = std::min(rows->sizeHint().height(), rowHeight * 9) + 2;
+    m_listLeast = std::min(m_listMost, rowHeight * 3 + 2);
+    scroll->setFixedHeight(m_listMost);
+    m_list = scroll;
+    layout->addWidget(scroll);
 
-    const QString folder = QFileInfo(conflict.targetPath).absolutePath();
-    connect(m_otherName, &QLineEdit::textChanged, this, [this, folder](const QString &text) {
-        m_otherNameError->setText(TransferTexts::nameProblem(core::checkNewName(folder, text)));
+    auto *bottom = new QHBoxLayout;
+    bottom->setSpacing(12);
+    m_allIncoming = new QCheckBox(tr("all new"), this);
+    m_allExisting = new QCheckBox(tr("all existing"), this);
+    bottom->addWidget(m_allIncoming);
+    bottom->addWidget(m_allExisting);
+    bottom->addStretch(1);
+    m_done = new QPushButton(tr("Done", "the list of files"), this);
+    m_done->setAutoDefault(false);
+    m_done->setDefault(false);
+    bottom->addWidget(m_done);
+    layout->addLayout(bottom);
+    // A click sets the whole column; the box then follows the rows.
+    connect(m_allIncoming, &QCheckBox::clicked, this, [this](bool on) {
+        for (QCheckBox *box : std::as_const(m_keepIncoming))
+            box->setChecked(on);
     });
-    connect(m_otherName, &QLineEdit::returnPressed, this, &DecisionCard::submitOtherName);
-    connect(ok, &QPushButton::clicked, this, &DecisionCard::submitOtherName);
+    connect(m_allExisting, &QCheckBox::clicked, this, [this](bool on) {
+        for (QCheckBox *box : std::as_const(m_keepExisting))
+            box->setChecked(on);
+    });
+    connect(m_done, &QPushButton::clicked, this, [this] {
+        QList<core::KeepVersions> keep;
+        for (qsizetype i = 0; i < m_keepIncoming.size(); ++i) {
+            core::KeepVersions row;
+            row.incoming = m_keepIncoming[i]->isChecked();
+            row.existing = m_keepExisting[i]->isChecked();
+            keep << row;
+        }
+        emit answered(core::ConflictAnswer::each(keep));
+    });
+    updateDone();
+    emit heightChanged();
 }
 
-void DecisionCard::showOtherName()
+void QuestionCard::updateDone()
 {
-    m_otherNameRow->show();
-    m_otherName->setFocus();
-    m_otherName->selectAll();
-}
-
-void DecisionCard::submitOtherName()
-{
-    if (!m_conflict)
+    if (!m_done)
         return;
-    const QString text = m_otherName->text();
-    const core::NameProblem problem =
-        core::checkNewName(QFileInfo(m_conflict->targetPath).absolutePath(), text);
-    m_otherNameError->setText(TransferTexts::nameProblem(problem));
-    if (problem == core::NameProblem::None)
-        emit otherNameChosen(text);
+    bool everyRow = true;
+    bool allIn = !m_keepIncoming.isEmpty();
+    bool allEx = !m_keepExisting.isEmpty();
+    for (qsizetype i = 0; i < m_keepIncoming.size(); ++i) {
+        const bool in = m_keepIncoming[i]->isChecked();
+        const bool ex = m_keepExisting[i]->isChecked();
+        everyRow = everyRow && (in || ex);
+        allIn = allIn && in;
+        allEx = allEx && ex;
+    }
+    // No hidden default: "Готово" waits until every row says which version stays.
+    m_done->setEnabled(everyRow);
+    m_allIncoming->setChecked(allIn);
+    m_allExisting->setChecked(allEx);
 }
 
-void DecisionCard::keyPressEvent(QKeyEvent *event)
+void QuestionCard::keyPressEvent(QKeyEvent *event)
 {
-    // Typing the other name: Enter is that name (the line edit), Escape closes the field.
-    const QWidget *focus = focusWidget();
-    const bool inOtherName = focus && m_otherNameRow && m_otherNameRow->isAncestorOf(focus);
-    if (m_conflict && !inOtherName && event->modifiers() == Qt::NoModifier) {
+    if (event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
         case Qt::Key_Return:
         case Qt::Key_Enter:
-            emit chosen(mainChoice(m_conflict->kind));
-            return;
+            return; // no default answer (design, principle 3)
         case Qt::Key_Escape:
-            emit chosen(core::ConflictChoice::Skip);
+            emit cancelTask();
             return;
         default:
             break;
         }
     }
-    if (inOtherName && event->key() == Qt::Key_Escape) {
-        m_otherNameRow->hide();
-        setFocus();
-        return;
-    }
     QFrame::keyPressEvent(event);
 }
 
-void DecisionCard::paintEvent(QPaintEvent *event)
+void QuestionCard::paintEvent(QPaintEvent *event)
 {
     QFrame::paintEvent(event);
     // A light frame: the mid tone of the palette, round corners.
@@ -371,7 +485,7 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     m_reasons->hide(); // shown with the failures, always open (020-fix-7)
     layout->addWidget(m_reasons);
 
-    m_card = new DecisionCard(content);
+    m_card = new QuestionCard(content);
     m_card->hide();
     layout->addWidget(m_card);
 
@@ -386,14 +500,10 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     connect(m_show, &QPushButton::clicked, this, [this] { emit showFolder(m_info.targetFolder); });
     connect(m_cancel, &QPushButton::clicked, this, [this] { m_queue.cancel(m_id); });
     connect(retryFailed, &QPushButton::clicked, this, [this] { m_queue.retryFailed(m_id); });
-    connect(m_card, &DecisionCard::chosen, this, [this](core::ConflictChoice choice) {
-        const std::optional<core::ConflictChoice> sameFiles =
-            choice == core::ConflictChoice::Merge ? m_card->sameFilesRule() : std::nullopt;
-        m_queue.answer(m_id, {choice, {}, m_card->forAll(), sameFiles});
-    });
-    connect(m_card, &DecisionCard::otherNameChosen, this, [this](const QString &name) {
-        m_queue.answer(m_id, {core::ConflictChoice::OtherName, name, false});
-    });
+    connect(m_card, &QuestionCard::answered, this,
+            [this](const core::ConflictAnswer &answer) { m_queue.answer(m_id, answer); });
+    connect(m_card, &QuestionCard::cancelTask, this, [this] { m_queue.cancel(m_id); });
+    connect(m_card, &QuestionCard::heightChanged, this, &TransferRow::heightChanged);
 }
 
 bool TransferRow::eventFilter(QObject *watched, QEvent *event)
@@ -503,15 +613,15 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     m_reasons->setVisible(failedCount > 0);
 
     if (transferNeedsDecision(info)) {
-        const QString key = info.conflict->source + QLatin1Char('|') + info.conflict->targetPath;
-        if (key != m_conflictKey)
-            m_card->build(*info.conflict);
-        else
-            m_card->setSameNameFiles(info.conflict->sameNameFiles); // counted meanwhile
-        m_conflictKey = key;
+        // A new question rebuilds the card; the same one keeps what was ticked.
+        const QString key = QString::number(info.question->files.size()) + QLatin1Char('|')
+                            + info.question->files.first().source;
+        if (key != m_questionKey)
+            m_card->build(*info.question, info.targetFolder);
+        m_questionKey = key;
         m_card->show();
     } else {
-        m_conflictKey.clear();
+        m_questionKey.clear();
         m_card->hide();
     }
 }
@@ -639,10 +749,14 @@ void TransfersPanel::fitHeight()
     content->layout()->activate();
     const QMargins margins = layout()->contentsMargins();
     const int chrome = margins.top() + margins.bottom() + 2 * frameWidth();
-    const int wanted = chrome + std::max(content->sizeHint().height(), m_corner->sizeHint().height());
     int most = std::max(kPanelHeight, window()->height() * kWindowShare / 100);
-    if (const TransferRow *decision = firstRow(&TransferRow::needsDecision))
+    if (TransferRow *decision = firstRow(&TransferRow::needsDecision)) {
+        // The list of files takes the room there is, so the whole card stays in view.
+        decision->card()->fitList(most - chrome - decision->sizeHint().height());
+        content->layout()->activate();
         most = std::max(most, chrome + decision->sizeHint().height());
+    }
+    const int wanted = chrome + std::max(content->sizeHint().height(), m_corner->sizeHint().height());
     const int height = std::min(wanted, most);
     if (height != this->height() || minimumHeight() != height)
         setFixedHeight(height);
@@ -680,6 +794,13 @@ void TransfersPanel::refreshFromQueue()
         if (!row) {
             row = new TransferRow(m_queue, task.id, m_scroll->widget());
             connect(row, &TransferRow::showFolder, this, &TransfersPanel::showFolder);
+            // After the card's layout has settled.
+            connect(row, &TransferRow::heightChanged, this, [this] {
+                QTimer::singleShot(0, this, [this] {
+                    fitHeight();
+                    scrollToAttention();
+                });
+            }, Qt::QueuedConnection);
             m_rows.insert(task.id, row);
         }
         if (m_rowsLayout->indexOf(row) != position) {
@@ -710,7 +831,7 @@ void TransfersPanel::refreshFromQueue()
     // A new decision comes into view by itself (with two or more tasks it can be lower down).
     const TransferRow *decision = firstRow(&TransferRow::needsDecision);
     const QString shown = decision ? QString::number(decision->id()) + QLatin1Char('|')
-                                         + decision->info().conflict->targetPath
+                                         + decision->info().question->files.first().targetPath
                                    : QString();
     if (shown != m_decisionShown) {
         m_decisionShown = shown;

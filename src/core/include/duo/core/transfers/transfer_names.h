@@ -6,19 +6,9 @@
 
 namespace duo::core {
 
-// What is wrong with a name typed for "Other name…" (task 020).
-enum class NameProblem {
-    None,
-    Empty,
-    InvalidCharacters, // "/" anywhere; on Windows also \ : * ? " < > | and control characters
-    ReservedName,      // "." or ".."; on Windows CON, PRN, AUX, NUL, COM1-9, LPT1-9, or a
-                       // name ending in a dot or a space
-    TooLong,           // more than 255 characters
-    Exists,            // an object with that name is in the folder
-};
-
-// Checks `name` as a new name in the existing folder `folder`.
-NameProblem checkNewName(const QString &folder, const QString &name);
+// The key under which two names are the same name on a disk with `sensitivity`: NFC, and
+// case-folded where case does not count ("Photo.JPG" and "photo.jpg" on Windows).
+QString nameKey(const QString &name, Qt::CaseSensitivity sensitivity);
 
 // "Keep both": the first free name "<base> (2)<.ext>", "<base> (3)<.ext>"... in `folder`.
 // A file keeps its last extension at the end ("photo (2).jpg"); a folder and a name that

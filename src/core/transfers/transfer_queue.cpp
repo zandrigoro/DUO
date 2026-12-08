@@ -24,32 +24,6 @@ bool isFinishedTransferState(TransferState state)
     return !isActiveTransferState(state);
 }
 
-QList<ConflictChoice> allowedConflictChoices(ConflictKind kind)
-{
-    switch (kind) {
-    case ConflictKind::FileOnFile:
-        return {ConflictChoice::Skip, ConflictChoice::Replace, ConflictChoice::ReplaceIfNewer,
-                ConflictChoice::KeepBoth, ConflictChoice::OtherName};
-    case ConflictKind::FolderOnFolder:
-        return {ConflictChoice::Skip, ConflictChoice::Merge, ConflictChoice::KeepBoth,
-                ConflictChoice::OtherName};
-    case ConflictKind::FileAndFolder:
-        return {ConflictChoice::Skip, ConflictChoice::KeepBoth, ConflictChoice::OtherName};
-    }
-    return {};
-}
-
-bool isConflictChoiceAllowed(ConflictKind kind, ConflictChoice choice)
-{
-    return allowedConflictChoices(kind).contains(choice);
-}
-
-bool isSameFilesRuleAllowed(ConflictChoice choice)
-{
-    return choice == ConflictChoice::Skip || choice == ConflictChoice::Replace
-           || choice == ConflictChoice::ReplaceIfNewer || choice == ConflictChoice::KeepBoth;
-}
-
 namespace transfers_detail {
 
 struct TransferTask
@@ -90,9 +64,13 @@ bool pull(TransferTask &task)
     info.doneFiles = shared.doneFiles;
     info.doneBytes = shared.doneBytes;
     info.copiedFiles = shared.copiedFiles;
+    info.alreadyThere = shared.alreadyThere;
+    info.savedAsNumbered = shared.savedAsNumbered;
+    info.keptExisting = shared.keptExisting;
+    info.leftInSource = shared.leftInSource;
     info.currentFile = shared.currentFile;
     info.failures = shared.failures;
-    info.conflict = shared.conflict;
+    info.question = shared.question;
     info.problem = shared.problem;
     info.publishedNames = shared.publishedNames;
     return true;
@@ -144,11 +122,12 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.counting = true;
     info.countsObjects = false;
     info.totalFiles = info.totalBytes = info.doneFiles = info.doneBytes = info.copiedFiles = 0;
+    info.alreadyThere = info.savedAsNumbered = info.keptExisting = info.leftInSource = 0;
     info.bytesPerSecond = 0;
     info.secondsLeft.reset();
     info.currentFile.clear();
     info.failures.clear();
-    info.conflict.reset();
+    info.question.reset();
     info.problem.reset();
     info.publishedNames.clear();
     task.shared.reset();
@@ -404,20 +383,14 @@ bool TransferQueue::answer(quint64 id, const ConflictAnswer &answer)
     {
         const std::lock_guard lock(task->shared->mutex);
         TransferShared &shared = *task->shared;
-        if (shared.state != TransferState::DecisionNeeded || !shared.conflict
-            || shared.answer.has_value())
+        if (!shared.question || shared.answer.has_value())
             return false;
-        if (!isConflictChoiceAllowed(shared.conflict->kind, answer.choice))
-            return false;
-        if (answer.sameFiles
-            && (answer.choice != ConflictChoice::Merge || !isSameFilesRuleAllowed(*answer.sameFiles)))
-            return false;
-        if (answer.choice == ConflictChoice::OtherName
-            && checkNewName(QFileInfo(shared.conflict->targetPath).absolutePath(),
-                            answer.otherName)
-                   != NameProblem::None)
+        if (answer.outcome == ConflictOutcome::PerFile
+            && answer.perFile.size() != shared.question->files.size())
             return false;
         shared.answer = answer;
+        shared.question.reset(); // answered: the card goes at once, the task goes on
+        shared.dirty = true;
     }
     task->shared->wake.notify_all();
     ensureTicking();

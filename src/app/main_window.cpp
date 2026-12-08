@@ -318,7 +318,7 @@ void MainWindow::followTransferAttention()
         if (transferNeedsDecision(task)) {
             attention = true;
             if (decision.isEmpty())
-                decision = QString::number(task.id) + QLatin1Char('|') + task.conflict->targetPath;
+                decision = QString::number(task.id) + QLatin1Char('|') + task.question->files.first().targetPath;
         } else if (transferHasProblem(task)) {
             attention = true;
         }

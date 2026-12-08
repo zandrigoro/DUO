@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
@@ -22,7 +23,9 @@
 #include <QTextStream>
 #include <QThread>
 #include <QTimer>
+#include <QTimeZone>
 
+#include <cstdlib>
 #include <functional>
 
 #include "after_first_paint.h"
@@ -104,6 +107,14 @@ private:
             if (id == m_id)
                 finish();
         });
+        // When the counting pass ended (to the queue's notification, about 0.1 s).
+        connect(&m_queue, &core::TransferQueue::changed, this, [this] {
+            const auto task = m_queue.task(m_id);
+            if (m_countedMs < 0 && task && !task->counting) {
+                m_countedMs = m_clock.elapsed();
+                log(QStringLiteral("counted ms %1 files %2").arg(m_countedMs).arg(task->totalFiles));
+            }
+        });
         m_tick.setTimerType(Qt::PreciseTimer);
         m_tick.setInterval(10);
         connect(&m_tick, &QTimer::timeout, this, [this] {
@@ -149,6 +160,8 @@ private:
         if (!m_keep)
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
     }
+
+    qint64 m_countedMs = -1;
 
     void log(const QString &line)
     {
@@ -262,7 +275,7 @@ private:
             openList();
             after(400, [this] {
                 grab(QStringLiteral("3-conflict"));
-                m_queue.answer(m_conflict, {core::ConflictChoice::Skip, {}, false});
+                m_queue.answer(m_conflict, core::ConflictAnswer::all(core::ConflictOutcome::Existing));
                 after(800, [this] { scene4(); });
             });
         });
@@ -519,50 +532,58 @@ private:
         });
     }
 
-    // The author's case, part 2: "02" copied back from B to A. The list opens by itself with
-    // only this task; Hide does not bring it back for the same question; opened again from the
-    // block, Merge, then For all + Skip: it closes by itself.
+    // The author's case, part 2 (020-fix-8): "02" copied back from B to A unchanged asks
+    // nothing and says "12 вже були". With two files changed in B, one question opens the list
+    // by itself; Hide does not bring it back for the same question; opened again from the
+    // block, "Нові": it closes by itself and the block says what was done.
     void scene9()
     {
         m_window.pane(core::PaneSide::Left)->listView()->setFocus();
-        m_back = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("B/02"))},
-                             data(QStringLiteral("A")));
-        after(1500, [this] {
-            check(QStringLiteral("decision opened the list"), panel()->isVisible());
-            check(QStringLiteral("the list did not take the keyboard"), !panelHasFocus());
-            check(QStringLiteral("only the current task is listed"), listedRows() == 1,
-                  QStringLiteral("rows %1").arg(listedRows()));
-            checkInView(QStringLiteral("8-decision-opened"));
-            // fix-5 logged 232 px for this scene in the same window (title line, task title,
-            // bar, numbers, buttons, card); one line per task saves at least three lines.
-            // fix-6 was 175 px; 020-fix-7 adds the "Same-name files" line to a folder card.
-            constexpr int kFix5Height = 232;
-            check(QStringLiteral("still lower than fix-5"), panel()->height() < kFix5Height,
-                  QStringLiteral("fix-5 %1 px, fix-6 175 px, now %2 px")
-                      .arg(kFix5Height)
-                      .arg(panel()->height()));
-            grabBoth(QStringLiteral("8-decision-opened"), [this] {
-                panel()->findChild<HideChevron *>()->click();
-                after(1200, [this] {
-                    check(QStringLiteral("not reopened for the same decision after Hide"),
-                          !panel()->isVisible());
-                    clickBlock();
-                    after(400, [this] {
-                        check(QStringLiteral("block click opens the list for the decision"),
-                              panel()->isVisible());
-                        // Merge with "Keep the newer ones": one answer for the folder and the
-                        // files inside (020-fix-7). The files are the same age: all skipped.
-                        choose(core::ConflictChoice::Merge, false);
-                        after(1500, [this] {
-                            const auto info = m_queue.task(m_back);
-                            check(QStringLiteral("one answer: no question about the files inside"),
-                                  info && info->state == core::TransferState::Done,
-                                  info ? QStringLiteral("state %1").arg(int(info->state)) : QString());
-                            check(QStringLiteral("closed by itself after the answer"),
-                                  !panel()->isVisible());
-                            check(QStringLiteral("all skipped: result in the block"),
-                                  block()->showsResult(), block()->shownText());
-                            scene10();
+        const quint64 same = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("B/02"))},
+                                         data(QStringLiteral("A")));
+        after(1500, [this, same] {
+            const auto info = m_queue.task(same);
+            check(QStringLiteral("copied back unchanged: no question"),
+                  info && info->state == core::TransferState::Done && info->alreadyThere == 12
+                      && info->copiedFiles == 0 && !panel()->isVisible(),
+                  info ? TransferTexts::result(*info) : QString());
+            check(QStringLiteral("result: they were there already"),
+                  block()->showsResult() && block()->shownText().contains(QStringLiteral("12")),
+                  block()->shownText());
+            block()->clearResult();
+            writeBytes(data(QStringLiteral("B/02/doc-01.txt")), 5 * 1024); // changed in B
+            writeBytes(data(QStringLiteral("B/02/doc-02.txt")), 6 * 1024);
+            m_back = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("B/02"))},
+                                 data(QStringLiteral("A")));
+            after(1500, [this] {
+                check(QStringLiteral("decision opened the list"), panel()->isVisible());
+                check(QStringLiteral("the list did not take the keyboard"), !panelHasFocus());
+                check(QStringLiteral("only the current task is listed"), listedRows() == 1,
+                      QStringLiteral("rows %1").arg(listedRows()));
+                checkInView(QStringLiteral("8-decision-opened"));
+                constexpr int kFix5Height = 232;
+                check(QStringLiteral("still lower than fix-5"), panel()->height() < kFix5Height,
+                      QStringLiteral("fix-5 %1 px, now %2 px").arg(kFix5Height).arg(panel()->height()));
+                grabBoth(QStringLiteral("8-decision-opened"), [this] {
+                    panel()->findChild<HideChevron *>()->click();
+                    after(1200, [this] {
+                        check(QStringLiteral("not reopened for the same decision after Hide"),
+                              !panel()->isVisible());
+                        clickBlock();
+                        after(400, [this] {
+                            check(QStringLiteral("block click opens the list for the decision"),
+                                  panel()->isVisible());
+                            clickOutcome(QuestionCard::tr("New ones"));
+                            after(1500, [this] {
+                                check(QStringLiteral("closed by itself after the answer"),
+                                      !panel()->isVisible());
+                                check(QStringLiteral("new ones: the two changed files replaced"),
+                                      QFileInfo(data(QStringLiteral("A/02/doc-01.txt"))).size() == 5 * 1024
+                                          && QFileInfo(data(QStringLiteral("A/02/doc-02.txt"))).size() == 6 * 1024);
+                                check(QStringLiteral("result in the block"), block()->showsResult(),
+                                      block()->shownText());
+                                scene10();
+                            });
                         });
                     });
                 });
@@ -570,21 +591,49 @@ private:
         });
     }
 
-    void choose(core::ConflictChoice choice, bool forAll)
+    // Clicks the button with `text` on the question card that is shown.
+    void clickOutcome(const QString &text)
     {
         for (TransferRow *row : panel()->findChildren<TransferRow *>()) {
             if (!row->needsDecision())
                 continue;
-            if (forAll)
-                row->card()->findChild<QCheckBox *>()->setChecked(true);
             for (QPushButton *button : row->card()->findChildren<QPushButton *>()) {
-                if (button->text() == TransferTexts::choice(choice)) {
+                if (button->text() == text && button->isVisibleTo(row)) {
                     button->click();
                     return;
                 }
             }
         }
-        check(QStringLiteral("choice button found"), false, TransferTexts::choice(choice));
+        check(QStringLiteral("button found"), false, text);
+    }
+
+    QuestionCard *shownCard(quint64 id) const
+    {
+        TransferRow *row = panel()->row(id);
+        return row && row->needsDecision() ? row->card() : nullptr;
+    }
+
+    QStringList visibleButtons(QWidget *card) const
+    {
+        QStringList texts;
+        if (card) {
+            for (QPushButton *button : card->findChildren<QPushButton *>()) {
+                if (button->isVisibleTo(card))
+                    texts << button->text();
+            }
+        }
+        return texts;
+    }
+
+    bool anyDefault(QWidget *card) const
+    {
+        if (!card)
+            return true;
+        for (QPushButton *button : card->findChildren<QPushButton *>()) {
+            if (button->isDefault() || button->autoDefault())
+                return true;
+        }
+        return false;
     }
 
     // Opened by the user while a copy runs: when the copy is cancelled before anything was
@@ -763,7 +812,8 @@ private:
         });
     }
 
-    // The author's case at 785x597: a move of 67 objects on one volume waits for a decision.
+    // The author's case at 785x597: a move of 67 objects back on one volume, two of them
+    // changed. One question for the two; "Нові": the source folder is gone (manual check 3).
     void scene13()
     {
         m_queue.cancelAllAndWait();
@@ -774,9 +824,11 @@ private:
         m_window.resize(785, 597);
         const quint64 copy = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("AZ/Telegram Desktop"))},
                                          data(QStringLiteral("Downloads")));
-        after(3000, [this, copy] {
+        after(4000, [this, copy] {
             check(QStringLiteral("author's case: copy done"),
                   m_queue.task(copy) && m_queue.task(copy)->state == core::TransferState::Done);
+            writeBytes(data(QStringLiteral("Downloads/Telegram Desktop/file-01.dat")), 2048);
+            writeBytes(data(QStringLiteral("Downloads/Telegram Desktop/file-02.dat")), 2048);
             m_author = m_queue.add(core::TransferKind::Move,
                                    {data(QStringLiteral("Downloads/Telegram Desktop"))},
                                    data(QStringLiteral("AZ")));
@@ -786,15 +838,15 @@ private:
                       row && row->needsDecision(),
                       row ? row->lineText() : QString());
                 checkInView(QStringLiteral("13-author-case-785x597"));
-                // The folder's answer covers the 67 files (020-fix-7): no question follows.
-                choose(core::ConflictChoice::Merge, false);
+                clickOutcome(QuestionCard::tr("New ones"));
                 after(2500, [this] {
                     const auto info = m_queue.task(m_author);
-                    check(QStringLiteral("author's case: Merge asks nothing more"),
-                          info && info->state == core::TransferState::Done && info->failures.isEmpty(),
-                          info ? QStringLiteral("state %1 failures %2").arg(int(info->state)).arg(info->failures.size())
-                               : QString());
-                    scene14();
+                    check(QStringLiteral("author's case: the source folder is gone"),
+                          info && info->state == core::TransferState::Done && info->failures.isEmpty()
+                              && info->copiedFiles == 67
+                              && !QFileInfo::exists(data(QStringLiteral("Downloads/Telegram Desktop"))),
+                          info ? TransferTexts::result(*info) : QString());
+                    scene18();
                 });
             });
         });
@@ -817,57 +869,342 @@ private:
         });
     }
 
-    // ------------------------------------------------ 020-fix-7
+    // ------------------------------------------------ 020-fix-8: one question per task
 
-    // A folder copied twice: one card with the count of same-name files and the rule.
-    void scene14()
+    // Writes `size` bytes of `fill` and sets the modification time.
+    void writeTimed(const QString &path, qint64 size, const QDateTime &time, char fill = 'n')
+    {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return;
+        file.write(QByteArray(size, fill));
+        file.flush();
+        file.setFileTime(time, QFileDevice::FileModificationTime);
+    }
+
+    static QDateTime older() { return QDateTime(QDate(2025, 11, 26), QTime(14, 30), QTimeZone::UTC); }
+    static QDateTime newer() { return QDateTime(QDate(2026, 12, 8), QTime(19, 50), QTimeZone::UTC); }
+
+    // 140 different files and 300 same ones in 5 folders that exist on both sides: one
+    // question, no default, Enter does nothing; "Нові" replaces the 140.
+    void scene18()
     {
         m_queue.cancelAllAndWait();
         m_queue.clearFinished();
         panel()->hide();
         block()->clearResult();
         m_window.resize(core::minimumWindowSize());
-        QDir().mkpath(data(QStringLiteral("Копія 14")));
-        const quint64 first = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото"))},
-                                          data(QStringLiteral("Копія 14")));
-        after(3500, [this, first] {
-            check(QStringLiteral("folder copied once"),
-                  m_queue.task(first) && m_queue.task(first)->state == core::TransferState::Done);
-            m_twice = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото"))},
-                                  data(QStringLiteral("Копія 14")));
-            after(1500, [this] {
-                TransferRow *row = firstRowOf(m_twice);
-                const auto info = m_queue.task(m_twice);
-                const bool counted = info && info->conflict && info->conflict->sameNameFiles;
-                check(QStringLiteral("folder card: count of same-name files"),
-                      counted && *info->conflict->sameNameFiles == 13,
-                      counted ? QString::number(*info->conflict->sameNameFiles) : QStringLiteral("none"));
-                QComboBox *rule = row ? row->card()->findChild<QComboBox *>() : nullptr;
-                check(QStringLiteral("folder card: same-name files rule, keep the newer first"),
-                      rule && rule->isVisibleTo(row) && rule->count() == 5
-                          && rule->currentText() == TransferTexts::sameFilesRule(core::ConflictChoice::ReplaceIfNewer),
-                      rule ? rule->currentText() : QString());
-                checkInView(QStringLiteral("14-folder-card-with-file-rule"));
-                grabBoth(QStringLiteral("14-folder-card-with-file-rule"), [this] {
-                    choose(core::ConflictChoice::Merge, false);
-                    after(1500, [this] {
-                        const auto done = m_queue.task(m_twice);
-                        check(QStringLiteral("folder card: Merge answers the whole folder"),
-                              done && done->state == core::TransferState::Done && done->failures.isEmpty(),
-                              done ? QStringLiteral("state %1").arg(int(done->state)) : QString());
-                        scene14Many();
+        QStringList sources;
+        for (int d = 1; d <= 5; ++d) {
+            const QString folder = QStringLiteral("Звіти %1").arg(d);
+            sources << data(QStringLiteral("Downloads 18/") + folder);
+            for (int i = 0; i < 28; ++i) {
+                const QString name = folder + QStringLiteral("/звіт-%1.txt").arg(i, 2, 10, QLatin1Char('0'));
+                writeTimed(data(QStringLiteral("Downloads 18/") + name), 4096, newer());
+                writeTimed(data(QStringLiteral("AZ/") + name), 2048, older(), 'o');
+            }
+            for (int i = 0; i < 60; ++i) {
+                const QString name = folder + QStringLiteral("/лист-%1.txt").arg(i, 2, 10, QLatin1Char('0'));
+                writeTimed(data(QStringLiteral("Downloads 18/") + name), 1024, older());
+                writeTimed(data(QStringLiteral("AZ/") + name), 1024, older());
+            }
+        }
+        m_many = m_queue.add(core::TransferKind::Copy, sources, data(QStringLiteral("AZ")));
+        after(2500, [this] {
+            QuestionCard *card = shownCard(m_many);
+            const auto info = m_queue.task(m_many);
+            check(QStringLiteral("one question for 140 files"),
+                  card && info && info->question && info->question->files.size() == 140
+                      && info->question->sameFiles == 300 && info->question->mergedFolders == 5,
+                  info && info->question ? QStringLiteral("%1 different, %2 same, %3 folders")
+                                               .arg(info->question->files.size())
+                                               .arg(info->question->sameFiles)
+                                               .arg(info->question->mergedFolders)
+                                         : QStringLiteral("no question"));
+            QStringList expected{QuestionCard::tr("New ones"), QuestionCard::tr("Existing ones"),
+                                 QuestionCard::tr("The newer of the two"),
+                                 QuestionCard::tr("Both", "versions of many files"),
+                                 QuestionCard::tr("Decide for each…")};
+            QStringList shown = visibleButtons(card);
+            expected.sort();
+            shown.sort();
+            check(QStringLiteral("the five answers"), shown == expected, shown.join(QStringLiteral(", ")));
+            check(QStringLiteral("no default button"), !anyDefault(card));
+            QStringList labels;
+            if (card) {
+                for (QLabel *label : card->findChildren<QLabel *>())
+                    labels << label->text();
+            }
+            const QString all = labels.join(QLatin1Char('|'));
+            check(QStringLiteral("question and grey line"),
+                  all.contains(QStringLiteral("140")) && all.contains(QStringLiteral("300"))
+                      && all.contains(QStringLiteral("(5)")),
+                  all);
+            if (card) {
+                card->setFocus();
+                sendKey(card, Qt::Key_Return);
+            }
+            after(400, [this] {
+                const auto info = m_queue.task(m_many);
+                check(QStringLiteral("Enter does nothing"), info && info->question.has_value());
+                checkInView(QStringLiteral("18-one-question"));
+                grabBoth(QStringLiteral("18-one-question"), [this] {
+                    clickOutcome(QuestionCard::tr("New ones"));
+                    after(9000, [this] {
+                        const auto done = m_queue.task(m_many);
+                        check(QStringLiteral("New ones: the 140 replaced, the 300 left alone"),
+                              done && done->state == core::TransferState::Done && done->copiedFiles == 140
+                                  && done->alreadyThere == 300
+                                  && QFileInfo(data(QStringLiteral("AZ/Звіти 3/звіт-07.txt"))).size() == 4096,
+                              done ? TransferTexts::result(*done) : QString());
+                        outcome(QStringLiteral("existing"), QuestionCard::tr("Existing ones"), [this](const QString &dst) {
+                            const auto info = m_queue.task(m_outcome);
+                            check(QStringLiteral("Existing ones: nothing replaced"),
+                                  size(dst, "a.txt") == 1000 && size(dst, "b.txt") == 1000
+                                      && size(dst, "c.txt") == 1000 && info && info->keptExisting == 3,
+                                  info ? TransferTexts::result(*info) : QString());
+                        }, [this] {
+                            outcome(QStringLiteral("newer"), QuestionCard::tr("The newer of the two"), [this](const QString &dst) {
+                                check(QStringLiteral("The newer of the two: per file"),
+                                      size(dst, "a.txt") == 3000 && size(dst, "b.txt") == 3000
+                                          && size(dst, "c.txt") == 1000);
+                            }, [this] {
+                                outcome(QStringLiteral("both"), QuestionCard::tr("Both", "versions of many files"),
+                                        [this](const QString &dst) {
+                                    const auto info = m_queue.task(m_outcome);
+                                    check(QStringLiteral("Both: the new ones as (2)"),
+                                          size(dst, "a.txt") == 1000 && size(dst, "a (2).txt") == 3000
+                                              && size(dst, "c (2).txt") == 3000 && info && info->savedAsNumbered == 3,
+                                          info ? TransferTexts::result(*info) : QString());
+                                }, [this] { scene19(); });
+                            });
+                        });
                     });
                 });
             });
         });
     }
 
-    // Three tasks, two of them paused, and the folder question last: wholly in view in the
+    qint64 size(const QString &folder, const char *name) const
+    {
+        return QFileInfo(QDir(folder).filePath(QString::fromUtf8(name))).size();
+    }
+
+    // Three files, a and b newer than what is there, c older; `button` answers.
+    void outcome(const QString &name, const QString &button, std::function<void(const QString &)> verify,
+                 std::function<void()> next)
+    {
+        const QString src = data(QStringLiteral("O/") + name);
+        const QString dst = data(QStringLiteral("O/") + name + QStringLiteral("-there"));
+        for (const char *file : {"a.txt", "b.txt"}) {
+            writeTimed(QDir(src).filePath(QString::fromUtf8(file)), 3000, newer());
+            writeTimed(QDir(dst).filePath(QString::fromUtf8(file)), 1000, older(), 'o');
+        }
+        writeTimed(QDir(src).filePath(QStringLiteral("c.txt")), 3000, older());
+        writeTimed(QDir(dst).filePath(QStringLiteral("c.txt")), 1000, newer(), 'o');
+        m_outcome = m_queue.add(core::TransferKind::Copy,
+                                {QDir(src).filePath(QStringLiteral("a.txt")), QDir(src).filePath(QStringLiteral("b.txt")),
+                                 QDir(src).filePath(QStringLiteral("c.txt"))},
+                                dst);
+        after(1200, [this, button, verify, next, dst] {
+            clickOutcome(button);
+            after(1500, [this, verify, next, dst] {
+                verify(dst);
+                next();
+            });
+        });
+    }
+
+    // One different file: the file itself, two versions, Новий / Наявний / Обидва.
+    void scene19()
+    {
+        m_queue.clearFinished();
+        writeTimed(data(QStringLiteral("Downloads 19/звіт.pdf")), 1200 * 1024, newer());
+        writeTimed(data(QStringLiteral("Documents/звіт.pdf")), 1100 * 1024, older(), 'o');
+        m_one = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Downloads 19/звіт.pdf"))},
+                            data(QStringLiteral("Documents")));
+        after(1500, [this] {
+            QuestionCard *card = shownCard(m_one);
+            QStringList expected{QuestionCard::tr("New", "keep one version"),
+                                 QuestionCard::tr("Existing", "keep one version"),
+                                 QuestionCard::tr("Both", "versions of one file")};
+            QStringList shown = visibleButtons(card);
+            expected.sort();
+            shown.sort();
+            check(QStringLiteral("one file: Новий / Наявний / Обидва"), shown == expected,
+                  shown.join(QStringLiteral(", ")));
+            check(QStringLiteral("one file: no default button"), card && !anyDefault(card));
+            QStringList labels;
+            if (card) {
+                for (QLabel *label : card->findChildren<QLabel *>())
+                    labels << label->text();
+            }
+            check(QStringLiteral("one file: size and date columns"),
+                  labels.contains(QuestionCard::tr("Size")) && labels.contains(QuestionCard::tr("Modified")),
+                  labels.join(QLatin1Char('|')));
+            checkInView(QStringLiteral("19-one-file"));
+            grabBoth(QStringLiteral("19-one-file"), [this] {
+                clickOutcome(QuestionCard::tr("New", "keep one version"));
+                after(1500, [this] {
+                    check(QStringLiteral("one file: New replaces"),
+                          QFileInfo(data(QStringLiteral("Documents/звіт.pdf"))).size() == 1200 * 1024);
+                    oneMore(QStringLiteral("existing"), QuestionCard::tr("Existing", "keep one version"), [this](const QString &dst) {
+                        check(QStringLiteral("one file: Existing keeps it"), size(dst, "лист.txt") == 1000);
+                    }, [this] {
+                        oneMore(QStringLiteral("both"), QuestionCard::tr("Both", "versions of one file"), [this](const QString &dst) {
+                            check(QStringLiteral("one file: Both keeps both"),
+                                  size(dst, "лист.txt") == 1000 && size(dst, "лист (2).txt") == 3000);
+                        }, [this] { scene20(); });
+                    });
+                });
+            });
+        });
+    }
+
+    void oneMore(const QString &name, const QString &button, std::function<void(const QString &)> verify,
+                 std::function<void()> next)
+    {
+        const QString src = data(QStringLiteral("O1/") + name);
+        const QString dst = data(QStringLiteral("O1/") + name + QStringLiteral("-there"));
+        writeTimed(QDir(src).filePath(QStringLiteral("лист.txt")), 3000, newer());
+        writeTimed(QDir(dst).filePath(QStringLiteral("лист.txt")), 1000, older(), 'o');
+        m_queue.add(core::TransferKind::Copy, {QDir(src).filePath(QStringLiteral("лист.txt"))}, dst);
+        after(1200, [this, button, verify, next, dst] {
+            clickOutcome(button);
+            after(1200, [this, verify, next, dst] {
+                verify(dst);
+                next();
+            });
+        });
+    }
+
+    // "Вирішити для кожного…": two check boxes per row, nothing ticked, "Готово" only when
+    // every row has a tick; "усі нові" ticks a whole column.
+    void scene20()
+    {
+        m_queue.clearFinished();
+        for (int i = 0; i < 4; ++i) {
+            writeTimed(data(QStringLiteral("Downloads 20/рахунок-%1.pdf").arg(i)), 3000, newer());
+            writeTimed(data(QStringLiteral("AZ 20/рахунок-%1.pdf").arg(i)), 1000, older(), 'o');
+        }
+        QStringList sources;
+        for (int i = 0; i < 4; ++i)
+            sources << data(QStringLiteral("Downloads 20/рахунок-%1.pdf").arg(i));
+        m_each = m_queue.add(core::TransferKind::Copy, sources, data(QStringLiteral("AZ 20")));
+        after(1500, [this] {
+            clickOutcome(QuestionCard::tr("Decide for each…"));
+            after(400, [this] {
+                QuestionCard *card = shownCard(m_each);
+                const bool list = card && card->showsList() && card->incomingBoxes().size() == 4
+                                  && card->existingBoxes().size() == 4;
+                check(QStringLiteral("each: one row per file, two check boxes"), list);
+                if (!list) {
+                    scene21();
+                    return;
+                }
+                bool none = true;
+                for (QCheckBox *box : card->incomingBoxes() + card->existingBoxes())
+                    none = none && !box->isChecked();
+                check(QStringLiteral("each: nothing ticked, Done off"), none && !card->doneButton()->isEnabled());
+                check(QStringLiteral("each: no default button"), !anyDefault(card));
+                card->allIncomingBox()->click();
+                bool allIn = true;
+                for (QCheckBox *box : card->incomingBoxes())
+                    allIn = allIn && box->isChecked();
+                check(QStringLiteral("each: all new ticks the column, Done on"), allIn && card->doneButton()->isEnabled());
+                card->allIncomingBox()->click();
+                check(QStringLiteral("each: again: untick, Done off"),
+                      !card->incomingBoxes().first()->isChecked() && !card->doneButton()->isEnabled());
+                card->incomingBoxes()[0]->setChecked(true);  // new
+                card->existingBoxes()[1]->setChecked(true);  // existing
+                card->incomingBoxes()[2]->setChecked(true);  // both
+                card->existingBoxes()[2]->setChecked(true);
+                check(QStringLiteral("each: one row without a tick: Done off"), !card->doneButton()->isEnabled());
+                card->incomingBoxes()[3]->setChecked(true);  // new
+                check(QStringLiteral("each: every row ticked: Done on"), card->doneButton()->isEnabled());
+                checkInView(QStringLiteral("20-decide-each"));
+                grabBoth(QStringLiteral("20-decide-each"), [this] {
+                    if (QuestionCard *card = shownCard(m_each))
+                        card->doneButton()->click();
+                    after(1500, [this] {
+                        const QString dst = data(QStringLiteral("AZ 20"));
+                        check(QStringLiteral("each: every row as ticked"),
+                              size(dst, "рахунок-0.pdf") == 3000 && size(dst, "рахунок-1.pdf") == 1000
+                                  && size(dst, "рахунок-2.pdf") == 1000 && size(dst, "рахунок-2 (2).pdf") == 3000
+                                  && size(dst, "рахунок-3.pdf") == 3000);
+                        escapeCancels();
+                    });
+                });
+            });
+        });
+    }
+
+    // Escape on the card cancels the task; nothing is replaced.
+    void escapeCancels()
+    {
+        writeTimed(data(QStringLiteral("Esc/лист.txt")), 3000, newer());
+        writeTimed(data(QStringLiteral("Esc there/лист.txt")), 1000, older(), 'o');
+        const quint64 id = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Esc/лист.txt"))},
+                                       data(QStringLiteral("Esc there")));
+        after(1200, [this, id] {
+            if (QuestionCard *card = shownCard(id)) {
+                card->setFocus();
+                sendKey(card, Qt::Key_Escape);
+            }
+            after(1000, [this, id] {
+                const auto info = m_queue.task(id);
+                check(QStringLiteral("Escape cancels the task"),
+                      info && info->state == core::TransferState::Cancelled
+                          && QFileInfo(data(QStringLiteral("Esc there/лист.txt"))).size() == 1000);
+                scene21();
+            });
+        });
+    }
+
+    // The result line: only the parts that apply.
+    void scene21()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        QStringList sources;
+        for (int i = 0; i < 9; ++i) {
+            const QString name = QStringLiteral("фото-%1.jpg").arg(i);
+            writeTimed(data(QStringLiteral("Downloads 21/") + name), 2048, older());
+            sources << data(QStringLiteral("Downloads 21/") + name);
+        }
+        for (int i = 0; i < 20; ++i) { // the same on both sides
+            const QString name = QStringLiteral("лист-%1.txt").arg(i);
+            writeTimed(data(QStringLiteral("Downloads 21/") + name), 512, older());
+            writeTimed(data(QStringLiteral("AZ 21/") + name), 512, older());
+            sources << data(QStringLiteral("Downloads 21/") + name);
+        }
+        for (int i = 0; i < 3; ++i) { // a file where a folder is
+            const QString name = QStringLiteral("Архів %1").arg(i);
+            writeTimed(data(QStringLiteral("Downloads 21/") + name), 100, older());
+            QDir().mkpath(data(QStringLiteral("AZ 21/") + name));
+            sources << data(QStringLiteral("Downloads 21/") + name);
+        }
+        const quint64 id = m_queue.add(core::TransferKind::Copy, sources, data(QStringLiteral("AZ 21")));
+        after(3000, [this, id] {
+            const auto info = m_queue.task(id);
+            const QString expected = info ? TransferTexts::result(*info) : QString();
+            check(QStringLiteral("result line: copied, already there, saved as (2)"),
+                  info && info->copiedFiles == 12 && info->alreadyThere == 20 && info->savedAsNumbered == 3
+                      && block()->showsResult() && block()->shownText() == expected,
+                  block()->shownText());
+            grabBoth(QStringLiteral("21-result-line"), [this] { scene14Many(); });
+        });
+    }
+
+    // Three tasks, two of them paused, and a question last: wholly in view in the
     // smallest window (020-fix-3, checked again in 020-fix-7).
     void scene14Many()
     {
         m_queue.clearFinished();
         panel()->hide();
+        m_window.resize(core::minimumWindowSize());
         QDir().mkpath(data(QStringLiteral("Копія 14a")));
         QDir().mkpath(data(QStringLiteral("Копія 14b")));
         const quint64 a = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Звіти"))},
@@ -878,7 +1215,10 @@ private:
                                           data(QStringLiteral("Копія 14b")));
             after(400, [this, b] {
                 m_queue.pause(b);
-                m_twice = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото"))},
+                writeTimed(data(QStringLiteral("Downloads 14/звіт.pdf")), 3000, newer());
+                writeTimed(data(QStringLiteral("Копія 14/звіт.pdf")), 1000, older(), 'o');
+                m_twice = m_queue.add(core::TransferKind::Copy,
+                                      {data(QStringLiteral("Downloads 14/звіт.pdf"))},
                                       data(QStringLiteral("Копія 14")));
                 after(1500, [this] {
                     int active = 0;
@@ -985,6 +1325,31 @@ private:
         const QRect area = screen->geometry();
         const QPixmap shot = screen->grabWindow(0, frame.x() - area.x(), frame.y() - area.y(),
                                                 frame.width(), frame.height());
+        // A shot of the screen shows whatever is on top: compare it with the window's own
+        // rendering, so another program's window never ends up in a screenshot.
+        const QPoint inside = m_window.geometry().topLeft() - frame.topLeft();
+        const QImage own = m_window.grab().toImage();
+        const QImage seen = shot.toImage();
+        qint64 differ = 0;
+        qint64 total = 0;
+        for (int y = 0; y < own.height(); y += 7) {
+            for (int x = 0; x < own.width(); x += 7) {
+                const QPoint at = inside + QPoint(x, y) * own.devicePixelRatio();
+                if (!seen.valid(at))
+                    continue;
+                const QColor a = own.pixelColor(x * own.devicePixelRatio(), y * own.devicePixelRatio());
+                const QColor b = seen.pixelColor(at);
+                ++total;
+                if (std::abs(a.red() - b.red()) + std::abs(a.green() - b.green())
+                        + std::abs(a.blue() - b.blue()) > 60)
+                    ++differ;
+            }
+        }
+        const bool covered = total == 0 || differ * 100 > total * 5;
+        check(QStringLiteral("%1: nothing covers the window").arg(name), !covered,
+              QStringLiteral("%1 of %2 points differ").arg(differ).arg(total));
+        if (covered)
+            return; // never saved
         const int scale = qRound(m_window.devicePixelRatioF() * 100);
         const QString suffix = m_theme.isEmpty() ? QString() : QLatin1Char('-') + m_theme;
         shot.save(QDir(m_folder).filePath(
@@ -1004,6 +1369,10 @@ private:
     quint64 m_long = 0;
     quint64 m_author = 0;
     quint64 m_twice = 0;
+    quint64 m_many = 0;
+    quint64 m_outcome = 0;
+    quint64 m_one = 0;
+    quint64 m_each = 0;
 };
 
 } // namespace

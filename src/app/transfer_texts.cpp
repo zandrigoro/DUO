@@ -79,7 +79,7 @@ QString TransferTexts::title(const core::TransferTaskInfo &task)
 
 QString TransferTexts::summary(const core::TransferTaskInfo &task)
 {
-    if (task.state == TransferState::DecisionNeeded)
+    if (task.question)
         return tr("Decision needed");
     QString text = title(task);
     switch (task.state) {
@@ -173,21 +173,8 @@ QString TransferTexts::headline(const core::TransferTaskInfo &task)
         return task.problem ? problem(*task.problem) : QString();
     case TransferState::Cancelled:
         return progress(task); // "Скасовано: 3 з 22 файлів"
-    case TransferState::Done: {
-        const qint64 copied = task.copiedFiles;
-        switch (counted) {
-        case Unit::Files:
-            return copy ? tr("Copied %1 of %n file(s)", nullptr, total).arg(copied)
-                        : tr("Moved %1 of %n file(s)", nullptr, total).arg(copied);
-        case Unit::Objects:
-            return copy ? tr("Copied %1 of %n object(s)", nullptr, total).arg(copied)
-                        : tr("Moved %1 of %n object(s)", nullptr, total).arg(copied);
-        case Unit::Folder:
-            return copy ? tr("Copied %1 of %n folder(s)", nullptr, total).arg(copied)
-                        : tr("Moved %1 of %n folder(s)", nullptr, total).arg(copied);
-        }
-        return {};
-    }
+    case TransferState::Done:
+        return result(task); // "Скопійовано 21 · 300 вже були"
     case TransferState::Queued:
         return copy ? tr("Copying · queued") : tr("Moving · queued");
     default:
@@ -257,47 +244,26 @@ QString TransferTexts::details(const core::TransferTaskInfo &task)
     return parts.join(QStringLiteral(" · "));
 }
 
-QString TransferTexts::choiceToolTip(core::ConflictChoice choice)
-{
-    if (choice == core::ConflictChoice::ReplaceIfNewer)
-        return tr("Replace only if the new file is newer than the existing one; otherwise keep "
-                  "the existing one");
-    return {};
-}
-
 QString TransferTexts::result(const core::TransferTaskInfo &task)
 {
+    // Only the parts that apply (design section 7): "Скопійовано 231 · 300 вже були".
     const bool copy = task.kind == core::TransferKind::Copy;
-    const int copied = static_cast<int>(task.copiedFiles);
-    const int skipped = static_cast<int>(std::max<qint64>(0, task.doneFiles - task.copiedFiles));
-    if (copied == 0) {
-        switch (unit(task, skipped)) {
-        case Unit::Files:
-            return tr("Skipped: %n file(s)", nullptr, skipped);
-        case Unit::Objects:
-            return tr("Skipped: %n object(s)", nullptr, skipped);
-        case Unit::Folder:
-            return tr("Skipped: %n folder(s)", nullptr, skipped);
-        }
-        return {};
-    }
-    QString text;
-    switch (unit(task, copied)) {
-    case Unit::Files:
-        text = copy ? tr("Copied: %n file(s)", nullptr, copied) : tr("Moved: %n file(s)", nullptr, copied);
-        break;
-    case Unit::Objects:
-        text = copy ? tr("Copied: %n object(s)", nullptr, copied)
-                    : tr("Moved: %n object(s)", nullptr, copied);
-        break;
-    case Unit::Folder:
-        text = copy ? tr("Copied: %n folder(s)", nullptr, copied)
-                    : tr("Moved: %n folder(s)", nullptr, copied);
-        break;
-    }
-    if (skipped > 0)
-        text += tr(", skipped: %1").arg(skipped);
-    return text;
+    QStringList parts;
+    if (task.copiedFiles > 0)
+        parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(task.copiedFiles);
+    if (task.alreadyThere > 0)
+        parts << tr("%n already there", nullptr, static_cast<int>(task.alreadyThere));
+    if (task.savedAsNumbered > 0)
+        parts << tr("%n saved as “(2)”", nullptr, static_cast<int>(task.savedAsNumbered));
+    if (task.keptExisting > 0)
+        parts << tr("%n not copied: you kept the existing ones", nullptr,
+                    static_cast<int>(task.keptExisting));
+    if (task.leftInSource > 0)
+        parts << tr("%n left in the source (you kept the existing ones)", nullptr,
+                    static_cast<int>(task.leftInSource));
+    if (parts.isEmpty())
+        parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(0);
+    return parts.join(QStringLiteral(" · "));
 }
 
 QString TransferTexts::failedCount(const core::TransferTaskInfo &task)
@@ -350,66 +316,11 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("Copied, but the original could not be removed");
     case TransferErrorKind::CannotRemoveMovedFolder:
         return tr("Moved, but the source folder could not be removed");
+    case TransferErrorKind::CannotRemoveMovedFile:
+        return tr("Moved, but the source file could not be removed");
     }
     return {};
 }
 
-QString TransferTexts::sameFilesRule(std::optional<core::ConflictChoice> rule)
-{
-    if (!rule)
-        return tr("Ask about each");
-    switch (*rule) {
-    case core::ConflictChoice::ReplaceIfNewer:
-        return tr("Keep the newer ones");
-    case core::ConflictChoice::Replace:
-        return tr("Replace");
-    case core::ConflictChoice::Skip:
-        return tr("Skip");
-    case core::ConflictChoice::KeepBoth:
-        return tr("Keep both");
-    default:
-        return {};
-    }
-}
-
-QString TransferTexts::choice(core::ConflictChoice choice, bool folders)
-{
-    using core::ConflictChoice;
-    switch (choice) {
-    case ConflictChoice::Skip:
-        return tr("Skip");
-    case ConflictChoice::Replace:
-        return tr("Replace");
-    case ConflictChoice::ReplaceIfNewer:
-        return tr("Keep the newer");
-    case ConflictChoice::KeepBoth:
-        return folders ? tr("Keep both", "two folders") : tr("Keep both");
-    case ConflictChoice::OtherName:
-        return tr("Other name…");
-    case ConflictChoice::Merge:
-        return tr("Merge");
-    }
-    return {};
-}
-
-QString TransferTexts::nameProblem(core::NameProblem problem)
-{
-    using core::NameProblem;
-    switch (problem) {
-    case NameProblem::None:
-        return {};
-    case NameProblem::Empty:
-        return tr("Type a name");
-    case NameProblem::InvalidCharacters:
-        return tr("The name has characters that are not allowed");
-    case NameProblem::ReservedName:
-        return tr("This name is reserved by the system");
-    case NameProblem::TooLong:
-        return tr("The name is too long");
-    case NameProblem::Exists:
-        return tr("This name is already taken");
-    }
-    return {};
-}
 
 } // namespace duo::app

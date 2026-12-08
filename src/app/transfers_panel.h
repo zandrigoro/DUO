@@ -7,9 +7,7 @@
 #include "duo/core/transfers/transfer_queue.h"
 
 class QCheckBox;
-class QComboBox;
 class QLabel;
-class QLineEdit;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
@@ -18,56 +16,70 @@ class QVBoxLayout;
 
 namespace duo::app {
 
-// The question of a conflict, in one light frame (020-fix-5): what is already there, the
-// two objects, then "For all in this task" and the choices on one line, the main choice
-// first and drawn as the default button, Skip last. With the keyboard focus in the card
-// (a click or Tab, never given by itself), Enter means the main choice and Escape Skip.
-// A folder (020-fix-7) also says how many files inside have a name that is taken, and
-// "Same-name files: [Keep the newer ones]" sets what Merge does with them, so one answer
-// covers the whole folder.
-class DecisionCard : public QFrame
+// The one question of a task (docs/design/transfer-conflicts.md, sections 3 and 4), in one
+// light frame. Many different files: "У «AZ» вже є 140 файлів з такими самими назвами, але
+// іншим вмістом. Які версії залишити?" with Нові / Наявні / Новіші з двох / Обидві and
+// "Вирішити для кожного…", then a grey line with what is done without asking. One file: the
+// file, its two versions (size and date, the larger and the newer in bold) and Новий /
+// Наявний / Обидва. "Вирішити для кожного…" turns the card into a list with one check box
+// per version, nothing ticked, and "Готово" only when every row has a tick. No button is
+// the default: Enter does nothing; Escape cancels the task.
+class QuestionCard : public QFrame
 {
     Q_OBJECT
 
 public:
-    explicit DecisionCard(QWidget *parent = nullptr);
+    explicit QuestionCard(QWidget *parent = nullptr);
 
-    void build(const core::TransferConflict &conflict);
-    // The same conflict with its count of same-name files known (or still counted).
-    void setSameNameFiles(std::optional<qint64> count);
-    bool forAll() const;
-    // Merge: the rule for the same-name files inside; empty: ask about each.
-    std::optional<core::ConflictChoice> sameFilesRule() const;
-    // The choice that Enter means: Merge, Replace or Keep both by the kind of conflict.
-    static core::ConflictChoice mainChoice(core::ConflictKind kind);
+    // `targetFolder`: the task's target, named in the question.
+    void build(const core::TransferQuestion &question, const QString &targetFolder);
+    void showList(); // "Вирішити для кожного…"
+    bool showsList() const { return m_listShown; }
+    // The list's check boxes and "Готово" (the probe ticks them).
+    const QList<QCheckBox *> &incomingBoxes() const { return m_keepIncoming; }
+    const QList<QCheckBox *> &existingBoxes() const { return m_keepExisting; }
+    QCheckBox *allIncomingBox() const { return m_allIncoming; }
+    QPushButton *doneButton() const { return m_done; }
+    // The list's height for the room the panel has: `spare` pixels more (or fewer, when
+    // negative) than now, at least three rows, at most all of them up to nine.
+    void fitList(int spare);
 
 signals:
-    void chosen(core::ConflictChoice choice);
-    void otherNameChosen(const QString &name);
+    void answered(const core::ConflictAnswer &answer);
+    void cancelTask();
+    void heightChanged(); // built anew or turned into the list
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
-    void showOtherName();
-    void submitOtherName();
+    void keepTicksVisible();
+    void clear();
+    void buildMany();
+    void buildOne();
+    QPushButton *addOutcome(QLayout *layout, const QString &text, core::ConflictOutcome outcome);
+    void updateDone();
 
-    std::optional<core::TransferConflict> m_conflict;
-    QLabel *m_question = nullptr;
-    QWidget *m_sameFilesRow = nullptr;
-    QComboBox *m_sameFiles = nullptr;
-    QCheckBox *m_forAll = nullptr;
-    QWidget *m_otherNameRow = nullptr;
-    QLineEdit *m_otherName = nullptr;
-    QLabel *m_otherNameError = nullptr;
+    core::TransferQuestion m_question;
+    QString m_targetFolder;
+    QWidget *m_list = nullptr;
+    int m_listLeast = 0;
+    int m_listMost = 0;
+    bool m_listShown = false;
+    QList<QCheckBox *> m_keepIncoming; // the list: one per file
+    QList<QCheckBox *> m_keepExisting;
+    QCheckBox *m_allIncoming = nullptr;
+    QCheckBox *m_allExisting = nullptr;
+    QPushButton *m_done = nullptr;
 };
 
 // One task in the transfers list (020-fix-6): one line "Переміщення · 6 з 67 об'єктів ·
 // Telegram Desktop → AZ" followed by the task's own buttons (Pause / Resume, Cancel, Up,
 // Retry, Show); under it the thin bar with sizes, speed and time left in small grey text;
 // "Failed: N objects" with "Retry failed" and the reasons, always shown (020-fix-7); a
-// conflict as a DecisionCard. Everything stays
+// question as a QuestionCard. Everything stays
 // within kRowWidth, so nothing is far from the rest on a wide window. When the line does not
 // fit, its route is shortened in the middle; the buttons never wrap or hide. The current file
 // and the full folders are the line's tooltip.
@@ -86,12 +98,13 @@ public:
     // A decision waits here, or the task did not start, or some of its objects failed.
     bool needsDecision() const;
     bool hasProblem() const;
-    DecisionCard *card() const { return m_card; }
+    QuestionCard *card() const { return m_card; }
     QString lineText() const; // the task line as shown
 
 signals:
     // "Show": open this folder in the active pane.
     void showFolder(const QString &folder);
+    void heightChanged(); // the question card changed its height
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -117,8 +130,8 @@ private:
     QWidget *m_failedRow = nullptr;
     QLabel *m_failed = nullptr;
     QPlainTextEdit *m_reasons = nullptr;
-    DecisionCard *m_card = nullptr;
-    QString m_conflictKey; // the conflict shown, so a new one rebuilds the card
+    QuestionCard *m_card = nullptr;
+    QString m_questionKey; // the question shown, so a new one rebuilds the card
 };
 
 // A small painted ⌄ (no font glyph): "hide the panel". A chevron, not ×, so it is not read

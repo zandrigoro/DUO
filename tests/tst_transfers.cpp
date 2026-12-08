@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 
+#include "duo/core/platform/path_case.h"
 #include "duo/core/platform/transfer_file_system.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "duo/core/transfers/transfer_queue.h"
@@ -234,19 +235,18 @@ private slots:
         QVERIFY2(m_countProblem.isEmpty(), qPrintable(m_countProblem));
     }
 
-    // Waits for the task to end, answering each conflict with `answers` in turn (the last one
-    // again when they run out). Returns the number of answers given.
-    int answerUntilDone(quint64 id, const QList<ConflictAnswer> &answers)
+    // Waits for the task to end and answers its question with `answer`. Returns how many
+    // questions were answered: 0 or 1 (a second question would be a bug), -1 on a timeout.
+    int answerUntilDone(quint64 id, const ConflictAnswer &answer)
     {
         int given = 0;
         QElapsedTimer clock;
         clock.start();
         while (clock.elapsed() < kWaitMs * 3) {
-            const TransferState state = stateOf(*m_queue, id);
-            if (isFinishedTransferState(state))
+            const auto info = m_queue->task(id);
+            if (!info || isFinishedTransferState(info->state))
                 return given;
-            if (state == TransferState::DecisionNeeded
-                && m_queue->answer(id, answers[std::min<qsizetype>(given, answers.size() - 1)]))
+            if (info->question && m_queue->answer(id, answer))
                 ++given;
             QTest::qWait(20);
         }
@@ -301,23 +301,6 @@ private slots:
         QVERIFY(writeFile(dst(QStringLiteral("a (2).txt")), "2"));
         QCOMPARE(keepBothName(m_target, QStringLiteral("a.txt"), false), QStringLiteral("a (3).txt"));
         QCOMPARE(keepBothName(m_target, QStringLiteral("b.txt"), false), QStringLiteral("b (2).txt"));
-    }
-
-    void otherNameValidation()
-    {
-        QVERIFY(writeFile(dst(QStringLiteral("taken.txt")), "1"));
-        QCOMPARE(checkNewName(m_target, QString()), NameProblem::Empty);
-        QCOMPARE(checkNewName(m_target, QStringLiteral("a/b")), NameProblem::InvalidCharacters);
-        QCOMPARE(checkNewName(m_target, QStringLiteral("..")), NameProblem::ReservedName);
-        QCOMPARE(checkNewName(m_target, QString(300, QLatin1Char('x'))), NameProblem::TooLong);
-        QCOMPARE(checkNewName(m_target, QStringLiteral("taken.txt")), NameProblem::Exists);
-        QCOMPARE(checkNewName(m_target, QStringLiteral("free.txt")), NameProblem::None);
-        if (duo::tests::isWindows()) {
-            QCOMPARE(checkNewName(m_target, QStringLiteral("a:b")), NameProblem::InvalidCharacters);
-            QCOMPARE(checkNewName(m_target, QStringLiteral("con.txt")), NameProblem::ReservedName);
-            QCOMPARE(checkNewName(m_target, QStringLiteral("name.")), NameProblem::ReservedName);
-            QCOMPARE(checkNewName(m_target, QStringLiteral("TAKEN.TXT")), NameProblem::Exists);
-        }
     }
 
     // ---------------------------------------------------------------- copy and move
@@ -507,8 +490,8 @@ private slots:
         QVERIFY(temporaryFiles(m_target).isEmpty());
     }
 
-    // A conflict on a shortcut is a file on a file.
-    void shortcutConflictIsFileOnFile()
+    // A shortcut met again is a file met by a file: the same one, or a different one.
+    void shortcutMetAgainIsAFile()
     {
         if (!duo::tests::isWindows())
             QSKIP("Shortcut files (.lnk) are a Windows thing");
@@ -518,19 +501,23 @@ private slots:
         const quint64 first = m_queue->add(TransferKind::Copy, {shortcut}, m_target);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, first), TransferState::Done, kWaitMs);
 
+        // Unchanged: the same file, nothing to do.
         const quint64 second = m_queue->add(TransferKind::Copy, {shortcut}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, second), TransferState::DecisionNeeded, kWaitMs);
-        const TransferConflict conflict = *m_queue->task(second)->conflict;
-        QCOMPARE(conflict.kind, ConflictKind::FileOnFile);
-        QVERIFY(!conflict.incoming.isFolder);
-        QVERIFY(!conflict.existing.isFolder);
-        // The shortcut's own size, not its target's (a folder, which QFileInfo reports as 0).
-        QCOMPARE(conflict.incoming.size.value_or(-1), qint64(readFile(shortcut).size()));
-        QCOMPARE(allowedConflictChoices(conflict.kind),
-                 allowedConflictChoices(ConflictKind::FileOnFile));
-        QVERIFY(m_queue->answer(second, {ConflictChoice::Replace, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, second), TransferState::Done, kWaitMs);
-        QVERIFY(m_queue->task(second)->failures.isEmpty());
+        QCOMPARE(answerUntilDone(second, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        QCOMPARE(m_queue->task(second)->alreadyThere, 1);
+
+        // Another size there: a different file. The shortcut's own size, not its target's (a
+        // folder, which QFileInfo reports as 0).
+        QFile there(dst(QStringLiteral("app.lnk")));
+        QVERIFY(there.open(QIODevice::Append));
+        QCOMPARE(there.write("x"), 1);
+        there.close();
+        const quint64 third = m_queue->add(TransferKind::Copy, {shortcut}, m_target);
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(third)->question.has_value(), kWaitMs);
+        const TransferConflict conflict = m_queue->task(third)->question->files.value(0);
+        QCOMPARE(conflict.incoming.size, qint64(readFile(shortcut).size()));
+        QCOMPARE(answerUntilDone(third, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
+        QVERIFY(m_queue->task(third)->failures.isEmpty());
         QCOMPARE(readFile(dst(QStringLiteral("app.lnk"))), readFile(shortcut));
     }
 
@@ -806,220 +793,488 @@ private slots:
         QVERIFY(m_queue->tasks().isEmpty());
     }
 
-    // ---------------------------------------------------------------- conflicts
+    // ---------------------------------------------------------------- conflicts (020-fix-8)
+    // docs/design/transfer-conflicts.md: every object is classified while counting; only
+    // different files ask, once per task; everything else goes on meanwhile.
 
-    void conflictWaitsAndNothingReplacedWithoutAnswer()
+    // Section 1, every row in one task, and section 2: the rest goes while the question waits.
+    void everyKindClassifiedAndOnlyDifferentFilesWait()
     {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old"));
+        QVERIFY(writeFile(src(QStringLiteral("new.txt")), "new", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("same.txt")), "same", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("same.txt")), "same", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/inner-new.txt")), "in", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/inner-same.txt")), "s", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/inner-same.txt")), "s", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/keep.txt")), "k", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("thing")), "a file", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("thing/inside.txt")), "i", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("diff.txt")), "incoming", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("diff.txt")), "existing!", kOld));
+        const QStringList sources{src(QStringLiteral("new.txt")), src(QStringLiteral("same.txt")),
+                                  src(QStringLiteral("dir")), src(QStringLiteral("thing")),
+                                  src(QStringLiteral("diff.txt"))};
+        const quint64 id = m_queue->add(TransferKind::Copy, sources, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
+
+        TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.question);
+        QCOMPARE(info.question->files.size(), 1); // only the different file asks
+        const TransferConflict conflict = info.question->files.first();
+        QVERIFY(conflict.source.endsWith(QLatin1String("diff.txt")));
+        QCOMPARE(QFileInfo(conflict.targetPath).fileName(), QStringLiteral("diff.txt"));
+        QCOMPARE(conflict.incoming.size, 8);
+        QCOMPARE(conflict.existing.size, 9);
+        QCOMPARE(conflict.incoming.modifiedUtc, kNew);
+        QCOMPARE(conflict.existing.modifiedUtc, kOld);
+        QCOMPARE(info.question->sameFiles, 2);     // same.txt, dir/inner-same.txt
+        QCOMPARE(info.question->mergedFolders, 1); // dir
+        // Everything else is done already: new, merged, saved as "(2)", left alone.
+        QCOMPARE(readFile(dst(QStringLiteral("new.txt"))), QByteArray("new"));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/inner-new.txt"))), QByteArray("in"));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/keep.txt"))), QByteArray("k"));
+        QVERIFY(QFileInfo(dst(QStringLiteral("thing"))).isDir());
+        QCOMPARE(readFile(dst(QStringLiteral("thing (2)"))), QByteArray("a file"));
+        QCOMPARE(info.alreadyThere, 2);
+        QCOMPARE(info.savedAsNumbered, 1);
+        QCOMPARE(info.doneFiles, info.totalFiles - 1);
+        // Nothing is replaced without an answer.
+        QTest::qWait(300);
+        QCOMPARE(stateOf(*m_queue, id), TransferState::DecisionNeeded);
+        QCOMPARE(readFile(dst(QStringLiteral("diff.txt"))), QByteArray("existing!"));
+
+        QVERIFY(m_queue->answer(id, ConflictAnswer::all(ConflictOutcome::Incoming)));
+        QVERIFY(!m_queue->answer(id, ConflictAnswer::all(ConflictOutcome::Existing))); // once
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+        info = *m_queue->task(id);
+        QVERIFY(!info.question);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(readFile(dst(QStringLiteral("diff.txt"))), QByteArray("incoming"));
+        QCOMPARE(info.totalFiles, 6); // new, same, inner-new, inner-same, thing, diff
+        QCOMPARE(info.copiedFiles, 4); // new.txt, inner-new.txt, "thing (2)", diff.txt
+        QCOMPARE(info.alreadyThere, 2);
+        QCOMPARE(info.savedAsNumbered, 1);
+        QCOMPARE(info.keptExisting, 0);
+        QCOMPARE(info.doneFiles, info.totalFiles);
+        QCOMPARE(info.doneBytes, info.totalBytes);
+        QVERIFY(temporaryFiles(m_target).isEmpty());
+    }
+
+    // No different file: no question at all, the task just runs (sections 1 and 7).
+    void sameFilesNeverAsk()
+    {
+        for (int i = 0; i < 20; ++i) {
+            QVERIFY(writeFile(src(QStringLiteral("pack/f%1.txt").arg(i)), "x", kOld));
+            QVERIFY(writeFile(dst(QStringLiteral("pack/f%1.txt").arg(i)), "x", kOld));
+        }
+        QVERIFY(writeFile(src(QStringLiteral("pack/sub/n.txt")), "n", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("pack"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QCOMPARE(info.state, TransferState::Done);
+        QCOMPARE(info.alreadyThere, 20);
+        QCOMPARE(info.copiedFiles, 1);
+        QCOMPARE(m_fs->copyCalls.load(), 1);
+        QCOMPARE(readFile(dst(QStringLiteral("pack/sub/n.txt"))), QByteArray("n"));
+        QCOMPARE(info.doneFiles, info.totalFiles);
+    }
+
+    // Same name and size but another time is a different file; another size too.
+    void sameNeedsSizeAndTime()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("time.txt")), "abc", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("time.txt")), "abc", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("size.txt")), "abcd", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("size.txt")), "abc", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("time.txt")), src(QStringLiteral("size.txt"))},
+                                        m_target);
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->question.has_value(), kWaitMs);
+        QCOMPARE(m_queue->task(id)->question->files.size(), 2);
+        QCOMPARE(m_queue->task(id)->question->sameFiles, 0);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Existing)), 1);
+        QCOMPARE(m_queue->task(id)->keptExisting, 2);
+        QCOMPARE(m_queue->task(id)->copiedFiles, 0);
+        QCOMPARE(readFile(dst(QStringLiteral("size.txt"))), QByteArray("abc"));
+    }
+
+    // A type clash both ways: never replaced, the incoming one is saved as " (2)".
+    void typeClashKeepsBoth()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("thing")), "file"));
+        QVERIFY(writeFile(dst(QStringLiteral("thing/inside.txt")), "i"));
+        QVERIFY(writeFile(src(QStringLiteral("folder/x.txt")), "x"));
+        QVERIFY(writeFile(dst(QStringLiteral("folder")), "a file"));
+        QVERIFY(writeFile(dst(QStringLiteral("folder (2)")), "taken"));
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("thing")), src(QStringLiteral("folder"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.savedAsNumbered, 2);
+        QVERIFY(QFileInfo(dst(QStringLiteral("thing"))).isDir());
+        QCOMPARE(readFile(dst(QStringLiteral("thing (2)"))), QByteArray("file"));
+        QCOMPARE(readFile(dst(QStringLiteral("folder"))), QByteArray("a file"));
+        QCOMPARE(readFile(dst(QStringLiteral("folder (3)/x.txt"))), QByteArray("x"));
+        QCOMPARE(info.publishedNames, (QStringList{QStringLiteral("thing (2)"), QStringLiteral("folder (3)")}));
+    }
+
+    // Many different files in nested merged folders: one question with all of them.
+    void differentFilesAskOnce()
+    {
+        const QStringList names{QStringLiteral("a.txt"), QStringLiteral("sub/b.txt"),
+                                QStringLiteral("sub/deep/c.txt"), QStringLiteral("other/d.txt")};
+        for (const QString &name : names) {
+            QVERIFY(writeFile(src(QStringLiteral("pack/") + name), "incoming", kNew));
+            QVERIFY(writeFile(dst(QStringLiteral("pack/") + name), "old", kOld));
+        }
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("pack"))}, m_target);
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->question.has_value(), kWaitMs);
+        const TransferQuestion question = *m_queue->task(id)->question;
+        QCOMPARE(question.files.size(), 4);
+        QCOMPARE(question.mergedFolders, 4); // pack, sub, sub/deep, other
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
+        for (const QString &name : names)
+            QCOMPARE(readFile(dst(QStringLiteral("pack/") + name)), QByteArray("incoming"));
+        QCOMPARE(m_queue->task(id)->copiedFiles, 4);
+    }
+
+    // Section 3: the four answers for all different files.
+    void outcomeForAll_data()
+    {
+        QTest::addColumn<int>("outcome");
+        QTest::addColumn<QByteArray>("a");     // incoming newer
+        QTest::addColumn<QByteArray>("b");     // incoming older
+        QTest::addColumn<QByteArray>("aTwo");  // "a (2).txt", empty: none
+        QTest::addColumn<QByteArray>("bTwo");
+        QTest::addColumn<int>("copied");
+        QTest::addColumn<int>("kept");
+        QTest::addColumn<int>("numbered");
+        QTest::newRow("new ones") << int(ConflictOutcome::Incoming) << QByteArray("in-a") << QByteArray("in-b")
+                                  << QByteArray() << QByteArray() << 2 << 0 << 0;
+        QTest::newRow("existing ones") << int(ConflictOutcome::Existing) << QByteArray("ex-a")
+                                       << QByteArray("ex-b") << QByteArray() << QByteArray() << 0 << 2 << 0;
+        QTest::newRow("the newer") << int(ConflictOutcome::Newer) << QByteArray("in-a") << QByteArray("ex-b")
+                                   << QByteArray() << QByteArray() << 1 << 1 << 0;
+        QTest::newRow("both") << int(ConflictOutcome::Both) << QByteArray("ex-a") << QByteArray("ex-b")
+                              << QByteArray("in-a") << QByteArray("in-b") << 2 << 0 << 2;
+    }
+
+    void outcomeForAll()
+    {
+        QFETCH(int, outcome);
+        QFETCH(QByteArray, a);
+        QFETCH(QByteArray, b);
+        QFETCH(QByteArray, aTwo);
+        QFETCH(QByteArray, bTwo);
+        QFETCH(int, copied);
+        QFETCH(int, kept);
+        QFETCH(int, numbered);
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "in-a", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "ex-a", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("b.txt")), "in-b", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("b.txt")), "ex-b", kNew));
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("a.txt")), src(QStringLiteral("b.txt"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(static_cast<ConflictOutcome>(outcome))), 1);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), a);
+        QCOMPARE(readFile(dst(QStringLiteral("b.txt"))), b);
+        QCOMPARE(readFile(dst(QStringLiteral("a (2).txt"))), aTwo);
+        QCOMPARE(readFile(dst(QStringLiteral("b (2).txt"))), bTwo);
+        QCOMPARE(info.copiedFiles, copied);
+        QCOMPARE(info.keptExisting, kept);
+        QCOMPARE(info.savedAsNumbered, numbered);
+        QCOMPARE(info.doneFiles, info.totalFiles);
+        QCOMPARE(info.doneBytes, info.totalBytes);
+        QVERIFY(temporaryFiles(m_target).isEmpty());
+    }
+
+    // "The newer of the two" with the same time (another size): the existing one stays.
+    void newerWithEqualTimesKeepsExisting()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "longer", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "short", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Newer)), 1);
+        QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("short"));
+        QCOMPARE(m_queue->task(id)->keptExisting, 1);
+    }
+
+    // Section 4: one row per different file, each with its own choice. A PerFile answer must
+    // have one row per file.
+    void decideForEach()
+    {
+        const QStringList names{QStringLiteral("1.txt"), QStringLiteral("2.txt"), QStringLiteral("3.txt")};
+        for (const QString &name : names) {
+            QVERIFY(writeFile(src(name), "in-" + name.toLatin1(), kNew));
+            QVERIFY(writeFile(dst(name), "ex-" + name.toLatin1(), kOld));
+        }
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(names[0]), src(names[1]), src(names[2])}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
+        const TransferQuestion question = *m_queue->task(id)->question;
+        QCOMPARE(question.files.size(), 3);
+        KeepVersions incoming;
+        incoming.incoming = true;
+        KeepVersions existing;
+        existing.existing = true;
+        KeepVersions both;
+        both.incoming = both.existing = true;
+        QHash<QString, KeepVersions> wanted{{names[0], incoming}, {names[1], existing}, {names[2], both}};
+        QList<KeepVersions> rows;
+        for (const TransferConflict &file : question.files)
+            rows.append(wanted.value(QFileInfo(file.source).fileName()));
+        QVERIFY(!m_queue->answer(id, ConflictAnswer::each(rows.mid(0, 2)))); // a row missing
+        QVERIFY(m_queue->answer(id, ConflictAnswer::each(rows)));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QCOMPARE(readFile(dst(QStringLiteral("1.txt"))), QByteArray("in-1.txt"));
+        QCOMPARE(readFile(dst(QStringLiteral("2.txt"))), QByteArray("ex-2.txt"));
+        QCOMPARE(readFile(dst(QStringLiteral("3.txt"))), QByteArray("ex-3.txt"));
+        QCOMPARE(readFile(dst(QStringLiteral("3 (2).txt"))), QByteArray("in-3.txt"));
+        QCOMPARE(info.copiedFiles, 2);
+        QCOMPARE(info.keptExisting, 1);
+        QCOMPARE(info.savedAsNumbered, 1);
+        QCOMPARE(info.doneFiles, info.totalFiles);
+    }
+
+    void answerOnlyWhileAsked()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "a"));
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
+        QVERIFY(!m_queue->answer(id, ConflictAnswer::all(ConflictOutcome::Incoming)));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+        QVERIFY(!m_queue->answer(id, ConflictAnswer::all(ConflictOutcome::Incoming)));
+        QVERIFY(!m_queue->answer(12345, ConflictAnswer::all(ConflictOutcome::Incoming)));
+    }
+
+    // The rest of the queue goes on while a task waits for its answer.
+    void otherTasksGoOnWhileOneWaits()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old", kOld));
         QVERIFY(writeFile(src(QStringLiteral("other.txt")), "o"));
         QVERIFY(QDir().mkpath(apart(QStringLiteral("elsewhere"))));
         const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
         const quint64 next = m_queue->add(TransferKind::Copy, {src(QStringLiteral("other.txt"))},
                                           apart(QStringLiteral("elsewhere")));
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        // The rest of the queue goes on.
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, next), TransferState::Done, kWaitMs);
-        QTest::qWait(300);
-        QCOMPARE(stateOf(*m_queue, id), TransferState::DecisionNeeded);
         QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("old"));
-
-        const TransferConflict conflict = *m_queue->task(id)->conflict;
-        QCOMPARE(conflict.kind, ConflictKind::FileOnFile);
-        QCOMPARE(conflict.incoming.size, 3);
-        QCOMPARE(conflict.existing.size, 3);
-        QCOMPARE(QFileInfo(conflict.targetPath).fileName(), QStringLiteral("a.txt"));
-
-        // Merge is not offered for files.
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Merge, {}, false}));
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Replace, {}, false}));
+        QVERIFY(m_queue->answer(id, ConflictAnswer::all(ConflictOutcome::Incoming)));
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
         QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("new"));
-        QVERIFY(temporaryFiles(m_target).isEmpty());
-    }
-
-    void conflictSkip()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old"));
-        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Skip, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("old"));
-        QCOMPARE(m_queue->task(id)->doneFiles, 1);
-        QCOMPARE(m_queue->task(id)->copiedFiles, 0);
-    }
-
-    void conflictReplaceIfNewer()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("newer.txt")), "src-newer", kNew));
-        QVERIFY(writeFile(dst(QStringLiteral("newer.txt")), "dst-older", kOld));
-        QVERIFY(writeFile(src(QStringLiteral("older.txt")), "src-older", kOld));
-        QVERIFY(writeFile(dst(QStringLiteral("older.txt")), "dst-newer", kNew));
-        const quint64 id = m_queue->add(TransferKind::Copy,
-                                        {src(QStringLiteral("newer.txt")), src(QStringLiteral("older.txt"))},
-                                        m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::ReplaceIfNewer, {}, true}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("newer.txt"))), QByteArray("src-newer"));
-        QCOMPARE(readFile(dst(QStringLiteral("older.txt"))), QByteArray("dst-newer"));
-    }
-
-    void conflictKeepBothNumbering()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old"));
-        QVERIFY(writeFile(dst(QStringLiteral("a (2).txt")), "old2"));
-        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::KeepBoth, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("old"));
-        QCOMPARE(readFile(dst(QStringLiteral("a (3).txt"))), QByteArray("new"));
-        QCOMPARE(m_queue->task(id)->publishedNames, QStringList{QStringLiteral("a (3).txt")});
-    }
-
-    void conflictOtherName()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old"));
-        QVERIFY(writeFile(dst(QStringLiteral("taken.txt")), "t"));
-        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::OtherName, QStringLiteral("taken.txt"), false}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::OtherName, QStringLiteral("bad/name"), false}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::OtherName, QString(), false}));
-        QVERIFY(m_queue->answer(id, {ConflictChoice::OtherName, QStringLiteral("renamed.txt"), false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("renamed.txt"))), QByteArray("new"));
-        QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("old"));
-    }
-
-    void conflictForAllInThisTask()
-    {
-        for (const QString &name : {QStringLiteral("1.txt"), QStringLiteral("2.txt"), QStringLiteral("3.txt")}) {
-            QVERIFY(writeFile(src(name), "new"));
-            QVERIFY(writeFile(dst(name), "old"));
-        }
-        const quint64 id = m_queue->add(TransferKind::Copy,
-                                        {src(QStringLiteral("1.txt")), src(QStringLiteral("2.txt")),
-                                         src(QStringLiteral("3.txt"))},
-                                        m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Replace, {}, true}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        for (const QString &name : {QStringLiteral("1.txt"), QStringLiteral("2.txt"), QStringLiteral("3.txt")})
-            QCOMPARE(readFile(dst(name)), QByteArray("new"));
-    }
-
-    void conflictForAllOnlySameKind()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("f.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("f.txt")), "old"));
-        QVERIFY(writeFile(src(QStringLiteral("dir/x.txt")), "x"));
-        QVERIFY(QDir().mkpath(dst(QStringLiteral("dir"))));
-        const quint64 id = m_queue->add(TransferKind::Copy,
-                                        {src(QStringLiteral("f.txt")), src(QStringLiteral("dir"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QCOMPARE(m_queue->task(id)->conflict->kind, ConflictKind::FileOnFile);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Skip, {}, true}));
-        // The folder conflict is another kind: asked again.
-        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->conflict
-                                     && m_queue->task(id)->conflict->kind == ConflictKind::FolderOnFolder,
-                                 kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Merge, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("dir/x.txt"))), QByteArray("x"));
-    }
-
-    void folderMergeWithInnerConflicts()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("dir/new.txt")), "n"));
-        QVERIFY(writeFile(src(QStringLiteral("dir/same.txt")), "src"));
-        QVERIFY(writeFile(src(QStringLiteral("dir/sub/deep.txt")), "d"));
-        QVERIFY(writeFile(dst(QStringLiteral("dir/same.txt")), "dst"));
-        QVERIFY(writeFile(dst(QStringLiteral("dir/keep.txt")), "k"));
-        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("dir"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QCOMPARE(m_queue->task(id)->conflict->kind, ConflictKind::FolderOnFolder);
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Replace, {}, false}));
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Merge, {}, false}));
-        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->conflict
-                                     && m_queue->task(id)->conflict->kind == ConflictKind::FileOnFile,
-                                 kWaitMs);
-        QVERIFY(m_queue->task(id)->conflict->source.endsWith(QLatin1String("same.txt")));
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Skip, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("dir/same.txt"))), QByteArray("dst"));
-        QCOMPARE(readFile(dst(QStringLiteral("dir/new.txt"))), QByteArray("n"));
-        QCOMPARE(readFile(dst(QStringLiteral("dir/keep.txt"))), QByteArray("k"));
-        QCOMPARE(readFile(dst(QStringLiteral("dir/sub/deep.txt"))), QByteArray("d"));
-    }
-
-    void sameVolumeMoveMerge()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("dir/a.txt")), "a"));
-        QVERIFY(writeFile(src(QStringLiteral("dir/b.txt")), "b"));
-        QVERIFY(writeFile(dst(QStringLiteral("dir/c.txt")), "c"));
-        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("dir"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Merge, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(m_fs->copyCalls.load(), 0);
-        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir"))));
-        QCOMPARE(QDir(dst(QStringLiteral("dir"))).entryList(QDir::Files),
-                 (QStringList{QStringLiteral("a.txt"), QStringLiteral("b.txt"), QStringLiteral("c.txt")}));
-        QCOMPARE(m_queue->task(id)->doneFiles, m_queue->task(id)->totalFiles);
-    }
-
-    void fileAndFolderNeverReplaceEachOther()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("thing")), "file"));
-        QVERIFY(writeFile(dst(QStringLiteral("thing/inside.txt")), "i"));
-        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("thing"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QCOMPARE(m_queue->task(id)->conflict->kind, ConflictKind::FileAndFolder);
-        QCOMPARE(allowedConflictChoices(ConflictKind::FileAndFolder),
-                 (QList<ConflictChoice>{ConflictChoice::Skip, ConflictChoice::KeepBoth, ConflictChoice::OtherName}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Replace, {}, false}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::ReplaceIfNewer, {}, false}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Merge, {}, false}));
-        QVERIFY(m_queue->answer(id, {ConflictChoice::KeepBoth, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QVERIFY(QFileInfo(dst(QStringLiteral("thing"))).isDir());
-        QCOMPARE(readFile(dst(QStringLiteral("thing (2)"))), QByteArray("file"));
     }
 
     void cancelWhileWaitingForDecision()
     {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old"));
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old", kOld));
         const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
         m_queue->cancel(id);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Cancelled, kWaitMs);
+        QVERIFY(!m_queue->task(id)->question);
         QCOMPARE(readFile(dst(QStringLiteral("a.txt"))), QByteArray("old"));
     }
 
-    // The author's case (020-fix-3): a folder copied to B, then moved back from B over the
-    // original on the same volume; Merge, then Replace for all.
-    void moveBackOverOriginalMergeReplaceAll()
+    // Names compare by the target disk's rules: case-insensitive on Windows and macOS.
+    void namesCompareByTheDiskRules()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("Photo.JPG")), "incoming", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("photo.jpg")), "existing", kOld));
+        const bool insensitive = platform::defaultPathCaseSensitivity(m_target) == Qt::CaseInsensitive;
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("Photo.JPG"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), insensitive ? 1 : 0);
+        const QStringList entries = QDir(m_target).entryList(QDir::Files);
+        if (insensitive) {
+            QCOMPARE(entries, QStringList{QStringLiteral("photo.jpg")}); // the existing name stays
+            QCOMPARE(readFile(dst(QStringLiteral("photo.jpg"))), QByteArray("incoming"));
+        } else {
+            QCOMPARE(entries.size(), 2);
+            QCOMPARE(readFile(dst(QStringLiteral("photo.jpg"))), QByteArray("existing"));
+        }
+    }
+
+    // NFC and NFD spellings of one name are one name.
+    void namesCompareInNormalizedUnicode()
+    {
+        const QString nfc = QStringLiteral("café.txt");
+        const QString nfd = QStringLiteral("café.txt");
+        QVERIFY(writeFile(src(nfc), "same", kOld));
+        QVERIFY(writeFile(dst(nfd), "same", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(nfc)}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        QCOMPARE(m_queue->task(id)->alreadyThere, 1);
+        QCOMPARE(m_queue->task(id)->copiedFiles, 0);
+        QCOMPARE(QDir(m_target).entryList(QDir::Files).size(), 1);
+    }
+
+    // Section 6: F5 with the same folder on both sides. The window says so before adding a
+    // task; the engine alone finds every file the same and changes nothing.
+    void copyIntoTheSameFolderChangesNothing()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "a", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/b.txt")), "b", kOld));
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("a.txt")), src(QStringLiteral("dir"))}, m_source);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.alreadyThere, 2);
+        QCOMPARE(info.copiedFiles, 0);
+        QCOMPARE(m_fs->copyCalls.load(), 0);
+        QCOMPARE(QDir(m_source).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 2);
+    }
+
+    // Section 6: with "New ones" the replaced files free their space, so only the difference
+    // is needed.
+    void notEnoughSpaceCountsWhatReplacedFilesFree()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(5000), kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("big.bin")), pattern(4000), kOld));
+        QVERIFY(writeFile(src(QStringLiteral("small.bin")), pattern(300), kNew));
+        m_fs->free = 1200; // 1000 for big.bin, 300 for small.bin
+        const quint64 id = m_queue->add(TransferKind::Copy,
+                                        {src(QStringLiteral("big.bin")), src(QStringLiteral("small.bin"))},
+                                        m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Failed, kWaitMs);
+        QCOMPARE(m_queue->task(id)->problem->kind, TransferProblem::Kind::NotEnoughSpace);
+        QCOMPARE(m_queue->task(id)->problem->neededBytes, 1300);
+        QVERIFY(!m_queue->task(id)->question); // refused before any question
+        QCOMPARE(m_fs->copyCalls.load(), 0);
+
+        m_fs->free = 1300;
+        m_queue->retry(id);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
+        QCOMPARE(QFileInfo(dst(QStringLiteral("big.bin"))).size(), 5000);
+    }
+
+    // ---------------------------------------------------------------- moves (section 5)
+
+    // The same file on a move: the source copy goes and counts as moved. On one volume and
+    // across volumes.
+    void sameFileOnMoveRemovesSource_data()
+    {
+        QTest::addColumn<bool>("acrossVolumes");
+        QTest::newRow("one volume") << false;
+        QTest::newRow("across volumes") << true;
+    }
+
+    void sameFileOnMoveRemovesSource()
+    {
+        QFETCH(bool, acrossVolumes);
+        if (acrossVolumes)
+            m_fs->otherVolume = QDir::cleanPath(m_target);
+        QVERIFY(writeFile(src(QStringLiteral("dir/same.txt")), "same", kOld));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/same.txt")), "same", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/new.txt")), "new", kOld));
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("dir"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Existing)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.copiedFiles, 2); // both moved
+        QCOMPARE(info.alreadyThere, 0);
+        QCOMPARE(info.leftInSource, 0);
+        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir")))); // emptied, removed
+        QCOMPARE(readFile(dst(QStringLiteral("dir/same.txt"))), QByteArray("same"));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/new.txt"))), QByteArray("new"));
+        QCOMPARE(m_fs->copyCalls.load(), acrossVolumes ? 1 : 0);
+        QCOMPARE(info.doneFiles, info.totalFiles);
+    }
+
+    // A same-volume move of a folder whose name is free is one rename, with no walk.
+    void sameVolumeMoveOfANewFolderIsOneRename()
+    {
+        for (int i = 0; i < 30; ++i)
+            QVERIFY(writeFile(src(QStringLiteral("dir/sub/f%1.txt").arg(i)), "x"));
+        m_fs->takeLog();
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("dir"))}, m_target);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+        QCOMPARE(m_fs->takeLog(), QStringList{QStringLiteral("publish:dir")});
+        QCOMPARE(m_fs->copyCalls.load(), 0);
+        QCOMPARE(m_queue->task(id)->totalFiles, 1);
+        QCOMPARE(m_queue->task(id)->copiedFiles, 1);
+        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir"))));
+    }
+
+    // A same-volume move onto an existing folder merges; the emptied source folder goes.
+    void sameVolumeMoveMerge()
+    {
+        QVERIFY(writeFile(src(QStringLiteral("dir/a.txt")), "a"));
+        QVERIFY(writeFile(src(QStringLiteral("dir/sub/b.txt")), "b"));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/c.txt")), "c"));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/sub/d.txt")), "d"));
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("dir"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Existing)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(m_fs->copyCalls.load(), 0);
+        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir"))));
+        QCOMPARE(QDir(dst(QStringLiteral("dir"))).entryList(QDir::Files),
+                 (QStringList{QStringLiteral("a.txt"), QStringLiteral("c.txt")}));
+        QCOMPARE(QDir(dst(QStringLiteral("dir/sub"))).entryList(QDir::Files),
+                 (QStringList{QStringLiteral("b.txt"), QStringLiteral("d.txt")}));
+        QCOMPARE(info.doneFiles, info.totalFiles);
+        QCOMPARE(info.publishedNames, QStringList{QStringLiteral("dir")});
+    }
+
+    // "Existing ones" on a move: the incoming files stay in the source, with their folders,
+    // and the result says how many (section 5).
+    void keptExistingStayInTheSource_data()
+    {
+        QTest::addColumn<bool>("acrossVolumes");
+        QTest::newRow("one volume") << false;
+        QTest::newRow("across volumes") << true;
+    }
+
+    void keptExistingStayInTheSource()
+    {
+        QFETCH(bool, acrossVolumes);
+        if (acrossVolumes)
+            m_fs->otherVolume = QDir::cleanPath(m_target);
+        QVERIFY(writeFile(src(QStringLiteral("dir/a.txt")), "in-a", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/a.txt")), "ex-a", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/sub/b.txt")), "in-b", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("dir/sub/b.txt")), "ex-b", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/sub/c.txt")), "c", kOld));
+        QVERIFY(writeFile(src(QStringLiteral("dir/other/d.txt")), "d", kOld));
+        const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("dir"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Existing)), 1);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.leftInSource, 2);
+        QCOMPARE(info.keptExisting, 0);
+        QCOMPARE(info.copiedFiles, 2); // c.txt, and other/ (one rename) or other/d.txt
+        QCOMPARE(readFile(src(QStringLiteral("dir/a.txt"))), QByteArray("in-a"));
+        QCOMPARE(readFile(src(QStringLiteral("dir/sub/b.txt"))), QByteArray("in-b"));
+        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir/sub/c.txt"))));
+        QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir/other"))));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/a.txt"))), QByteArray("ex-a"));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/sub/c.txt"))), QByteArray("c"));
+        QCOMPARE(readFile(dst(QStringLiteral("dir/other/d.txt"))), QByteArray("d"));
+        QCOMPARE(info.doneFiles, info.totalFiles);
+    }
+
+    // The author's case (020-fix-3): a folder copied to B, edited there, moved back over the
+    // original on one volume. One question for all 50 files; "New ones" renames them over.
+    void moveBackOverOriginalNewOnes()
     {
         constexpr int kFiles = 50;
         const QString a = src(QStringLiteral("pack"));
         for (int i = 0; i < kFiles; ++i)
-            QVERIFY(writeFile(QDir(a).filePath(QStringLiteral("f%1.txt").arg(i)), "original"));
+            QVERIFY(writeFile(QDir(a).filePath(QStringLiteral("f%1.txt").arg(i)), "original", kOld));
         const quint64 copy = m_queue->add(TransferKind::Copy, {a}, m_target);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, copy), TransferState::Done, kWaitMs);
         for (int i = 0; i < kFiles; ++i)
-            QVERIFY(writeFile(dst(QStringLiteral("pack/f%1.txt").arg(i)), "edited in B"));
+            QVERIFY(writeFile(dst(QStringLiteral("pack/f%1.txt").arg(i)), "edited in B", kNew));
 
         const quint64 move = m_queue->add(TransferKind::Move, {dst(QStringLiteral("pack"))}, m_source);
-        const int answers = answerUntilDone(move, {{ConflictChoice::Merge, {}, false},
-                                                   {ConflictChoice::Replace, {}, true}});
-        QCOMPARE(answers, 2); // one for the folder, one for all the files
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(move)->question.has_value(), kWaitMs);
+        QCOMPARE(m_queue->task(move)->question->files.size(), kFiles);
+        QCOMPARE(answerUntilDone(move, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
         const TransferTaskInfo info = *m_queue->task(move);
         QCOMPARE(info.state, TransferState::Done);
         QVERIFY(info.failures.isEmpty());
@@ -1032,35 +1287,52 @@ private slots:
             QCOMPARE(readFile(QDir(a).filePath(QStringLiteral("f%1.txt").arg(i))), QByteArray("edited in B"));
     }
 
-    // The same with one answer per file, some skipped, and a nested folder merged too.
-    void moveBackOverOriginalAnsweredOneByOne()
+    // The same with some files unchanged, a new one in B, a nested folder, and an answer per
+    // file: what was kept stays in B, the rest moves, B's emptied folders go.
+    void moveBackOverOriginalDecidedForEach()
     {
         const QString a = src(QStringLiteral("pack"));
         for (int i = 0; i < 6; ++i)
-            QVERIFY(writeFile(QDir(a).filePath(QStringLiteral("f%1.txt").arg(i)), "o"));
-        QVERIFY(writeFile(QDir(a).filePath(QStringLiteral("sub/s.txt")), "o"));
+            QVERIFY(writeFile(QDir(a).filePath(QStringLiteral("f%1.txt").arg(i)), "o", kOld));
+        QVERIFY(writeFile(QDir(a).filePath(QStringLiteral("sub/s.txt")), "o", kOld));
         const quint64 copy = m_queue->add(TransferKind::Copy, {a}, m_target);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, copy), TransferState::Done, kWaitMs);
         QVERIFY(writeFile(dst(QStringLiteral("pack/only-in-b.txt")), "b"));
+        QVERIFY(writeFile(dst(QStringLiteral("pack/f1.txt")), "B1", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("pack/f2.txt")), "B2", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("pack/sub/s.txt")), "Bs", kNew));
 
         const quint64 move = m_queue->add(TransferKind::Move, {dst(QStringLiteral("pack"))}, m_source);
-        const int answers = answerUntilDone(move, {{ConflictChoice::Merge, {}, false},
-                                                   {ConflictChoice::Skip, {}, false},
-                                                   {ConflictChoice::Replace, {}, false},
-                                                   {ConflictChoice::KeepBoth, {}, false},
-                                                   {ConflictChoice::Replace, {}, false}});
-        QVERIFY(answers > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(move)->question.has_value(), kWaitMs);
+        const TransferQuestion question = *m_queue->task(move)->question;
+        QCOMPARE(question.files.size(), 3);
+        QCOMPARE(question.sameFiles, 4); // f0, f3, f4, f5
+        QList<KeepVersions> rows;
+        for (const TransferConflict &file : question.files) {
+            KeepVersions keep;
+            keep.incoming = QFileInfo(file.source).fileName() != QLatin1String("f2.txt");
+            keep.existing = !keep.incoming;
+            rows.append(keep);
+        }
+        QVERIFY(m_queue->answer(move, ConflictAnswer::each(rows)));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, move), TransferState::Done, kWaitMs);
         const TransferTaskInfo info = *m_queue->task(move);
-        QCOMPARE(info.state, TransferState::Done);
-        QCOMPARE(info.doneFiles, info.totalFiles);
-        QVERIFY(info.copiedFiles <= info.totalFiles);
+        QVERIFY(info.failures.isEmpty());
         QCOMPARE(info.totalFiles, 8); // 6 files, only-in-b.txt, sub/s.txt
+        QCOMPARE(info.doneFiles, info.totalFiles);
+        QCOMPARE(info.leftInSource, 1);
+        QCOMPARE(info.copiedFiles, 7);
+        QCOMPARE(readFile(QDir(a).filePath(QStringLiteral("f1.txt"))), QByteArray("B1"));
+        QCOMPARE(readFile(QDir(a).filePath(QStringLiteral("f2.txt"))), QByteArray("o"));
+        QCOMPARE(readFile(QDir(a).filePath(QStringLiteral("sub/s.txt"))), QByteArray("Bs"));
+        QCOMPARE(readFile(QDir(a).filePath(QStringLiteral("only-in-b.txt"))), QByteArray("b"));
+        // In B only what was kept: f2.txt in its folder.
+        QCOMPARE(QDir(dst(QStringLiteral("pack"))).entryList(QDir::AllEntries | QDir::NoDotAndDotDot),
+                 QStringList{QStringLiteral("f2.txt")});
     }
 
-    // ---------------------------------------------------------------- 020-fix-7
-
-    // The author's case: folder "1" (50 files, some nested) copied twice. The second time
-    // one answer (Merge, keep the newer, for all) covers everything inside.
+    // The author's case (020-fix-7): folder "1" (50 files, some nested) copied twice; one
+    // answer ("the newer of the two") covers everything inside.
     void folderMergeOneAnswerForEverythingInside()
     {
         const QString one = src(QStringLiteral("1"));
@@ -1079,15 +1351,12 @@ private slots:
 
         const quint64 second = m_queue->add(TransferKind::Copy, {one}, m_target);
         QVERIFY(second != 0); // the first one is done: this is a new task
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, second), TransferState::DecisionNeeded, kWaitMs);
-        QCOMPARE(m_queue->task(second)->conflict->kind, ConflictKind::FolderOnFolder);
-        // The card's count: every same-name file, nested ones too; only-here.txt is not.
-        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(second)->conflict->sameNameFiles.has_value(), kWaitMs);
-        QCOMPARE(*m_queue->task(second)->conflict->sameNameFiles, 50);
-
-        const int answers = answerUntilDone(
-            second, {{ConflictChoice::Merge, {}, true, ConflictChoice::ReplaceIfNewer}});
-        QCOMPARE(answers, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(second)->question.has_value(), kWaitMs);
+        const TransferQuestion question = *m_queue->task(second)->question;
+        QCOMPARE(question.files.size(), 4);
+        QCOMPARE(question.sameFiles, 46);
+        QCOMPARE(question.mergedFolders, 3); // 1, sub, sub/deeper
+        QCOMPARE(answerUntilDone(second, ConflictAnswer::all(ConflictOutcome::Newer)), 1);
         const TransferTaskInfo info = *m_queue->task(second);
         QCOMPARE(info.state, TransferState::Done);
         QVERIFY(info.failures.isEmpty());
@@ -1097,59 +1366,13 @@ private slots:
         QCOMPARE(readFile(dst(QStringLiteral("1/f2.txt"))), QByteArray("newer there"));
         QCOMPARE(readFile(dst(QStringLiteral("1/f5.txt"))), QByteArray("first"));
         QCOMPARE(readFile(dst(QStringLiteral("1/only-here.txt"))), QByteArray("new"));
+        QCOMPARE(info.alreadyThere, 46);
+        QCOMPARE(info.copiedFiles, 4); // f0, f1, s3, only-here
+        QCOMPARE(info.keptExisting, 1); // f2
         QCOMPARE(info.doneFiles, info.totalFiles);
     }
 
-    // The rule is a Merge's only; "for all" takes it to the other folders of the task.
-    void folderRuleForAllCoversOtherFolders()
-    {
-        for (const QString &folder : {QStringLiteral("a"), QStringLiteral("b")}) {
-            QVERIFY(writeFile(src(folder + QStringLiteral("/x.txt")), "src"));
-            QVERIFY(writeFile(dst(folder + QStringLiteral("/x.txt")), "dst"));
-        }
-        const quint64 id = m_queue->add(TransferKind::Copy,
-                                        {src(QStringLiteral("a")), src(QStringLiteral("b"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Skip, {}, false, ConflictChoice::Replace}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Merge, {}, false, ConflictChoice::OtherName}));
-        QVERIFY(!m_queue->answer(id, {ConflictChoice::Merge, {}, false, ConflictChoice::Merge}));
-        QCOMPARE(answerUntilDone(id, {{ConflictChoice::Merge, {}, true, ConflictChoice::Replace}}), 1);
-        QCOMPARE(readFile(dst(QStringLiteral("a/x.txt"))), QByteArray("src"));
-        QCOMPARE(readFile(dst(QStringLiteral("b/x.txt"))), QByteArray("src"));
-    }
-
-    // Merge with "ask about each" asks per file, as before; a file meeting a folder inside
-    // asks even under a rule, and is not in the count.
-    void folderRuleLeavesFileAndFolderToTheUser()
-    {
-        QVERIFY(writeFile(src(QStringLiteral("dir/thing")), "file"));
-        QVERIFY(writeFile(src(QStringLiteral("dir/same.txt")), "src"));
-        QVERIFY(writeFile(dst(QStringLiteral("dir/thing/inside.txt")), "i"));
-        QVERIFY(writeFile(dst(QStringLiteral("dir/same.txt")), "dst"));
-        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("dir"))}, m_target);
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::DecisionNeeded, kWaitMs);
-        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->conflict->sameNameFiles.has_value(), kWaitMs);
-        QCOMPARE(*m_queue->task(id)->conflict->sameNameFiles, 1);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Merge, {}, false, ConflictChoice::Replace}));
-        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->conflict
-                                     && m_queue->task(id)->conflict->kind == ConflictKind::FileAndFolder,
-                                 kWaitMs);
-        QVERIFY(m_queue->answer(id, {ConflictChoice::Skip, {}, false}));
-        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("dir/same.txt"))), QByteArray("src"));
-        QVERIFY(QFileInfo(dst(QStringLiteral("dir/thing"))).isDir());
-
-        // "Ask about each": no rule, one question per file.
-        QVERIFY(writeFile(src(QStringLiteral("two/p.txt")), "src"));
-        QVERIFY(writeFile(src(QStringLiteral("two/q.txt")), "src"));
-        QVERIFY(writeFile(dst(QStringLiteral("two/p.txt")), "dst"));
-        QVERIFY(writeFile(dst(QStringLiteral("two/q.txt")), "dst"));
-        const quint64 each = m_queue->add(TransferKind::Copy, {src(QStringLiteral("two"))}, m_target);
-        QCOMPARE(answerUntilDone(each, {{ConflictChoice::Merge, {}, false},
-                                        {ConflictChoice::Replace, {}, false},
-                                        {ConflictChoice::Skip, {}, false}}),
-                 3);
-    }
+    // ---------------------------------------------------------------- 020-fix-7
 
     // F5 pressed 8 times: one task.
     void sameTaskNotAddedTwice()
@@ -1225,7 +1448,7 @@ private slots:
         // "01" is merged (its emptied source must go), "02" is renamed.
         const quint64 id = m_queue->add(TransferKind::Move,
                                         {src(QStringLiteral("01")), src(QStringLiteral("02"))}, m_target);
-        QCOMPARE(answerUntilDone(id, {{ConflictChoice::Merge, {}, false, ConflictChoice::ReplaceIfNewer}}), 1);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Newer)), 0); // no different file
         const TransferTaskInfo info = *m_queue->task(id);
         QVERIFY2(info.failures.isEmpty(), qPrintable(info.failures.value(0).detail));
         QVERIFY(!QFileInfo::exists(src(QStringLiteral("01"))));
@@ -1272,9 +1495,9 @@ private slots:
         const QString before = QDir::currentPath();
         QVERIFY(QDir::setCurrent(src(QStringLiteral("held"))));
         const quint64 id = m_queue->add(TransferKind::Move, {src(QStringLiteral("held"))}, m_target);
-        const int answers = answerUntilDone(id, {{ConflictChoice::Merge, {}, false, ConflictChoice::Skip}});
+        const int answers = answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Existing));
         QVERIFY(QDir::setCurrent(before));
-        QCOMPARE(answers, 1);
+        QCOMPARE(answers, 0); // no different file
         const TransferTaskInfo info = *m_queue->task(id);
         QCOMPARE(info.failures.size(), 1);
         QCOMPARE(info.failures.first().kind, TransferErrorKind::CannotRemoveMovedFolder);
@@ -1354,22 +1577,19 @@ private slots:
     void countsStayWithinTotals_data()
     {
         QTest::addColumn<int>("kind");      // 0 copy, 1 same-volume move, 2 cross-volume move
-        QTest::addColumn<int>("choice");    // ConflictChoice for the files
-        QTest::addColumn<bool>("forAll");
+        QTest::addColumn<int>("outcome");   // ConflictOutcome for the different files
         QTest::addColumn<bool>("failures"); // one unreadable file inside
-        const QList<std::pair<const char *, ConflictChoice>> choices{
-            {"skip", ConflictChoice::Skip},
-            {"replace", ConflictChoice::Replace},
-            {"newer", ConflictChoice::ReplaceIfNewer},
-            {"both", ConflictChoice::KeepBoth}};
+        const QList<std::pair<const char *, ConflictOutcome>> outcomes{
+            {"new", ConflictOutcome::Incoming},
+            {"existing", ConflictOutcome::Existing},
+            {"newer", ConflictOutcome::Newer},
+            {"both", ConflictOutcome::Both},
+            {"each", ConflictOutcome::PerFile}};
         for (int kind = 0; kind < 3; ++kind) {
-            for (const auto &[name, choice] : choices) {
-                for (const bool forAll : {false, true}) {
-                    for (const bool failures : {false, true}) {
-                        QTest::addRow("kind%d-%s-%s-%s", kind, name, forAll ? "all" : "each",
-                                      failures ? "fail" : "ok")
-                            << kind << static_cast<int>(choice) << forAll << failures;
-                    }
+            for (const auto &[name, outcome] : outcomes) {
+                for (const bool failures : {false, true}) {
+                    QTest::addRow("kind%d-%s-%s", kind, name, failures ? "fail" : "ok")
+                        << kind << static_cast<int>(outcome) << failures;
                 }
             }
         }
@@ -1378,11 +1598,10 @@ private slots:
     void countsStayWithinTotals()
     {
         QFETCH(int, kind);
-        QFETCH(int, choice);
-        QFETCH(bool, forAll);
+        QFETCH(int, outcome);
         QFETCH(bool, failures);
         // pack/{a,b,c}.txt, pack/sub/{d,e}.txt, pack/sub/deep/f.txt, pack/new.txt; the target
-        // has the same pack without new.txt (conflicts everywhere else).
+        // has the same pack without new.txt, a different file everywhere else.
         const QStringList common{QStringLiteral("a.txt"), QStringLiteral("b.txt"), QStringLiteral("c.txt"),
                                  QStringLiteral("sub/d.txt"), QStringLiteral("sub/e.txt"),
                                  QStringLiteral("sub/deep/f.txt")};
@@ -1398,9 +1617,18 @@ private slots:
 
         const quint64 id = m_queue->add(kind == 0 ? TransferKind::Copy : TransferKind::Move,
                                         {src(QStringLiteral("pack"))}, m_target);
-        const ConflictAnswer files{static_cast<ConflictChoice>(choice), {}, forAll};
-        const int answers = answerUntilDone(id, {{ConflictChoice::Merge, {}, true}, files});
-        QVERIFY(answers > 0);
+        ConflictAnswer answer = ConflictAnswer::all(static_cast<ConflictOutcome>(outcome));
+        if (answer.outcome == ConflictOutcome::PerFile) {
+            QList<KeepVersions> rows;
+            for (int i = 0; i < 6; ++i) { // new, existing, both in turn
+                KeepVersions keep;
+                keep.incoming = i % 3 != 1;
+                keep.existing = i % 3 != 0;
+                rows.append(keep);
+            }
+            answer = ConflictAnswer::each(rows);
+        }
+        QCOMPARE(answerUntilDone(id, answer), 1);
         const TransferTaskInfo info = *m_queue->task(id);
         QCOMPARE(info.state, TransferState::Done);
         QCOMPARE(info.totalFiles, 7);
@@ -1408,8 +1636,6 @@ private slots:
         QVERIFY(info.copiedFiles <= info.totalFiles);
         if (kind != 1)
             QCOMPARE(info.doneBytes, info.totalBytes);
-        if (forAll)
-            QCOMPARE(answers, 2);
         QVERIFY(temporaryFiles(m_target).isEmpty());
     }
 
@@ -1463,12 +1689,12 @@ private slots:
     // (020-fix-3). Windows needs the attribute cleared first; Linux and macOS rename over it.
     void readOnlyTargetReplaced()
     {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
-        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old"));
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new", kNew));
+        QVERIFY(writeFile(dst(QStringLiteral("a.txt")), "old", kOld));
         QVERIFY(QFile::setPermissions(dst(QStringLiteral("a.txt")),
                                       QFileDevice::ReadOwner | QFileDevice::ReadUser));
         const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("a.txt"))}, m_target);
-        QCOMPARE(answerUntilDone(id, {{ConflictChoice::Replace, {}, false}}), 1);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
         const TransferTaskInfo info = *m_queue->task(id);
         QVERIFY2(info.failures.isEmpty(), qPrintable(info.failures.value(0).detail));
         QCOMPARE(info.copiedFiles, 1);
@@ -1492,15 +1718,16 @@ private slots:
         QVERIFY(writeFile(file, "second"));
         QVERIFY(QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::ReadUser));
         const quint64 second = m_queue->add(TransferKind::Copy, {file}, m_target);
-        QCOMPARE(answerUntilDone(second, {{ConflictChoice::Replace, {}, false}}), 1);
+        QCOMPARE(answerUntilDone(second, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
         QVERIFY2(m_queue->task(second)->failures.isEmpty(),
                  qPrintable(m_queue->task(second)->failures.value(0).detail));
         QCOMPARE(readFile(dst(QStringLiteral("ro.txt"))), QByteArray("second"));
         QVERIFY(!QFileInfo(dst(QStringLiteral("ro.txt"))).isWritable());
 
-        // Moved back over the original on one volume, Replace: renamed over the read-only file.
+        // Moved back over the original on one volume: the same file, so the read-only copy in
+        // the target goes.
         const quint64 back = m_queue->add(TransferKind::Move, {dst(QStringLiteral("ro.txt"))}, m_source);
-        QCOMPARE(answerUntilDone(back, {{ConflictChoice::Replace, {}, false}}), 1);
+        QCOMPARE(answerUntilDone(back, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
         QVERIFY2(m_queue->task(back)->failures.isEmpty(),
                  qPrintable(m_queue->task(back)->failures.value(0).detail));
         QVERIFY(!QFileInfo::exists(dst(QStringLiteral("ro.txt"))));
@@ -1514,13 +1741,13 @@ private slots:
     // Linux and macOS: a folder without write permission.
     void readOnlyTargetCollected()
     {
-        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new"));
+        QVERIFY(writeFile(src(QStringLiteral("a.txt")), "new", kNew));
         QVERIFY(writeFile(src(QStringLiteral("b.txt")), "b"));
         QString readOnlyThing;
         QFile holder;
         if (duo::tests::isWindows()) {
             readOnlyThing = dst(QStringLiteral("a.txt"));
-            QVERIFY(writeFile(readOnlyThing, "old"));
+            QVERIFY(writeFile(readOnlyThing, "old", kOld));
             QVERIFY(QFile::setPermissions(readOnlyThing, QFileDevice::ReadOwner | QFileDevice::ReadUser));
             // Qt opens files on Windows without FILE_SHARE_DELETE, so nothing can replace it.
             holder.setFileName(readOnlyThing);
@@ -1536,7 +1763,7 @@ private slots:
         const quint64 id = m_queue->add(TransferKind::Copy,
                                         {src(QStringLiteral("a.txt")), src(QStringLiteral("b.txt"))}, target);
         if (duo::tests::isWindows())
-            QCOMPARE(answerUntilDone(id, {{ConflictChoice::Replace, {}, false}}), 1);
+            QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 1);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
         const TransferTaskInfo info = *m_queue->task(id);
         QVERIFY(!info.failures.isEmpty());

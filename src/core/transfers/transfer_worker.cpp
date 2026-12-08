@@ -85,9 +85,7 @@ bool isWithin(const QString &folder, const QString &inside)
 ConflictSide sideOf(const QFileInfo &info)
 {
     ConflictSide side;
-    side.isFolder = isRealFolder(info);
-    if (!side.isFolder)
-        side.size = sizeOf(info);
+    side.size = sizeOf(info);
     side.modifiedUtc = modifiedUtcOf(info);
     return side;
 }
@@ -111,10 +109,10 @@ TransferWorker::TransferWorker(std::shared_ptr<TransferShared> shared,
 
 void TransferWorker::run()
 {
-    // One mode per item: a move on one volume is a rename.
+    // One mode per item: a move on one volume is a rename. Then the counting pass classifies
+    // every object (design section 1).
     QList<Mode> modes;
-    Counts totals;
-    qint64 neededBytes = 0;
+    QHash<QString, Index> targets; // the indexes of the task's target folders
     for (const TransferItem &item : std::as_const(m_items)) {
         Mode mode = Mode::Copy;
         if (m_kind == TransferKind::Move) {
@@ -124,23 +122,20 @@ void TransferWorker::run()
             mode = sameVolume ? Mode::Rename : Mode::CopyThenRemove;
         }
         modes.append(mode);
-        const QFileInfo info(item.source);
-        const Counts counts = mode == Mode::Rename ? Counts{1, 0} : countTree(info);
-        totals.files += counts.files;
-        totals.bytes += counts.bytes;
-        if (mode != Mode::Rename)
-            neededBytes += counts.bytes;
+        if (!targets.contains(item.targetFolder))
+            targets.insert(item.targetFolder, indexOf(item.targetFolder));
+        plan(QFileInfo(item.source), item.targetFolder, targets.value(item.targetFolder), mode);
         if (m_cancelled)
             break;
     }
 
     std::optional<TransferProblem> problem;
     if (!m_cancelled)
-        problem = checkBeforeStart(modes, neededBytes);
+        problem = checkBeforeStart(modes, m_neededBytes);
     {
         const std::lock_guard lock(m_shared->mutex);
-        m_shared->totalFiles = totals.files;
-        m_shared->totalBytes = totals.bytes;
+        m_shared->totalFiles = m_totals.files;
+        m_shared->totalBytes = m_totals.bytes;
         m_shared->countsObjects = modes.contains(Mode::Rename);
         m_shared->counting = false;
         m_shared->dirty = true;
@@ -150,15 +145,27 @@ void TransferWorker::run()
             m_shared->finished = true;
             return;
         }
+        // The one question, at once: everything else goes on while it waits (section 2).
+        if (!m_question.files.isEmpty() && !m_cancelled)
+            m_shared->question = m_question;
     }
 
+    targets.clear(); // read again: the counting may have taken a while
     for (qsizetype i = 0; i < m_items.size() && !m_cancelled; ++i) {
         const TransferItem &item = m_items[i];
+        if (!targets.contains(item.targetFolder))
+            targets.insert(item.targetFolder, indexOf(item.targetFolder));
         const QFileInfo source(item.source);
-        processItem(source, item.targetFolder, source.fileName(), modes[i], 0);
+        processItem(source, item.targetFolder, source.fileName(), modes[i], 0,
+                    targets.value(item.targetFolder));
     }
+    if (!m_cancelled && !m_waiting.isEmpty())
+        settle();
+    if (!m_cancelled)
+        removeEmptiedFolders();
 
     const std::lock_guard lock(m_shared->mutex);
+    m_shared->question.reset();
     m_shared->state = m_cancelled ? TransferState::Cancelled : TransferState::Done;
     m_shared->currentFile.clear();
     m_shared->finished = true;
@@ -171,12 +178,13 @@ bool TransferWorker::checkpoint()
         return false;
     std::unique_lock lock(m_shared->mutex);
     if (m_shared->pauseRequested && !m_shared->cancelRequested) {
+        const TransferState before = m_shared->state;
         m_shared->state = TransferState::Paused;
         m_shared->dirty = true;
         m_shared->wake.wait(lock, [this] {
             return !m_shared->pauseRequested || m_shared->cancelRequested;
         });
-        m_shared->state = TransferState::Running;
+        m_shared->state = before;
         m_shared->dirty = true;
     }
     if (m_shared->cancelRequested)
@@ -184,67 +192,39 @@ bool TransferWorker::checkpoint()
     return !m_cancelled;
 }
 
-bool TransferWorker::answeredOrCancelled()
+TransferWorker::Index TransferWorker::indexOf(const QString &folder)
 {
-    const std::lock_guard lock(m_shared->mutex);
-    return m_shared->answer.has_value() || m_shared->cancelRequested;
+    Index index;
+    const Qt::CaseSensitivity cs = platform::defaultPathCaseSensitivity(folder);
+    for (const QFileInfo &entry : childrenOf(folder))
+        index.insert(nameKey(entry.fileName(), cs), entry);
+    return index;
 }
 
-bool TransferWorker::countSameNames(const QString &source, const QString &existing, qint64 &count,
-                                    int &steps)
+std::optional<QFileInfo> TransferWorker::find(const Index &index, const QString &folder,
+                                              const QString &name) const
 {
-    for (const QFileInfo &child : childrenOf(source)) {
-        if (++steps % 200 == 0 && answeredOrCancelled())
-            return false;
-        const QFileInfo there(QDir(existing).filePath(child.fileName()));
-        if (!existsAt(there))
-            continue;
-        const bool childIsFolder = isRealFolder(child);
-        const bool thereIsFolder = isRealFolder(there);
-        if (childIsFolder && thereIsFolder) {
-            if (!countSameNames(child.absoluteFilePath(), there.absoluteFilePath(), count, steps))
-                return false;
-        } else if (!childIsFolder && !thereIsFolder) {
-            ++count;
-        }
-    }
-    return true;
-}
-
-std::optional<ConflictAnswer> TransferWorker::ask(const TransferConflict &conflict)
-{
-    {
-        const std::lock_guard lock(m_shared->mutex);
-        m_shared->answer.reset();
-        m_shared->conflict = conflict;
-        m_shared->state = TransferState::DecisionNeeded;
-        m_shared->dirty = true;
-    }
-    // A folder: how many same-name files are inside, counted while the question is on
-    // screen (its buttons work at once; an answer stops the count).
-    if (conflict.kind == ConflictKind::FolderOnFolder) {
-        qint64 count = 0;
-        int steps = 0;
-        if (countSameNames(conflict.source, conflict.targetPath, count, steps)) {
-            const std::lock_guard lock(m_shared->mutex);
-            if (m_shared->conflict && !m_shared->answer) {
-                m_shared->conflict->sameNameFiles = count;
-                m_shared->dirty = true;
-            }
-        }
-    }
-    std::unique_lock lock(m_shared->mutex);
-    m_shared->wake.wait(lock, [this] {
-        return m_shared->answer.has_value() || m_shared->cancelRequested;
-    });
-    m_shared->conflict.reset();
-    m_shared->state = TransferState::Running;
-    m_shared->dirty = true;
-    if (m_shared->cancelRequested) {
-        m_cancelled = true;
+    const auto it = index.find(nameKey(name, platform::defaultPathCaseSensitivity(folder)));
+    if (it == index.end())
         return std::nullopt;
-    }
-    return std::exchange(m_shared->answer, std::nullopt);
+    // Taken since the index was read? Then it is still there; gone since? Then the name is free.
+    const QFileInfo fresh(it->absoluteFilePath());
+    if (!existsAt(fresh))
+        return std::nullopt;
+    return fresh;
+}
+
+TransferWorker::Kind TransferWorker::classify(const QFileInfo &source, const QFileInfo &existing)
+{
+    const bool sourceIsFolder = isRealFolder(source);
+    const bool existingIsFolder = isRealFolder(existing);
+    if (sourceIsFolder && existingIsFolder)
+        return Kind::Merge;
+    if (sourceIsFolder != existingIsFolder)
+        return Kind::Clash;
+    if (sizeOf(source) == sizeOf(existing) && modifiedUtcOf(source) == modifiedUtcOf(existing))
+        return Kind::Same;
+    return Kind::Different;
 }
 
 TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
@@ -255,7 +235,6 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
         return {1, existsAt(info) ? sizeOf(info) : 0};
     Counts counts;
     QDirIterator it(info.absoluteFilePath(), kAllEntries, QDirIterator::Subdirectories);
-    int sinceCheck = 0;
     while (it.hasNext()) {
         const QFileInfo entry = it.nextFileInfo();
         if (isLink(entry)) {
@@ -264,13 +243,75 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
             ++counts.files;
             counts.bytes += sizeOf(entry);
         }
-        if (++sinceCheck == 1000) {
-            sinceCheck = 0;
+        if (++m_steps >= 1000) {
+            m_steps = 0;
             if (!checkpoint())
                 break;
         }
     }
     return counts;
+}
+
+void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, const Index &index,
+                          Mode mode)
+{
+    if (++m_steps >= 1000) {
+        m_steps = 0;
+        if (!checkpoint())
+            return;
+    }
+    const auto add = [this](Counts counts, bool written) {
+        m_totals.files += counts.files;
+        m_totals.bytes += counts.bytes;
+        if (written)
+            m_neededBytes += counts.bytes;
+    };
+    // A move into the folder it is already in changes nothing.
+    if (mode != Mode::Copy && samePath(source.absolutePath(), targetFolder)) {
+        add(mode == Mode::Rename ? Counts{1, 0} : countTree(source), false);
+        return;
+    }
+    const std::optional<QFileInfo> existing = find(index, targetFolder, source.fileName());
+    if (!existing) { // new: a move on one volume is one rename, no walk
+        add(mode == Mode::Rename ? Counts{1, 0} : countTree(source), mode != Mode::Rename);
+        return;
+    }
+    switch (classify(source, *existing)) {
+    case Kind::New:
+        break;
+    case Kind::Same:
+        add({1, mode == Mode::Rename ? 0 : sizeOf(source)}, false);
+        ++m_question.sameFiles;
+        return;
+    case Kind::Merge: {
+        ++m_question.mergedFolders;
+        const QString inside = existing->absoluteFilePath();
+        const Index inner = indexOf(inside);
+        for (const QFileInfo &child : childrenOf(source.absoluteFilePath())) {
+            plan(child, inside, inner, mode);
+            if (m_cancelled)
+                return;
+        }
+        return;
+    }
+    case Kind::Clash:
+        add(mode == Mode::Rename ? Counts{1, 0} : countTree(source), mode != Mode::Rename);
+        return;
+    case Kind::Different: {
+        TransferConflict conflict;
+        conflict.source = source.absoluteFilePath();
+        conflict.targetPath = existing->absoluteFilePath();
+        conflict.incoming = sideOf(source);
+        conflict.existing = sideOf(*existing);
+        m_question.files.append(conflict);
+        const bool rename = mode == Mode::Rename;
+        add({1, rename ? 0 : conflict.incoming.size}, false);
+        // "Нові" frees what it replaces (design section 6).
+        if (!rename)
+            m_neededBytes += std::max<qint64>(0, conflict.incoming.size - conflict.existing.size);
+        return;
+    }
+    }
 }
 
 std::optional<TransferProblem> TransferWorker::checkBeforeStart(const QList<Mode> &modes,
@@ -307,7 +348,7 @@ std::optional<TransferProblem> TransferWorker::checkBeforeStart(const QList<Mode
 }
 
 void TransferWorker::processItem(const QFileInfo &source, const QString &targetFolder,
-                                 QString name, Mode mode, int depth)
+                                 const QString &name, Mode mode, int depth, const Index &index)
 {
     if (!checkpoint())
         return;
@@ -316,139 +357,55 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
         addDone(1, 0);
         return;
     }
-    // A move into the folder it is already in changes nothing.
     if (mode != Mode::Copy && samePath(source.absolutePath(), targetFolder)) {
         addDone(mode == Mode::Rename ? 1 : countTree(source).files, 0);
         return;
     }
-
-    const Resolution resolution = resolve(source, targetFolder, name);
-    if (resolution == Resolution::Cancelled)
-        return;
-    if (resolution == Resolution::Skip) {
-        const Counts skipped = mode == Mode::Rename ? Counts{1, 0} : countTree(source);
-        addDone(skipped.files, skipped.bytes);
+    const std::optional<QFileInfo> existing = find(index, targetFolder, name);
+    if (!existing) {
+        write(source, targetFolder, name, mode, depth);
         return;
     }
-
-    if (mode == Mode::Rename) {
-        renameItem(source, targetFolder, name, resolution, depth);
-    } else if (isLink(source)) {
-        copyLink(source, targetFolder, name, mode, resolution == Resolution::Replace, depth);
-    } else if (isFolder(source)) {
-        copyFolder(source, targetFolder, name, mode, resolution == Resolution::Merge, depth);
-    } else {
-        copyFile(source, targetFolder, name, mode, resolution == Resolution::Replace, depth);
+    switch (classify(source, *existing)) {
+    case Kind::New:
+        break;
+    case Kind::Same:
+        sameFile(source, targetFolder, mode);
+        return;
+    case Kind::Merge:
+        mergeFolder(source, targetFolder, existing->absoluteFilePath(), mode, depth);
+        return;
+    case Kind::Clash: // never replaced: the incoming one gets " (2)"
+        bump(&TransferShared::savedAsNumbered);
+        write(source, targetFolder, keepBothName(targetFolder, name, isRealFolder(source)), mode,
+              depth);
+        return;
+    case Kind::Different:
+        m_waiting.append({source, targetFolder, *existing, mode, depth});
+        return;
     }
 }
 
-TransferWorker::Resolution TransferWorker::resolve(const QFileInfo &source,
-                                                   const QString &targetFolder, QString &name)
+void TransferWorker::write(const QFileInfo &source, const QString &targetFolder,
+                           const QString &name, Mode mode, int depth)
 {
-    const bool sourceIsFolder = isRealFolder(source);
-    for (;;) {
-        const QFileInfo existing(QDir(targetFolder).filePath(name));
-        if (!existsAt(existing))
-            return Resolution::Write;
-
-        const bool existingIsFolder = isRealFolder(existing);
-        TransferConflict conflict;
-        conflict.source = source.absoluteFilePath();
-        conflict.targetPath = existing.absoluteFilePath();
-        if (sourceIsFolder && existingIsFolder)
-            conflict.kind = ConflictKind::FolderOnFolder;
-        else if (!sourceIsFolder && !existingIsFolder)
-            conflict.kind = ConflictKind::FileOnFile;
-        else
-            conflict.kind = ConflictKind::FileAndFolder;
-        conflict.incoming = sideOf(source);
-        conflict.existing = sideOf(existing);
-
-        std::optional<ConflictAnswer> answer;
-        if (m_sameFiles && conflict.kind == ConflictKind::FileOnFile) {
-            answer = ConflictAnswer{*m_sameFiles, {}, false, {}}; // the folder's rule
-        } else if (m_sameFiles && conflict.kind == ConflictKind::FolderOnFolder) {
-            answer = ConflictAnswer{ConflictChoice::Merge, {}, false, m_sameFiles};
-        } else if (const auto remembered = m_forAll.find(conflict.kind);
-                   remembered != m_forAll.end()) {
-            answer = remembered->second;
-        } else {
-            answer = ask(conflict);
-        }
-        if (!answer)
-            return Resolution::Cancelled;
-        if (!isConflictChoiceAllowed(conflict.kind, answer->choice))
-            continue; // the queue checks answers; ask again rather than guess
-        if (answer->forAll && answer->choice != ConflictChoice::OtherName)
-            m_forAll[conflict.kind] = *answer;
-
-        switch (answer->choice) {
-        case ConflictChoice::Skip:
-            return Resolution::Skip;
-        case ConflictChoice::Replace:
-            return Resolution::Replace;
-        case ConflictChoice::ReplaceIfNewer:
-            return conflict.incoming.modifiedUtc > conflict.existing.modifiedUtc
-                       ? Resolution::Replace
-                       : Resolution::Skip;
-        case ConflictChoice::KeepBoth:
-            name = keepBothName(targetFolder, name, sourceIsFolder);
-            continue;
-        case ConflictChoice::OtherName:
-            name = answer->otherName;
-            continue; // asks again when that name is taken too
-        case ConflictChoice::Merge:
-            m_mergeRule = answer->sameFiles;
-            return Resolution::Merge;
-        }
-    }
+    if (mode == Mode::Rename)
+        renameNew(source, targetFolder, name, depth);
+    else if (isLink(source))
+        copyLink(source, targetFolder, name, mode, false, depth);
+    else if (isFolder(source))
+        copyFolder(source, targetFolder, name, mode, depth);
+    else
+        copyFile(source, targetFolder, name, mode, false, depth);
 }
 
-void TransferWorker::renameItem(const QFileInfo &source, const QString &targetFolder,
-                                const QString &name, Resolution resolution, int depth)
+void TransferWorker::renameNew(const QFileInfo &source, const QString &targetFolder,
+                               const QString &name, int depth)
 {
-    const QString target = QDir(targetFolder).filePath(name);
     setCurrent(source.absoluteFilePath());
     QString detail;
-    if (resolution == Resolution::Merge) {
-        const std::optional<ConflictChoice> outerRule = std::exchange(m_sameFiles, m_mergeRule);
-        const QFileInfoList children = childrenOf(source.absoluteFilePath());
-        addTotal(children.size() - 1, 0); // the folder counted as one item; now its content
-        for (const QFileInfo &child : children) {
-            processItem(child, target, child.fileName(), Mode::Rename, depth + 1);
-            if (m_cancelled)
-                break;
-        }
-        m_sameFiles = outerRule;
-        if (m_cancelled)
-            return;
-        // Everything inside moved: the emptied folder goes (also a read-only one).
-        if (QDir(source.absoluteFilePath()).isEmpty()
-            && !m_fs->removeFolder(source.absoluteFilePath(), &detail))
-            fail(source, targetFolder, TransferErrorKind::CannotRemoveMovedFolder, detail);
-        if (children.isEmpty())
-            addDone(1, 0);
-        return;
-    }
-    if (resolution == Resolution::Replace) {
-        if (m_fs->replace(source.absoluteFilePath(), target, &detail)) {
-            {
-                const std::lock_guard lock(m_shared->mutex);
-                ++m_shared->copiedFiles;
-            }
-            published(name, depth);
-            addDone(1, 0);
-        } else {
-            fail(source, targetFolder, TransferErrorKind::CannotReplace, detail);
-            addDone(1, 0);
-        }
-        return;
-    }
-    if (m_fs->rename(source.absoluteFilePath(), target, &detail)) {
-        {
-            const std::lock_guard lock(m_shared->mutex);
-            ++m_shared->copiedFiles;
-        }
+    if (m_fs->rename(source.absoluteFilePath(), QDir(targetFolder).filePath(name), &detail)) {
+        bump(&TransferShared::copiedFiles);
         published(name, depth);
         addDone(1, 0);
         return;
@@ -460,44 +417,66 @@ void TransferWorker::renameItem(const QFileInfo &source, const QString &targetFo
     if (isLink(source))
         copyLink(source, targetFolder, name, Mode::CopyThenRemove, false, depth);
     else if (isFolder(source))
-        copyFolder(source, targetFolder, name, Mode::CopyThenRemove, false, depth);
+        copyFolder(source, targetFolder, name, Mode::CopyThenRemove, depth);
     else
         copyFile(source, targetFolder, name, Mode::CopyThenRemove, false, depth);
 }
 
+void TransferWorker::mergeFolder(const QFileInfo &source, const QString &targetFolder,
+                                 const QString &existing, Mode mode, int depth)
+{
+    const Index inner = indexOf(existing);
+    for (const QFileInfo &child : childrenOf(source.absoluteFilePath())) {
+        processItem(child, existing, child.fileName(), mode, depth + 1, inner);
+        if (m_cancelled)
+            return;
+    }
+    if (depth == 0)
+        published(QFileInfo(existing).fileName(), depth);
+    // A move: the source folder goes at the end, when everything in it went (section 5).
+    if (mode != Mode::Copy)
+        m_emptied.append({source.absoluteFilePath(), targetFolder, mode});
+}
+
+void TransferWorker::sameFile(const QFileInfo &source, const QString &targetFolder, Mode mode)
+{
+    const qint64 bytes = mode == Mode::Rename ? 0 : sizeOf(source);
+    if (mode == Mode::Copy) { // nothing to do: it is there already
+        bump(&TransferShared::alreadyThere);
+        addDone(1, bytes);
+        return;
+    }
+    // A move: the same file is there, so the source goes and the file counts as moved.
+    QString detail;
+    if (m_fs->removeFile(source.absoluteFilePath(), &detail))
+        bump(&TransferShared::copiedFiles);
+    else
+        fail(source, targetFolder, TransferErrorKind::CannotRemoveMovedFile, detail);
+    addDone(1, bytes);
+}
+
 void TransferWorker::copyFolder(const QFileInfo &source, const QString &targetFolder,
-                                const QString &name, Mode mode, bool merge, int depth)
+                                const QString &name, Mode mode, int depth)
 {
     const QString target = QDir(targetFolder).filePath(name);
     QString detail;
-    if (!merge && !m_fs->createFolder(target, &detail)) {
+    if (!m_fs->createFolder(target, &detail)) {
         fail(source, targetFolder, TransferErrorKind::CannotCreateFolder, detail);
         const Counts skipped = countTree(source);
         addDone(skipped.files, skipped.bytes);
         return;
     }
-    if (depth == 0 && !merge)
+    if (depth == 0)
         published(name, depth);
-    const std::optional<ConflictChoice> outerRule =
-        merge ? std::exchange(m_sameFiles, m_mergeRule) : m_sameFiles;
-    const QFileInfoList children = childrenOf(source.absoluteFilePath());
-    for (const QFileInfo &child : children) {
-        processItem(child, target, child.fileName(), mode, depth + 1);
+    const Index empty; // a new folder: everything inside is new
+    for (const QFileInfo &child : childrenOf(source.absoluteFilePath())) {
+        processItem(child, target, child.fileName(), mode, depth + 1, empty);
         if (m_cancelled)
             break;
     }
-    m_sameFiles = outerRule;
-    if (!merge)
-        m_fs->copyFolderMetadata(source.absoluteFilePath(), target);
-    if (m_cancelled)
-        return;
-    if (depth == 0 && merge)
-        published(name, depth);
-    // A move: the source folder goes when everything in it went (skipped or failed objects
-    // stay, and so does the folder).
-    if (mode == Mode::CopyThenRemove && QDir(source.absoluteFilePath()).isEmpty()
-        && !m_fs->removeFolder(source.absoluteFilePath(), &detail))
-        fail(source, targetFolder, TransferErrorKind::CannotRemoveSource, detail);
+    m_fs->copyFolderMetadata(source.absoluteFilePath(), target);
+    if (!m_cancelled && mode == Mode::CopyThenRemove)
+        m_emptied.append({source.absoluteFilePath(), targetFolder, mode});
 }
 
 void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFolder,
@@ -616,6 +595,135 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
     if (mode == Mode::CopyThenRemove && !m_fs->removeFile(source.absoluteFilePath(), &detail))
         fail(source, targetFolder, TransferErrorKind::CannotRemoveSource, detail);
     finish();
+}
+
+std::optional<ConflictAnswer> TransferWorker::waitForAnswer()
+{
+    std::unique_lock lock(m_shared->mutex);
+    if (!m_shared->answer && !m_shared->question) {
+        // The counting found no different file, but one turned up since: ask now.
+        TransferQuestion late = m_question;
+        late.files.clear();
+        for (const Waiting &waiting : std::as_const(m_waiting)) {
+            TransferConflict conflict;
+            conflict.source = waiting.source.absoluteFilePath();
+            conflict.targetPath = waiting.existing.absoluteFilePath();
+            conflict.incoming = sideOf(waiting.source);
+            conflict.existing = sideOf(waiting.existing);
+            late.files.append(conflict);
+        }
+        m_question = late;
+        m_shared->question = late;
+    }
+    if (!m_shared->answer.has_value()) {
+        m_shared->state = TransferState::DecisionNeeded; // only the different files are left
+        m_shared->currentFile.clear();
+        m_shared->dirty = true;
+        m_shared->wake.wait(lock, [this] {
+            return m_shared->answer.has_value() || m_shared->cancelRequested;
+        });
+        m_shared->state = TransferState::Running;
+        m_shared->dirty = true;
+    }
+    if (m_shared->cancelRequested) {
+        m_cancelled = true;
+        return std::nullopt;
+    }
+    return std::exchange(m_shared->answer, std::nullopt);
+}
+
+void TransferWorker::settle()
+{
+    const std::optional<ConflictAnswer> answer = waitForAnswer();
+    if (!answer)
+        return;
+    QHash<QString, KeepVersions> rows;
+    if (answer->outcome == ConflictOutcome::PerFile) {
+        for (qsizetype i = 0; i < m_question.files.size() && i < answer->perFile.size(); ++i)
+            rows.insert(m_question.files[i].source, answer->perFile[i]);
+    }
+    for (const Waiting &waiting : std::as_const(m_waiting)) {
+        if (!checkpoint())
+            return;
+        KeepVersions keep;
+        switch (answer->outcome) {
+        case ConflictOutcome::Incoming:
+            keep.incoming = true;
+            break;
+        case ConflictOutcome::Existing:
+            keep.existing = true;
+            break;
+        case ConflictOutcome::Newer: // equal times: nothing is lost by keeping what is there
+            if (modifiedUtcOf(waiting.source) > modifiedUtcOf(waiting.existing))
+                keep.incoming = true;
+            else
+                keep.existing = true;
+            break;
+        case ConflictOutcome::Both:
+            keep.incoming = keep.existing = true;
+            break;
+        case ConflictOutcome::PerFile: // a file not in the list: the existing one stays
+            keep = rows.value(waiting.source.absoluteFilePath());
+            break;
+        }
+        settleOne(waiting, keep);
+    }
+}
+
+void TransferWorker::settleOne(const Waiting &waiting, KeepVersions keep)
+{
+    const QFileInfo &source = waiting.source;
+    const QString name = source.fileName();
+    if (keep.incoming && keep.existing) { // both: the incoming one as "name (2).ext"
+        bump(&TransferShared::savedAsNumbered);
+        write(source, waiting.targetFolder, keepBothName(waiting.targetFolder, name, false),
+              waiting.mode, waiting.depth);
+        return;
+    }
+    if (keep.incoming) { // the new version replaces the existing one (also a read-only one)
+        const QString existingName = waiting.existing.fileName();
+        if (waiting.mode == Mode::Rename) {
+            setCurrent(source.absoluteFilePath());
+            QString detail;
+            if (m_fs->replace(source.absoluteFilePath(), waiting.existing.absoluteFilePath(), &detail)) {
+                bump(&TransferShared::copiedFiles);
+                published(existingName, waiting.depth);
+            } else {
+                fail(source, waiting.targetFolder, TransferErrorKind::CannotReplace, detail);
+            }
+            addDone(1, 0);
+        } else if (isLink(source)) {
+            copyLink(source, waiting.targetFolder, existingName, waiting.mode, true, waiting.depth);
+        } else {
+            copyFile(source, waiting.targetFolder, existingName, waiting.mode, true, waiting.depth);
+        }
+        return;
+    }
+    // The existing version stays. A copy leaves the incoming one alone; a move leaves it in
+    // the source (and its folder with it), counted in the result.
+    bump(waiting.mode == Mode::Copy ? &TransferShared::keptExisting : &TransferShared::leftInSource);
+    addDone(1, waiting.mode == Mode::Rename ? 0 : sizeOf(source));
+}
+
+void TransferWorker::removeEmptiedFolders()
+{
+    for (const Emptied &folder : std::as_const(m_emptied)) {
+        if (!QDir(folder.path).isEmpty())
+            continue; // something stayed in it: counted already (left, skipped or failed)
+        QString detail;
+        if (!m_fs->removeFolder(folder.path, &detail))
+            fail(QFileInfo(folder.path), folder.targetFolder,
+                 folder.mode == Mode::Rename ? TransferErrorKind::CannotRemoveMovedFolder
+                                             : TransferErrorKind::CannotRemoveSource,
+                 detail);
+    }
+}
+
+void TransferWorker::bump(qint64 TransferShared::*counter)
+{
+    const std::lock_guard lock(m_shared->mutex);
+    ++(m_shared.get()->*counter);
+    m_shared->dirty = true;
 }
 
 void TransferWorker::fail(const QFileInfo &source, const QString &targetFolder,
