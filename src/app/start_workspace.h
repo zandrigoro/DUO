@@ -37,6 +37,10 @@ StartFolders parseStartFolders(const QStringList &arguments);
 // never touch the user's state; else "state.json" in the per-user app data folder.
 QString stateFilePath(const StartFolders &folders);
 
+// The file of the history journal (task 018): "history.json" next to the state file; empty
+// (no history file) when there is no state file.
+QString historyFilePath(const QString &stateFile);
+
 // The workspace the window starts with when there is no saved state:
 // left pane shows the home folder, right pane the temporary folder, unless given.
 core::Workspace createStartWorkspace(const StartFolders &folders = {});

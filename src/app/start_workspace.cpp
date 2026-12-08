@@ -98,6 +98,13 @@ QString stateFilePath(const StartFolders &folders)
     return QDir(folder).filePath(QStringLiteral("state.json"));
 }
 
+QString historyFilePath(const QString &stateFile)
+{
+    if (stateFile.isEmpty())
+        return {};
+    return QFileInfo(stateFile).dir().filePath(QStringLiteral("history.json"));
+}
+
 core::Workspace createStartWorkspace(const StartFolders &folders)
 {
     core::Workspace workspace;

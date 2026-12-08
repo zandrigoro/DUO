@@ -7,6 +7,9 @@
 // held down with SendInput too), and check where the folder opened (current tab or new tab);
 // and a tab in the "All tabs" list (a left click there only switches to the tab, the middle
 // button does nothing).
+// Task 018: the popup modes also click places in the history journal (▾ at the address, left
+// and right pane), and the "address-typing" mode types into the address field with real keys
+// (Ctrl+L, a part of a visited path, ↓, Enter; then a typed existing path and Enter).
 
 #include <windows.h>
 
@@ -119,8 +122,51 @@ INPUT keyInput(WORD key, bool up)
     INPUT input{};
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = key;
+    // The scan code too: DUO binds its shortcuts to physical keys.
+    input.ki.wScan = static_cast<WORD>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
     input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    if (key == VK_UP || key == VK_DOWN || key == VK_LEFT || key == VK_RIGHT)
+        input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
     return input;
+}
+
+void pressKey(WORD key)
+{
+    INPUT both[] = {keyInput(key, false), keyInput(key, true)};
+    SendInput(2, both, sizeof(INPUT));
+    Sleep(60);
+}
+
+// "ctrl-l", "down", "enter", or "text <characters>" (UTF-8).
+void injectKeys(const std::string &what)
+{
+    if (what == "ctrl-l") {
+        INPUT keys[] = {keyInput(VK_CONTROL, false), keyInput('L', false), keyInput('L', true),
+                        keyInput(VK_CONTROL, true)};
+        SendInput(4, keys, sizeof(INPUT));
+        Sleep(150);
+    } else if (what == "down") {
+        pressKey(VK_DOWN);
+    } else if (what == "enter") {
+        pressKey(VK_RETURN);
+    } else if (what.rfind("text ", 0) == 0) {
+        const std::string text = what.substr(5);
+        const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                                             nullptr, 0);
+        std::wstring wide(static_cast<std::size_t>(size), L' ');
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
+        for (const wchar_t c : wide) {
+            INPUT chars[2]{};
+            for (int i = 0; i < 2; ++i) {
+                chars[i].type = INPUT_KEYBOARD;
+                chars[i].ki.wScan = static_cast<WORD>(c);
+                chars[i].ki.dwFlags = KEYEVENTF_UNICODE | (i == 1 ? KEYEVENTF_KEYUP : 0);
+            }
+            SendInput(2, chars, sizeof(INPUT));
+            Sleep(30);
+        }
+        Sleep(100);
+    }
 }
 
 void injectPopup(const PopupMode &mode, int x, int y)
@@ -203,9 +249,10 @@ int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const
         const std::vector<Line> lines = readLog(log);
         std::size_t targets = 0;
         // "target <case> x y": a click of the mode; "plain <case> x y": a plain left click;
-        // "key <case>": the Esc key.
+        // "key <case>": the Esc key; "keys <step> <what>": keys typed (injectKeys).
         for (const Line &line : lines) {
-            if (line.name != "target" && line.name != "plain" && line.name != "key")
+            if (line.name != "target" && line.name != "plain" && line.name != "key"
+                && line.name != "keys")
                 continue;
             if (++targets <= handled)
                 continue;
@@ -220,7 +267,15 @@ int runDuo(const fs::path &exe, const fs::path &work, const fs::path &log, const
             if (data.hwnd && line.name == "target" && caseName.find("-second") == std::string::npos)
                 SetForegroundWindow(data.hwnd);
             Sleep(50);
-            if (line.name == "target") {
+            if (line.name == "keys") {
+                // "<step> <what>": what follows the step name (not "x y").
+                const std::size_t space = line.rest.find(' ');
+                const std::string what =
+                    space == std::string::npos ? std::string() : line.rest.substr(space + 1);
+                if (data.hwnd)
+                    SetForegroundWindow(data.hwnd);
+                injectKeys(what);
+            } else if (line.name == "target") {
                 inject(x, y);
             } else if (line.name == "plain") {
                 SetCursorPos(x, y);
@@ -305,6 +360,25 @@ int runPopupMode(const fs::path &exe, const fs::path &work, const fs::path &log,
         });
 }
 
+// The address typing script (task 018). Result lines: "typing-list listed first target focus
+// field", "typing-down-enter went folder ...", "typing-typed-path went folder ... list closed".
+int runTypingMode(const fs::path &exe, const fs::path &work, const fs::path &log)
+{
+    return runDuo(
+        exe, work, log, "address-typing", L"typing", [](int, int) {},
+        [](const std::string &rest) {
+            std::istringstream in(rest);
+            std::string name, outcome;
+            in >> name >> outcome;
+            if (name == "typing-list")
+                return outcome == "listed" && rest.find(" first target ") != std::string::npos
+                       && rest.find(" focus field") != std::string::npos;
+            if (name == "typing-typed-path")
+                return outcome == "went" && rest.find(" list closed") != std::string::npos;
+            return outcome == "went";
+        });
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t **argv)
@@ -359,6 +433,15 @@ int wmain(int argc, wchar_t **argv)
             continue;
         const fs::path log = work / (std::wstring(name.begin(), name.end()) + L".log");
         const int wrong = runPopupMode(exe, folder, log, mode);
+        failures += wrong < 0 ? 1 : wrong;
+        if (!keepLogs && wrong == 0) {
+            std::error_code ignored;
+            fs::remove(log, ignored);
+        }
+    }
+    if (only.empty() || only == L"address-typing") {
+        const fs::path log = work / L"address-typing.log";
+        const int wrong = runTypingMode(exe, folder, log);
         failures += wrong < 0 ? 1 : wrong;
         if (!keepLogs && wrong == 0) {
             std::error_code ignored;

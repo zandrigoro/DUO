@@ -7,10 +7,11 @@
 #include <QPainter>
 #include <QScreen>
 #include <QScrollBar>
-#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 #include <algorithm>
+
+#include "name_path_delegate.h"
 
 namespace duo::app {
 
@@ -18,52 +19,7 @@ namespace {
 
 constexpr int kMaxRows = 20;
 constexpr int kMinimumWidth = 220;  // logical pixels
-constexpr int kPathGap = 16;        // between the name and the path
-
-// The name drawn by the style as in the address drop-down (bold for the active tab), then the
-// path in a quieter colour, elided in the middle.
-class TabDelegate : public QStyledItemDelegate
-{
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-
-protected:
-    void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
-    {
-        QStyledItemDelegate::initStyleOption(option, index);
-        if (index.data(core::TabListModel::IsActiveRole).toBool())
-            option->font.setBold(true);
-    }
-
-public:
-    void paint(QPainter *painter, const QStyleOptionViewItem &option,
-               const QModelIndex &index) const override
-    {
-        QStyleOptionViewItem item = option;
-        initStyleOption(&item, index);
-        const QFontMetrics nameMetrics(item.font);
-        const int nameWidth = std::min(nameMetrics.horizontalAdvance(item.text) + 2,
-                                       option.rect.width() / 2);
-        const QString name = item.text;
-        // The style draws the row (hover, selection) and the name in its own colours.
-        item.text = nameMetrics.elidedText(name, Qt::ElideMiddle, nameWidth);
-        const QWidget *widget = option.widget;
-        QStyle *style = widget ? widget->style() : QApplication::style();
-        style->drawControl(QStyle::CE_ItemViewItem, &item, painter, widget);
-
-        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &item, widget);
-        const QRect pathRect(textRect.left() + nameWidth + kPathGap, textRect.top(),
-                             std::max(0, textRect.right() - textRect.left() - nameWidth - kPathGap),
-                             textRect.height());
-        const QString path = index.data(core::TabListModel::PathRole).toString();
-        painter->save();
-        painter->setFont(option.font);
-        painter->setPen(option.palette.color(QPalette::PlaceholderText));
-        painter->drawText(pathRect, Qt::AlignLeft | Qt::AlignVCenter,
-                          option.fontMetrics.elidedText(path, Qt::ElideMiddle, pathRect.width()));
-        painter->restore();
-    }
-};
+constexpr int kPathGap = NamePathDelegate::kPathGap;
 
 } // namespace
 
@@ -84,7 +40,9 @@ TabListPopup::TabListPopup(std::unique_ptr<core::TabListModel> tabs, QWidget *pa
     m_search->setVisible(m_tabs->showsSearchField());
     m_list = new QListView(this);
     m_list->setModel(m_tabs.get());
-    m_list->setItemDelegate(new TabDelegate(m_list));
+    // The name (bold for the active tab), then the path in a quieter colour.
+    m_list->setItemDelegate(new NamePathDelegate(core::TabListModel::PathRole,
+                                                 core::TabListModel::IsActiveRole, nullptr, m_list));
     m_list->setUniformItemSizes(true);
     m_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);

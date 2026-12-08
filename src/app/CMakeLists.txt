@@ -1,5 +1,7 @@
 qt_add_executable(duo
     main.cpp
+    after_first_paint.h
+    after_first_paint.cpp
     address_field.h
     address_field.cpp
     cell_pixmap_cache.h
@@ -10,8 +12,14 @@ qt_add_executable(duo
     font_warmup.cpp
     file_list_view.h
     file_list_view.cpp
+    drop_arrow_button.h
+    drop_arrow_button.cpp
     folder_popup.h
     folder_popup.cpp
+    history_popup.h
+    history_popup.cpp
+    name_path_delegate.h
+    name_path_delegate.cpp
     popup_replay.cpp
     popup_replay.h
     folder_tree_view.h

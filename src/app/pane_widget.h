@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QWidget>
 
+#include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/navigation/pane_navigator.h"
@@ -26,6 +27,7 @@ class FileListView;
 class FolderPopup;
 class NavigationButton;
 class FolderTreeView;
+class HistoryPopup;
 class IconListView;
 class RefreshButton;
 class TabBar;
@@ -35,7 +37,7 @@ class ViewModeButton;
 
 // One pane: the labelled placeholder part "Places | Mine", the tab row (TabBar and the ▾
 // "All tabs" button), the navigation row (tree
-// toggle ☷, back ←, forward →, up ↑, the address field), the folder tree (when shown) and the file list of the active tab
+// toggle ☷, back ←, forward →, up ↑, the address field and ▾ "History"), the folder tree (when shown) and the file list of the active tab
 // (table or icons, one model) side by side in a splitter, and the pane status bar with the
 // refresh button (■ Stop during a long read) and the view mode button. Above the list, a thin
 // bar says when the shown folder vanished and its parent was opened.
@@ -47,7 +49,7 @@ class PaneWidget : public QWidget
 
 public:
     PaneWidget(core::WindowLayoutState &state, core::PaneList &list, core::PaneTree &tree,
-               QWidget *parent = nullptr);
+               core::HistoryStore &history, QWidget *parent = nullptr);
 
     FileListView *listView() const { return m_listView; }
     IconListView *iconView() const { return m_iconView; }
@@ -70,6 +72,11 @@ public:
     QToolButton *allTabsButton() const { return m_allTabsButton; }
     // The open "All tabs" list, or nullptr.
     TabListPopup *tabListPopup() const;
+    // ▾ at the right edge of the address field, and the history journal it opens (or nullptr).
+    QToolButton *historyButton() const { return m_historyButton; }
+    HistoryPopup *historyPopup() const;
+    // The history list under the address field while a path is typed in it, or nullptr.
+    HistoryPopup *typingList() const;
 
     // A tab key (Ctrl+N, Ctrl+W, ...) for this pane.
     void runTabAction(TabAction action);
@@ -78,6 +85,8 @@ public:
     QMenu *showTabMenu(int index, const QPoint &globalPosition);
     // The "All tabs" list under the ▾ button.
     void showAllTabs();
+    // The history journal under the address field (the ▾ button at its right edge).
+    void showHistory();
 
     // Reads the state again and updates the texts and the active border.
     void refresh();
@@ -115,6 +124,13 @@ private:
     void refreshTabs();
     // Opens a folder where `openIn` says.
     void openPath(const QString &path, OpenIn openIn);
+    // Opens a place of the history journal where `openIn` says (a vanished folder: its parent).
+    void openHistoryPlace(const QString &path, OpenIn openIn);
+    // The standard Yes / No question, then the journal and its file are cleared.
+    void askClearHistory();
+    // The list under the address field follows the typed text.
+    void updateTypingList(const QString &text);
+    void closeTypingList();
     QLabel *addPart(QLayout *layout, int stretch = 0);
     bool isActive() const;
     QString sideName() const;
@@ -122,6 +138,7 @@ private:
     core::WindowLayoutState &m_state;
     core::PaneList &m_list;
     core::PaneTree &m_tree;
+    core::HistoryStore &m_history;
     core::PaneSide m_side;
     core::PaneNavigator m_navigator;
     QLabel *m_places = nullptr;
@@ -136,6 +153,9 @@ private:
     NavigationButton *m_forwardButton = nullptr;
     NavigationButton *m_upButton = nullptr;
     AddressField *m_address = nullptr;
+    QToolButton *m_historyButton = nullptr;
+    QPointer<HistoryPopup> m_historyPopup;
+    QPointer<HistoryPopup> m_typingList;
     QPointer<FolderPopup> m_folderPopup;
     int m_closedPopup = -1; // segment index, or kOverflowPopup
     QElapsedTimer m_popupClosedClock;
