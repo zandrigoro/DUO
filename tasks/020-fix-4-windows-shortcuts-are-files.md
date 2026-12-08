@@ -1,6 +1,6 @@
 # 020-fix-4: Windows shortcut files (.lnk) must be copied as files
 
-Status: open
+Status: done (PR #55, CI green on 3 OS at ce0dc13 and c51b0f9)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Problem

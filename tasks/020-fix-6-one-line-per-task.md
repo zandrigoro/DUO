@@ -1,0 +1,66 @@
+# 020-fix-6: one line per task
+
+Status: open
+Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
+
+## Why
+020-fix-4 and 020-fix-5 are good: CI is green on Windows, Linux and macOS (head c51b0f9). The `.lnk` tests skip only on Linux and macOS, with a true reason.
+
+The author tried fix-5 by hand at 785×597. The panel is calmer, but it still spends lines on little:
+```
+Передачі                                                    ×
+Переміщення · 67 об'єктів → C:\Users\AZ
+[====                    ]
+6 з 67 об'єктів
+[Скасувати]
+  (decision card)
+```
+His proposals (2026-12-08), which the manager accepts:
+1. Drop the "Передачі" title line.
+2. Put the progress into the task's line.
+3. Put "Скасувати" on the same line.
+
+## Scope
+
+### 1. No title line
+- The panel has no header row. To hide it, the user can:
+  - click a small painted **⌄** at the right edge of the panel, on the first task's line (tooltip "Сховати панель"). It is a chevron, not ×, so it cannot be read as "cancel this task";
+  - click the status-bar block again (as now);
+  - press Escape while the focus is in the panel.
+- "Скасувати все" (only while two or more tasks are active) sits just left of the ⌄, on the same first line.
+
+### 2. One line per task
+- The task line reads, for example:
+  ```
+  Переміщення · 6 з 67 об'єктів → C:\Users\AZ        [Пауза] [Скасувати]
+  ```
+  - While counting: "Копіювання · рахую… → …".
+  - When finished: "Скопійовано 21 з 22 файлів → …".
+- The task's own buttons (Пауза/Продовжити, Скасувати, Вгору, Повторити, Прибрати, Показати) follow the text on the same line, inside the same limited row width as in fix-5. They are not at the window's far edge.
+- Under the line, the thin bar. To its right, in small grey text, what only a long copy needs: "2,6 МБ з 3,5 МБ · 4,8 МБ/с · ще 1 хв". Leave out the parts that do not apply, for example bytes on a same-volume move.
+- The current file is no longer a separate line. It is the tooltip of the task line.
+- Failed files ("Не вдалося: 2 файли", the reasons, "Повторити невдалі") and the decision card stay below, as now.
+- When the window is too narrow for the text and the buttons, the path is shortened in the middle (as in the address bar). The buttons never wrap or hide.
+
+### 3. Same rules as before
+Auto-open on a decision, auto-close, the result in the status-bar block, the primary choice first, and the check box unchecked by default: all unchanged.
+
+## Acceptance criteria
+1. In the author's case (a move of 67 objects waiting for a decision, 785×597), the panel uses **at least 3 lines fewer** than in fix-5. The probe log prints the panel height before and after, and checks that the decision row is in view.
+2. Screenshots in `docs/screenshots/020/`, light and dark, at 780×560 and about 1900 px wide: `8-decision-opened` again, plus `11-one-line-running` (two tasks running, one paused, "Скасувати все" visible) and `12-narrow-path-shortened`.
+3. New and changed strings in `duo_uk.ts` with plural forms; 0 unfinished.
+4. resize-probe: no worse than in fix-5.
+5. CI green on Windows, Linux and macOS: 0 "not ok", 0 warnings, no new SKIP.
+6. A section "020-fix-6" in `reports/020.md`.
+
+## How to verify
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+Then the probes and the PR checks, reading each job log.
+
+## Manual checks for the author (after this fix)
+1. Move a folder back over its copy (F6). Expected: one line "Переміщення · N з M … [Скасувати]", the bar, then the question, and no "Передачі" line.
+2. Hide the panel with ⌄, then with Escape. Expected: both work.
