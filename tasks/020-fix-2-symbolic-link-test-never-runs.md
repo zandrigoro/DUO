@@ -1,6 +1,6 @@
 # 020-fix-2: the symbolic link test never runs
 
-Status: open
+Status: done (PR #55, CI green on 3 OS at f5bb9e1, link test runs everywhere)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Problem
