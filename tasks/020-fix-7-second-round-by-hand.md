@@ -9,16 +9,16 @@ Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no 
 ## Problem 1: Merge for all still asks about every file inside
 Folder "1" (50 files) is copied A → B. Then it is copied again. The card asks about folder "1"; the author ticks "Для всіх у цьому завданні" and clicks "Об'єднати". A new question then comes for the first file inside, and so on. He had already said what to do with the folder, so this question is a surprise.
 
-**Required:** choosing "Об'єднати" asks **in the same card, in the same step**, what to do with same-name files inside. The card does not close and reopen.
-- After "Об'єднати", the card's line changes to: "Однакові файли всередині:" [Замінити] [Залишити новіший] [Зберегти обидва] [Пропустити] [Питати про кожен]. The primary is "Залишити новіший". There is also a small "← Назад" to go back to the folder choices.
-- The file choice applies to **every file conflict inside this merged folder**, nested folders included.
-  - When "Для всіх у цьому завданні" was ticked, it applies to every merge in the task. The folder choice and the file choice are both remembered.
-  - "Питати про кожен" keeps today's behaviour.
-- A file-and-folder conflict inside a merge (a file where a folder is, or the reverse) still asks; it has no safe default.
+**Required (author, 2026-12-08: "one question, not two"):** folders are **merged without a question**, as Explorer and Total Commander do. Only real file conflicts ask.
+- Folder on folder: no card. The content goes into the existing folder.
+- The first same-name **file** inside asks with the file card. A small grey line on the card gives the context: "у папці «1», що об'єднується". "Для всіх у цьому завданні" then covers every later file conflict, so one answer is enough for the whole folder.
+- When there is no same-name file at all, the copy finishes with **no question**.
+- A file-and-folder conflict (a file where a folder is, or the reverse) still asks; it has no safe default.
+- The folder choices "Зберегти обидва" and "Інше ім'я…" for a whole folder are dropped from the conflict flow. To copy a folder next to an existing one under another name, the user will use "Copy as…" (task 023). Remove `ConflictKind::FolderOnFolder` from the UI; Core may keep it for later.
 - Tests:
-  - the author's case: one answer (Merge + Keep the newer, for all) and no further question for 50 files, nested folders included;
-  - Merge + "ask for each": asks per file, as today;
-  - Back returns to the folder choices.
+  - the author's case: copy folder "1" (50 files, some nested) twice. The second time there is exactly **one** question. The answer is Keep the newer, for all, and no other question follows.
+  - Two folders with no same-name files merge with **no** question.
+  - A file-and-folder conflict inside still asks.
 
 ## Problem 2: F5 pressed 8 times starts 8 identical copies
 The author pressed F5 eight times on the same selection and got eight copy tasks of the same 371 files into the same folder. They ran over each other: dozens of "Не вдалося замінити наявний файл (Access is denied.)" failures, because one task held a file that another task was replacing.
@@ -72,7 +72,7 @@ The reasons are open by default (020-fix-3), and nobody needs to fold them.
 ## Acceptance criteria
 1. Problems 1–6 fixed as described, each with a test or a probe check (PASS lines as in fix-5 and fix-6).
 2. Screenshots, light and dark, 780×560 and wide:
-   - `14-merge-second-step` (the card after "Об'єднати");
+   - `14-file-card-in-merge` (the one file card, with "у папці «1», що об'єднується");
    - `15-already-queued` (the status message);
    - `16-failed-no-buttons` (a failed row without "Прибрати" and "Сховати причини").
    Older screenshots that no longer match are taken again.
@@ -90,7 +90,7 @@ ctest --test-dir build -C Release --output-on-failure
 Then the probes and the PR checks, reading each job log.
 
 ## Manual checks for the author (after this fix)
-1. Copy a folder with many files twice (F5). The second time, tick "Для всіх", choose "Об'єднати", then "Залишити новіший". Expected: no more questions.
+1. Copy a folder with many files twice (F5). The second time: no question about the folder; one question about a file. Tick "Для всіх" and choose "Залишити новіший". Expected: no more questions.
 2. Press F5 several times quickly. Expected: one task; the status bar says it is already in the queue.
-3. Move a folder (F6) onto a folder of the same name in the other pane, with Merge. Expected: the source folder is gone, no error.
+3. Move a folder (F6) onto a folder of the same name in the other pane. Expected: the source folder is gone, no error.
 4. Cause a failure, look at it, hide the panel with ⌄. Expected: the failed task is gone, and the status bar is calm again.

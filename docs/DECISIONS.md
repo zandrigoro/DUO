@@ -35,3 +35,5 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 2026-12-08 Address tooltip (author): the address field shows the full native path as a tooltip **always**, also when every segment is visible (replaces the 019 rule "only when segments are hidden"). Not in edit mode. Task 020-fix-6.
 
 2026-12-08 Conflict wording (author): the choice "Замінити, якщо новіший" is labelled **"Залишити новіший"** (same action: replace only if the incoming file is newer, else keep the existing one), with a tooltip that says so. Task 020-fix-6.
+
+2026-12-08 Folder conflicts (author): a folder that already exists in the target is **merged without a question**; only same-name files ask (one card, with "for all in this task"). File-and-folder conflicts still ask. Whole-folder "keep both / other name" leaves the conflict flow (use "Copy as…", task 023). Task 020-fix-7.
