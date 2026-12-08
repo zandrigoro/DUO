@@ -1,6 +1,6 @@
 # 020-fix-5: a calmer transfers panel
 
-Status: open
+Status: done (PR #55, CI green on 3 OS at c51b0f9)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request. Do it after 020-fix-4, in the same session.
 
 ## Why
