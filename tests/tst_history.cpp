@@ -89,6 +89,15 @@ struct Panes
         journal.recordPlacesOf(*right);
     }
 
+    // Both panes show their folder, so both have recorded it. With the same folder in both
+    // panes the journal has one entry after the first pane, and the second pane's visit still
+    // notifies (the time changes): wait for both before counting notifications.
+    bool bothShown() const
+    {
+        return left->status() == PaneList::Status::Ready
+               && right->status() == PaneList::Status::Ready;
+    }
+
     WindowLayoutState state;
     ListSettings settings;
     FolderSourceRegistry registry;
@@ -134,6 +143,7 @@ private slots:
         PaneNavigator rightNavigator(panes.state, *panes.right);
         QTRY_COMPARE(panes.left->status(), PaneList::Status::Ready);
         QTRY_COMPARE(panes.right->status(), PaneList::Status::Ready);
+        QTRY_VERIFY(panes.bothShown());
         QTRY_COMPARE(panes.journal.count(), 1); // both panes show the same folder: one entry
         QSignalSpy changed(&panes.journal, &HistoryJournal::changed);
 
@@ -188,6 +198,7 @@ private slots:
         Panes panes(Workspace{QUuid::createUuid(), QStringLiteral("w"), paneWith({dir.path()}),
                               paneWith({dir.path()})});
         PaneNavigator navigator(panes.state, *panes.left);
+        QTRY_VERIFY(panes.bothShown());
         QTRY_COMPARE(panes.journal.count(), 1);
         QSignalSpy changed(&panes.journal, &HistoryJournal::changed);
         QCOMPARE(navigator.navigateToTypedPath(dir.filePath(QStringLiteral("nothing-here"))),
@@ -202,6 +213,7 @@ private slots:
         QTemporaryDir dir;
         Panes panes(Workspace{QUuid::createUuid(), QStringLiteral("w"), paneWith({dir.path()}),
                               paneWith({dir.path()})});
+        QTRY_VERIFY(panes.bothShown());
         QTRY_COMPARE(panes.journal.count(), 1);
         // A move in the tab to a folder that is not there shows the reason only.
         panes.state.navigateActiveTab(PaneSide::Left,
@@ -219,6 +231,7 @@ private slots:
         Panes panes(Workspace{QUuid::createUuid(), QStringLiteral("w"),
                               paneWith({dir.path(), folder}), paneWith({dir.path()})});
         QTRY_COMPARE(panes.left->status(), PaneList::Status::Ready);
+        QTRY_VERIFY(panes.bothShown());
         QTRY_COMPARE(panes.journal.count(), 1);
         bool driveThere = false;
         panes.left->setVolumeChecks(VolumeChecks{[&](const QString &) { return driveThere; },
@@ -243,6 +256,7 @@ private slots:
                               paneWith({dir.path()})});
         QTRY_COMPARE(panes.left->folderPath(), QDir::cleanPath(dir.path()));
         QTRY_COMPARE(panes.left->status(), PaneList::Status::Ready);
+        QTRY_VERIFY(panes.bothShown());
         QTRY_COMPARE(panes.journal.count(), 1);
         QCOMPARE(topPath(panes.journal), native(dir.path()));
     }
@@ -256,6 +270,7 @@ private slots:
         Panes panes(Workspace{QUuid::createUuid(), QStringLiteral("w"), paneWith({dir.path()}),
                               paneWith({dir.path()})});
         PaneNavigator navigator(panes.state, *panes.left);
+        QTRY_VERIFY(panes.bothShown());
         QTRY_COMPARE(panes.journal.count(), 1);
         navigator.openFolder(gone);
         QTRY_COMPARE(topPath(panes.journal), native(gone));
