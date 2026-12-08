@@ -35,6 +35,19 @@ inline bool runWindowsCommand(const QStringList &arguments)
            && process.exitCode() == 0;
 }
 
+// Windows: the read-only attribute of a file or folder, as "attrib" shows it.
+inline bool hasWindowsReadOnlyAttribute(const QString &path)
+{
+    QProcess process;
+    const QString native = QDir::toNativeSeparators(path);
+    process.start(QStringLiteral("cmd.exe"), {QStringLiteral("/c"), QStringLiteral("attrib"), native});
+    if (!process.waitForFinished(10000))
+        return false;
+    const QString out = QString::fromLocal8Bit(process.readAllStandardOutput());
+    const qsizetype at = out.indexOf(native, 0, Qt::CaseInsensitive);
+    return at > 0 && out.left(at).contains(QLatin1Char('R'));
+}
+
 // Creates a symbolic link at `link` pointing to `target` (which may not exist).
 // On Windows: a directory symbolic link (needs Developer Mode or admin rights; CI runners
 // have them). Returns false when the OS does not let us create it.

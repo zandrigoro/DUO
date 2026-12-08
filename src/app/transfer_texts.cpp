@@ -348,11 +348,31 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("The file changed while it was copied");
     case TransferErrorKind::CannotRemoveSource:
         return tr("Copied, but the original could not be removed");
+    case TransferErrorKind::CannotRemoveMovedFolder:
+        return tr("Moved, but the source folder could not be removed");
     }
     return {};
 }
 
-QString TransferTexts::choice(core::ConflictChoice choice)
+QString TransferTexts::sameFilesRule(std::optional<core::ConflictChoice> rule)
+{
+    if (!rule)
+        return tr("Ask about each");
+    switch (*rule) {
+    case core::ConflictChoice::ReplaceIfNewer:
+        return tr("Keep the newer ones");
+    case core::ConflictChoice::Replace:
+        return tr("Replace");
+    case core::ConflictChoice::Skip:
+        return tr("Skip");
+    case core::ConflictChoice::KeepBoth:
+        return tr("Keep both");
+    default:
+        return {};
+    }
+}
+
+QString TransferTexts::choice(core::ConflictChoice choice, bool folders)
 {
     using core::ConflictChoice;
     switch (choice) {
@@ -363,7 +383,7 @@ QString TransferTexts::choice(core::ConflictChoice choice)
     case ConflictChoice::ReplaceIfNewer:
         return tr("Keep the newer");
     case ConflictChoice::KeepBoth:
-        return tr("Keep both");
+        return folders ? tr("Keep both", "two folders") : tr("Keep both");
     case ConflictChoice::OtherName:
         return tr("Other name…");
     case ConflictChoice::Merge:

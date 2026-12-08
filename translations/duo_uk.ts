@@ -12,27 +12,59 @@
 <context>
     <name>duo::app::DecisionCard</name>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="90"/>
+        <location filename="../src/app/transfers_panel.cpp" line="97"/>
+        <source>Folder “%1” is already in the target folder</source>
+        <translation>Папка «%1» вже є в цільовій папці</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfers_panel.cpp" line="99"/>
+        <source>same-name files inside: %1</source>
+        <translation>однакових файлів усередині: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfers_panel.cpp" line="100"/>
+        <source>counting…</source>
+        <translation>рахую…</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfers_panel.cpp" line="116"/>
         <source>“%1” is already in the target folder</source>
         <translation>«%1» вже є в цільовій папці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="127"/>
+        <location filename="../src/app/transfers_panel.cpp" line="153"/>
         <source>New:</source>
         <translation>Нове:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="128"/>
+        <location filename="../src/app/transfers_panel.cpp" line="153"/>
+        <source>New:</source>
+        <comment>a folder</comment>
+        <translation>Нова:</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfers_panel.cpp" line="155"/>
         <source>Existing:</source>
         <translation>Наявне:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="149"/>
+        <location filename="../src/app/transfers_panel.cpp" line="155"/>
+        <source>Existing:</source>
+        <comment>a folder</comment>
+        <translation>Наявна:</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfers_panel.cpp" line="181"/>
+        <source>Same-name files:</source>
+        <translation>Однакові файли:</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfers_panel.cpp" line="199"/>
         <source>For all in this task</source>
         <translation>Для всіх у цьому завданні</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="181"/>
+        <location filename="../src/app/transfers_panel.cpp" line="231"/>
         <source>OK</source>
         <translation>OK</translation>
     </message>
@@ -176,130 +208,141 @@
     <name>duo::app::MainWindow</name>
     <message>
         <location filename="../src/app/main_window.cpp" line="56"/>
-        <location filename="../src/app/main_window.cpp" line="346"/>
+        <location filename="../src/app/main_window.cpp" line="367"/>
         <source>DUO</source>
         <translation>DUO</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="116"/>
+        <location filename="../src/app/main_window.cpp" line="118"/>
         <source>Menu</source>
         <translation>Меню</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="123"/>
+        <location filename="../src/app/main_window.cpp" line="125"/>
         <source>Switch between side by side and one above the other</source>
         <translation>Перемкнути: поруч або одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="133"/>
+        <location filename="../src/app/main_window.cpp" line="135"/>
         <source>Show only the active pane</source>
         <translation>Показати лише активну панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="434"/>
+        <location filename="../src/app/main_window.cpp" line="455"/>
         <source>Side by side</source>
         <translation>Поруч</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="138"/>
+        <location filename="../src/app/main_window.cpp" line="140"/>
         <source>Swap</source>
         <translation>Обмін</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="117"/>
+        <location filename="../src/app/main_window.cpp" line="119"/>
         <source>Search commands</source>
         <translation>Пошук команд</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="139"/>
+        <location filename="../src/app/main_window.cpp" line="141"/>
         <source>Exchange the content of the two panes</source>
         <translation>Поміняти вміст двох панелей місцями</translation>
     </message>
     <message>
         <location filename="../src/app/history_probe.cpp" line="503"/>
-        <location filename="../src/app/main_window.cpp" line="146"/>
+        <location filename="../src/app/main_window.cpp" line="148"/>
         <source>Settings</source>
         <translation>Налаштування</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="168"/>
+        <location filename="../src/app/main_window.cpp" line="170"/>
         <source>As in the system</source>
         <translation>Як у системі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="169"/>
+        <location filename="../src/app/main_window.cpp" line="171"/>
         <source>Light</source>
         <translation>Світла</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="170"/>
+        <location filename="../src/app/main_window.cpp" line="172"/>
         <source>Dark</source>
         <translation>Темна</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="173"/>
+        <location filename="../src/app/main_window.cpp" line="175"/>
         <source>Show hidden</source>
         <translation>Показувати приховані</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="175"/>
+        <location filename="../src/app/main_window.cpp" line="177"/>
         <source>Show hidden and system objects in both panes</source>
         <translation>Показувати приховані та системні об&apos;єкти в обох панелях</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="180"/>
+        <location filename="../src/app/main_window.cpp" line="182"/>
         <source>Save history</source>
         <translation>Зберігати історію</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="182"/>
+        <location filename="../src/app/main_window.cpp" line="184"/>
         <source>Keep the visited places and the closed tabs between runs</source>
         <translation>Зберігати відвідані місця й закриті вкладки між запусками</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="186"/>
+        <location filename="../src/app/main_window.cpp" line="188"/>
         <source>History cleared and no longer saved</source>
         <translation>Історію очищено, вона більше не зберігається</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="199"/>
+        <location filename="../src/app/main_window.cpp" line="201"/>
         <source>Action bar (acts on the active pane)</source>
         <translation>Панель дій (діє на активну панель)</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="260"/>
+        <location filename="../src/app/main_window.cpp" line="262"/>
         <source>Open another folder in the other pane</source>
         <translation>Відкрийте іншу папку в другій панелі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="346"/>
+        <location filename="../src/app/main_window.cpp" line="276"/>
+        <location filename="../src/app/transfer_probe.cpp" line="932"/>
+        <source>This copy is already in the queue</source>
+        <translation>Це копіювання вже в черзі</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="277"/>
+        <source>This move is already in the queue</source>
+        <translation>Це переміщення вже в черзі</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="367"/>
         <source>Transfers are running</source>
         <translation>Передачі тривають</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="348"/>
+        <location filename="../src/app/main_window.cpp" line="369"/>
         <source>Wait</source>
         <translation>Дочекатися</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="349"/>
+        <location filename="../src/app/main_window.cpp" line="370"/>
         <source>Cancel and exit</source>
         <translation>Скасувати й вийти</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="434"/>
+        <location filename="../src/app/main_window.cpp" line="455"/>
         <source>One above the other</source>
         <translation>Одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="131"/>
-        <location filename="../src/app/transfer_probe.cpp" line="499"/>
+        <location filename="../src/app/main_window.cpp" line="133"/>
+        <location filename="../src/app/transfer_probe.cpp" line="503"/>
         <source>One pane</source>
         <translation>Одна панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="222"/>
-        <location filename="../src/app/main_window.cpp" line="364"/>
+        <location filename="../src/app/main_window.cpp" line="224"/>
+        <location filename="../src/app/main_window.cpp" line="385"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
@@ -549,62 +592,42 @@
 <context>
     <name>duo::app::TransferRow</name>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="290"/>
+        <location filename="../src/app/transfers_panel.cpp" line="340"/>
         <source>Up</source>
         <translation>Вгору</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="288"/>
-        <location filename="../src/app/transfers_panel.cpp" line="430"/>
+        <location filename="../src/app/transfers_panel.cpp" line="338"/>
+        <location filename="../src/app/transfers_panel.cpp" line="473"/>
         <source>Pause</source>
         <translation>Пауза</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="291"/>
+        <location filename="../src/app/transfers_panel.cpp" line="341"/>
         <source>Retry</source>
         <translation>Повторити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="294"/>
+        <location filename="../src/app/transfer_probe.cpp" line="639"/>
+        <location filename="../src/app/transfers_panel.cpp" line="342"/>
         <source>Show</source>
         <translation>Показати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="289"/>
+        <location filename="../src/app/transfers_panel.cpp" line="339"/>
         <source>Cancel</source>
         <translation>Скасувати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="293"/>
-        <source>Remove this task from the list</source>
-        <translation>Прибрати це завдання зі списку</translation>
-    </message>
-    <message>
-        <location filename="../src/app/transfers_panel.cpp" line="317"/>
-        <location filename="../src/app/transfers_panel.cpp" line="346"/>
-        <source>Show reasons</source>
-        <translation>Показати причини</translation>
-    </message>
-    <message>
-        <location filename="../src/app/transfers_panel.cpp" line="319"/>
+        <location filename="../src/app/transfer_probe.cpp" line="639"/>
+        <location filename="../src/app/transfers_panel.cpp" line="365"/>
         <source>Retry failed</source>
         <translation>Повторити невдалі</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="346"/>
-        <source>Hide reasons</source>
-        <translation>Сховати причини</translation>
-    </message>
-    <message>
-        <location filename="../src/app/transfers_panel.cpp" line="430"/>
+        <location filename="../src/app/transfers_panel.cpp" line="473"/>
         <source>Resume</source>
         <translation>Продовжити</translation>
-    </message>
-    <message>
-        <location filename="../src/app/transfer_probe.cpp" line="769"/>
-        <location filename="../src/app/transfers_panel.cpp" line="292"/>
-        <source>Remove</source>
-        <translation>Прибрати</translation>
     </message>
 </context>
 <context>
@@ -1161,62 +1184,86 @@
         <translation>Скопійовано, але оригінал не вдалося видалити</translation>
     </message>
     <message>
+        <location filename="../src/app/transfer_texts.cpp" line="352"/>
+        <source>Moved, but the source folder could not be removed</source>
+        <translation>Переміщено, але папку-джерело не вдалося видалити</translation>
+    </message>
+    <message>
         <location filename="../src/app/transfer_texts.cpp" line="360"/>
+        <source>Ask about each</source>
+        <translation>Питати про кожен</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="363"/>
+        <source>Keep the newer ones</source>
+        <translation>Залишити новіші</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="367"/>
+        <location filename="../src/app/transfer_texts.cpp" line="380"/>
         <source>Skip</source>
         <translation>Пропустити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="362"/>
+        <location filename="../src/app/transfer_texts.cpp" line="365"/>
+        <location filename="../src/app/transfer_texts.cpp" line="382"/>
         <source>Replace</source>
         <translation>Замінити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="364"/>
+        <location filename="../src/app/transfer_texts.cpp" line="384"/>
         <source>Keep the newer</source>
         <translation>Залишити новіший</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="366"/>
+        <location filename="../src/app/transfer_texts.cpp" line="369"/>
+        <location filename="../src/app/transfer_texts.cpp" line="386"/>
         <source>Keep both</source>
         <translation>Зберегти обидва</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="368"/>
+        <location filename="../src/app/transfer_texts.cpp" line="386"/>
+        <source>Keep both</source>
+        <comment>two folders</comment>
+        <translation>Зберегти обидві</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="388"/>
         <source>Other name…</source>
         <translation>Інше ім&apos;я…</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="370"/>
+        <location filename="../src/app/transfer_texts.cpp" line="390"/>
         <source>Merge</source>
         <translation>Об&apos;єднати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="382"/>
+        <location filename="../src/app/transfer_texts.cpp" line="402"/>
         <source>Type a name</source>
         <translation>Введіть ім&apos;я</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="384"/>
+        <location filename="../src/app/transfer_texts.cpp" line="404"/>
         <source>The name has characters that are not allowed</source>
         <translation>В імені є недозволені символи</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="386"/>
+        <location filename="../src/app/transfer_texts.cpp" line="406"/>
         <source>This name is reserved by the system</source>
         <translation>Це ім&apos;я зарезервоване системою</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="388"/>
+        <location filename="../src/app/transfer_texts.cpp" line="408"/>
         <source>The name is too long</source>
         <translation>Ім&apos;я задовге</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="390"/>
+        <location filename="../src/app/transfer_texts.cpp" line="410"/>
         <source>This name is already taken</source>
         <translation>Це ім&apos;я вже зайняте</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="132"/>
+        <location filename="../src/app/transfers_panel.cpp" line="160"/>
         <source>folder</source>
         <translation>папка</translation>
     </message>
@@ -1224,19 +1271,14 @@
 <context>
     <name>duo::app::TransfersPanel</name>
     <message>
-        <location filename="../src/app/transfer_probe.cpp" line="656"/>
-        <location filename="../src/app/transfers_panel.cpp" line="546"/>
+        <location filename="../src/app/transfer_probe.cpp" line="684"/>
+        <location filename="../src/app/transfers_panel.cpp" line="581"/>
         <source>Cancel all</source>
         <translation>Скасувати все</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="536"/>
-        <source>No transfers</source>
-        <translation>Немає передач</translation>
-    </message>
-    <message>
-        <location filename="../src/app/transfers_panel.cpp" line="551"/>
-        <location filename="../src/app/transfers_panel.cpp" line="552"/>
+        <location filename="../src/app/transfers_panel.cpp" line="586"/>
+        <location filename="../src/app/transfers_panel.cpp" line="587"/>
         <source>Hide the panel</source>
         <translation>Сховати панель</translation>
     </message>

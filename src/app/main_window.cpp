@@ -78,6 +78,8 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     connect(&m_transfers, &core::TransferQueue::taskFinished, this,
             &MainWindow::onTransferFinished);
     connect(m_transfersPanel, &TransfersPanel::hiddenByUser, this,
+            &MainWindow::transfersPanelHiddenByUser);
+    connect(m_transfersPanel, &TransfersPanel::hiddenAsEmpty, this,
             [this] { m_panelOpenedByProgram = false; });
     connect(m_transfersPanel, &TransfersPanel::showFolder, this,
             [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); });
@@ -233,7 +235,7 @@ void MainWindow::createStatusBar()
         }
         if (m_transfersPanel->isVisible()) {
             m_transfersPanel->hide();
-            m_panelOpenedByProgram = false;
+            transfersPanelHiddenByUser();
             return;
         }
         // Opened for a waiting decision: it closes by itself after the answer, as if the
@@ -266,9 +268,26 @@ void MainWindow::runTransfer(TransferAction action)
     QStringList sources;
     for (const QString &name : names)
         sources << QDir(fromFolder).filePath(name);
-    m_transfers.add(action == TransferAction::CopyToOtherPane ? core::TransferKind::Copy
-                                                              : core::TransferKind::Move,
-                    sources, toFolder);
+    const bool copy = action == TransferAction::CopyToOtherPane;
+    // The same task again (F5 pressed many times) is not added: the queue says so with 0.
+    if (m_transfers.add(copy ? core::TransferKind::Copy : core::TransferKind::Move, sources,
+                        toFolder)
+        == 0)
+        showNotice(copy ? tr("This copy is already in the queue")
+                        : tr("This move is already in the queue"),
+                   kNoTargetNoticeMs);
+}
+
+void MainWindow::transfersPanelHiddenByUser()
+{
+    m_panelOpenedByProgram = false;
+    QList<quint64> seen;
+    for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
+        if (core::isFinishedTransferState(task.state) && !transferLeavesList(task))
+            seen << task.id;
+    }
+    for (const quint64 id : std::as_const(seen))
+        m_transfers.remove(id);
 }
 
 void MainWindow::onTransfersChanged()
@@ -283,6 +302,8 @@ void MainWindow::showTransfersPanel(bool byProgram)
 {
     m_panelOpenedByProgram = byProgram;
     m_transfersPanel->refreshFromQueue();
+    if (m_transfersPanel->isEmpty())
+        return; // no empty panel (020-fix-7)
     // show() of a widget in the layout does not take the keyboard from the panes.
     m_transfersPanel->show();
     // The row with the decision or what failed comes into view, reasons open.

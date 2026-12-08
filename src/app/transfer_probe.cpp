@@ -3,6 +3,10 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QStatusBar>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QScrollArea>
@@ -531,14 +535,12 @@ private:
             checkInView(QStringLiteral("8-decision-opened"));
             // fix-5 logged 232 px for this scene in the same window (title line, task title,
             // bar, numbers, buttons, card); one line per task saves at least three lines.
+            // fix-6 was 175 px; 020-fix-7 adds the "Same-name files" line to a folder card.
             constexpr int kFix5Height = 232;
-            const int lines = (kFix5Height - panel()->height()) / panel()->fontMetrics().height();
-            check(QStringLiteral("at least 3 lines fewer than fix-5"), lines >= 3,
-                  QStringLiteral("fix-5 %1 px, now %2 px, %3 lines of %4 px fewer")
+            check(QStringLiteral("still lower than fix-5"), panel()->height() < kFix5Height,
+                  QStringLiteral("fix-5 %1 px, fix-6 175 px, now %2 px")
                       .arg(kFix5Height)
-                      .arg(panel()->height())
-                      .arg(lines)
-                      .arg(panel()->fontMetrics().height()));
+                      .arg(panel()->height()));
             grabBoth(QStringLiteral("8-decision-opened"), [this] {
                 panel()->findChild<HideChevron *>()->click();
                 after(1200, [this] {
@@ -548,20 +550,19 @@ private:
                     after(400, [this] {
                         check(QStringLiteral("block click opens the list for the decision"),
                               panel()->isVisible());
+                        // Merge with "Keep the newer ones": one answer for the folder and the
+                        // files inside (020-fix-7). The files are the same age: all skipped.
                         choose(core::ConflictChoice::Merge, false);
-                        after(1000, [this] {
-                            check(QStringLiteral("a new decision (a file inside) keeps the list open"),
-                                  panel()->isVisible());
-                            choose(core::ConflictChoice::Skip, true);
-                            after(1500, [this] {
-                                check(QStringLiteral("closed by itself after the answer"),
-                                      !panel()->isVisible());
-                                const auto info = m_queue.task(m_back);
-                                check(QStringLiteral("all skipped: result in the block"),
-                                      block()->showsResult(), block()->shownText());
-                                Q_UNUSED(info);
-                                scene10();
-                            });
+                        after(1500, [this] {
+                            const auto info = m_queue.task(m_back);
+                            check(QStringLiteral("one answer: no question about the files inside"),
+                                  info && info->state == core::TransferState::Done,
+                                  info ? QStringLiteral("state %1").arg(int(info->state)) : QString());
+                            check(QStringLiteral("closed by itself after the answer"),
+                                  !panel()->isVisible());
+                            check(QStringLiteral("all skipped: result in the block"),
+                                  block()->showsResult(), block()->shownText());
+                            scene10();
                         });
                     });
                 });
@@ -586,21 +587,24 @@ private:
         check(QStringLiteral("choice button found"), false, TransferTexts::choice(choice));
     }
 
-    // Opened by the user while a copy runs: it stays when the copy ends. Then a failed task
-    // stays in the list until "Remove".
+    // Opened by the user while a copy runs: when the copy is cancelled before anything was
+    // published, the list is empty and hides itself (020-fix-7). Then a failed task stays in
+    // the list, reasons shown, no "Remove": hiding the list means it was seen.
     void scene10()
     {
         block()->clearResult();
-        m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото/відпустка.mp4"))},
-                    data(QStringLiteral("B")));
+        const quint64 copy = m_queue.add(core::TransferKind::Copy,
+                                         {data(QStringLiteral("Фото/відпустка.mp4"))},
+                                         data(QStringLiteral("B")));
+        after(300, [this, copy] { m_queue.pause(copy); }); // still there for the click
         after(800, [this] {
             clickBlock();
             after(400, [this] {
                 const bool opened = panel()->isVisible();
                 m_queue.cancelAll();
                 after(1500, [this, opened] {
-                    check(QStringLiteral("opened by the user, stays after the task ends"),
-                          opened && panel()->isVisible());
+                    check(QStringLiteral("list emptied: the panel hid itself"),
+                          opened && !panel()->isVisible() && panel()->isEmpty());
                     panel()->hide();
                     m_failed = m_queue.add(core::TransferKind::Copy,
                                            {data(QStringLiteral("Документи/unreadable-рахунок.pdf")),
@@ -623,8 +627,25 @@ private:
                             TransferRow *row = panel()->row(m_failed);
                             check(QStringLiteral("failed task stays in the list"),
                                   row && row->isVisibleTo(panel()));
-                            grabBoth(QStringLiteral("10-failed-stays"), [this] {
-                                after(300, [this] { removeFailed(); });
+                            QStringList buttons;
+                            if (row) {
+                                for (QPushButton *button : row->findChildren<QPushButton *>()) {
+                                    if (button->isVisibleTo(row))
+                                        buttons << button->text();
+                                }
+                            }
+                            // Only these two: no "Remove", no "Hide reasons" (020-fix-7).
+                            buttons.sort();
+                            QStringList expected{TransferRow::tr("Show"), TransferRow::tr("Retry failed")};
+                            expected.sort();
+                            check(QStringLiteral("failed row: no Remove, no reasons toggle"),
+                                  row && buttons == expected, buttons.join(QStringLiteral(", ")));
+                            QPlainTextEdit *reasons = row ? row->findChild<QPlainTextEdit *>() : nullptr;
+                            check(QStringLiteral("failed row: reasons shown"),
+                                  reasons && reasons->isVisibleTo(row)
+                                      && !reasons->toPlainText().isEmpty());
+                            grabBoth(QStringLiteral("16-failed-no-buttons"), [this] {
+                                after(300, [this] { hideMeansSeen(); });
                             });
                         });
                     });
@@ -759,40 +780,164 @@ private:
             m_author = m_queue.add(core::TransferKind::Move,
                                    {data(QStringLiteral("Downloads/Telegram Desktop"))},
                                    data(QStringLiteral("AZ")));
-            after(1200, [this] {
-                choose(core::ConflictChoice::Merge, false); // the folder; now a file asks
-                after(1200, [this] {
-                    TransferRow *row = firstRowOf(m_author);
-                    check(QStringLiteral("author's case: one line"),
-                          row && row->needsDecision(),
-                          row ? row->lineText() : QString());
-                    checkInView(QStringLiteral("13-author-case-785x597"));
-                    m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
-                    QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            after(1500, [this] {
+                TransferRow *row = firstRowOf(m_author);
+                check(QStringLiteral("author's case: one line"),
+                      row && row->needsDecision(),
+                      row ? row->lineText() : QString());
+                checkInView(QStringLiteral("13-author-case-785x597"));
+                // The folder's answer covers the 67 files (020-fix-7): no question follows.
+                choose(core::ConflictChoice::Merge, false);
+                after(2500, [this] {
+                    const auto info = m_queue.task(m_author);
+                    check(QStringLiteral("author's case: Merge asks nothing more"),
+                          info && info->state == core::TransferState::Done && info->failures.isEmpty(),
+                          info ? QStringLiteral("state %1 failures %2").arg(int(info->state)).arg(info->failures.size())
+                               : QString());
+                    scene14();
                 });
             });
         });
     }
 
-    void removeFailed()
+    // ⌄ on a list with a failed task: it was seen, so it leaves; the block is calm again.
+    void hideMeansSeen()
     {
-        TransferRow *row = panel()->row(m_failed);
-        QPushButton *remove = nullptr;
-        if (row) {
-            for (QPushButton *button : row->findChildren<QPushButton *>()) {
-                if (button->text() == TransferRow::tr("Remove"))
-                    remove = button;
-            }
-        }
-        check(QStringLiteral("failed row has Remove"), remove && remove->isVisible());
-        if (remove)
-            remove->click();
-        after(500, [this] {
-            check(QStringLiteral("Remove takes the failed task away"),
-                  !m_queue.task(m_failed) && !panel()->row(m_failed));
-            check(QStringLiteral("then the block has nothing to show"), !block()->isVisible());
-            m_queue.cancelAllAndWait();
-            after(300, [this] { scene11(); });
+        clickBlock();
+        after(300, [this] {
+            panel()->findChild<HideChevron *>()->click();
+            after(500, [this] {
+                check(QStringLiteral("hiding the list: the seen failed task leaves"),
+                      !m_queue.task(m_failed) && listedRows() == 0);
+                check(QStringLiteral("then the block has nothing to show"),
+                      !block()->isVisible() && !block()->showsProblem());
+                m_queue.cancelAllAndWait();
+                after(300, [this] { scene11(); });
+            });
+        });
+    }
+
+    // ------------------------------------------------ 020-fix-7
+
+    // A folder copied twice: one card with the count of same-name files and the rule.
+    void scene14()
+    {
+        m_queue.cancelAllAndWait();
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        m_window.resize(core::minimumWindowSize());
+        QDir().mkpath(data(QStringLiteral("Копія 14")));
+        const quint64 first = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото"))},
+                                          data(QStringLiteral("Копія 14")));
+        after(3500, [this, first] {
+            check(QStringLiteral("folder copied once"),
+                  m_queue.task(first) && m_queue.task(first)->state == core::TransferState::Done);
+            m_twice = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото"))},
+                                  data(QStringLiteral("Копія 14")));
+            after(1500, [this] {
+                TransferRow *row = firstRowOf(m_twice);
+                const auto info = m_queue.task(m_twice);
+                const bool counted = info && info->conflict && info->conflict->sameNameFiles;
+                check(QStringLiteral("folder card: count of same-name files"),
+                      counted && *info->conflict->sameNameFiles == 13,
+                      counted ? QString::number(*info->conflict->sameNameFiles) : QStringLiteral("none"));
+                QComboBox *rule = row ? row->card()->findChild<QComboBox *>() : nullptr;
+                check(QStringLiteral("folder card: same-name files rule, keep the newer first"),
+                      rule && rule->isVisibleTo(row) && rule->count() == 5
+                          && rule->currentText() == TransferTexts::sameFilesRule(core::ConflictChoice::ReplaceIfNewer),
+                      rule ? rule->currentText() : QString());
+                checkInView(QStringLiteral("14-folder-card-with-file-rule"));
+                grabBoth(QStringLiteral("14-folder-card-with-file-rule"), [this] {
+                    choose(core::ConflictChoice::Merge, false);
+                    after(1500, [this] {
+                        const auto done = m_queue.task(m_twice);
+                        check(QStringLiteral("folder card: Merge answers the whole folder"),
+                              done && done->state == core::TransferState::Done && done->failures.isEmpty(),
+                              done ? QStringLiteral("state %1").arg(int(done->state)) : QString());
+                        scene14Many();
+                    });
+                });
+            });
+        });
+    }
+
+    // Three tasks, two of them paused, and the folder question last: wholly in view in the
+    // smallest window (020-fix-3, checked again in 020-fix-7).
+    void scene14Many()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        QDir().mkpath(data(QStringLiteral("Копія 14a")));
+        QDir().mkpath(data(QStringLiteral("Копія 14b")));
+        const quint64 a = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Звіти"))},
+                                      data(QStringLiteral("Копія 14a")));
+        after(400, [this, a] {
+            m_queue.pause(a);
+            const quint64 b = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Звіти"))},
+                                          data(QStringLiteral("Копія 14b")));
+            after(400, [this, b] {
+                m_queue.pause(b);
+                m_twice = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото"))},
+                                      data(QStringLiteral("Копія 14")));
+                after(1500, [this] {
+                    int active = 0;
+                    for (const core::TransferTaskInfo &task : m_queue.tasks())
+                        active += core::isActiveTransferState(task.state) ? 1 : 0;
+                    TransferRow *row = firstRowOf(m_twice);
+                    bool inView = false;
+                    if (row && row->needsDecision()) {
+                        auto *viewport = panel()->findChild<QScrollArea *>()->viewport();
+                        const QRect view(viewport->mapToGlobal(QPoint(0, 0)), viewport->size());
+                        const QRect rect(row->mapToGlobal(QPoint(0, 0)), row->size());
+                        inView = view.contains(rect);
+                    }
+                    check(QStringLiteral("3 tasks: the waiting card wholly in view"), active >= 3 && inView,
+                          QStringLiteral("active %1, panel %2 px").arg(active).arg(panel()->height()));
+                    m_queue.cancelAllAndWait();
+                    after(500, [this] { scene15(); });
+                });
+            });
+        });
+    }
+
+    // F5 pressed 8 times on the same selection: one task, and the status bar says so.
+    void scene15()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        for (int i = 0; i < 150; ++i)
+            writeBytes(data(QStringLiteral("F5/Пачка/лист %1.txt").arg(i, 3, 10, QLatin1Char('0'))), 4096);
+        QDir().mkpath(data(QStringLiteral("F5 ціль")));
+        m_window.resize(core::minimumWindowSize());
+        m_window.activateWindow();
+        PaneWidget *left = m_window.pane(core::PaneSide::Left);
+        left->openFolder(data(QStringLiteral("F5")));
+        left->selectNamesWhenShown({QStringLiteral("Пачка")});
+        m_window.pane(core::PaneSide::Right)->openFolder(data(QStringLiteral("F5 ціль")));
+        left->listView()->setFocus();
+        after(1500, [this] {
+            QWidget *list = m_window.pane(core::PaneSide::Left)->listView();
+            for (int i = 0; i < 8; ++i)
+                sendKey(list, Qt::Key_F5);
+            after(200, [this] {
+                int same = 0;
+                for (const core::TransferTaskInfo &task : m_queue.tasks())
+                    same += QFileInfo(task.targetFolder).fileName() == QStringLiteral("F5 ціль") ? 1 : 0;
+                check(QStringLiteral("F5 eight times: one task"), same == 1,
+                      QStringLiteral("%1 tasks").arg(same));
+                QString message;
+                for (QLabel *label : m_window.statusBar()->findChildren<QLabel *>()) {
+                    if (label->text() == MainWindow::tr("This copy is already in the queue"))
+                        message = label->text();
+                }
+                check(QStringLiteral("status bar: already in the queue"), !message.isEmpty(), message);
+                grabBoth(QStringLiteral("15-already-queued"), [this] {
+                    m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
+                    QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+                });
+            });
         });
     }
 
@@ -858,6 +1003,7 @@ private:
     quint64 m_failed = 0;
     quint64 m_long = 0;
     quint64 m_author = 0;
+    quint64 m_twice = 0;
 };
 
 } // namespace

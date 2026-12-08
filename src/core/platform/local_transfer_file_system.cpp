@@ -144,11 +144,7 @@ bool LocalTransferFileSystem::removeFile(const QString &path, QString *detail)
 
 bool LocalTransferFileSystem::removeFolder(const QString &path, QString *detail)
 {
-    if (QDir().rmdir(path))
-        return true;
-    if (detail)
-        *detail = qt_error_string();
-    return false;
+    return transfer_os::removeFolder(path, detail);
 }
 
 } // namespace duo::core::platform

@@ -192,4 +192,22 @@ bool removeFile(const QString &path, QString *detail)
     return false;
 }
 
+bool removeFolder(const QString &path, QString *detail)
+{
+    // Explorer marks folders with a custom view or icon read-only, and RemoveDirectory refuses
+    // such a folder ("Access is denied"). The user moved it, so the original goes (020-fix-7).
+    const std::wstring name = native(path);
+    const DWORD attributes = GetFileAttributesW(name.c_str());
+    const bool readOnly = attributes != INVALID_FILE_ATTRIBUTES
+                          && (attributes & FILE_ATTRIBUTE_READONLY);
+    if (readOnly)
+        SetFileAttributesW(name.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+    if (RemoveDirectoryW(name.c_str()))
+        return true;
+    setDetail(detail);
+    if (readOnly)
+        SetFileAttributesW(name.c_str(), attributes);
+    return false;
+}
+
 } // namespace duo::core::platform::transfer_os

@@ -76,6 +76,11 @@ private:
     // Waits while paused. False when the task is cancelled.
     bool checkpoint();
     std::optional<ConflictAnswer> ask(const TransferConflict &conflict);
+    // Counts the files inside `source` whose name is taken in `existing` (nested folders that
+    // exist on both sides too). False when the answer or a cancel came first.
+    bool countSameNames(const QString &source, const QString &existing, qint64 &count, int &steps);
+    // An answer or a cancel arrived for the question on screen.
+    bool answeredOrCancelled();
     Counts countTree(const QFileInfo &info);
     std::optional<TransferProblem> checkBeforeStart(const QList<Mode> &modes, qint64 neededBytes);
 
@@ -106,6 +111,10 @@ private:
     QList<TransferItem> m_items;
     bool m_cancelled = false;
     std::map<ConflictKind, ConflictAnswer> m_forAll;
+    // Inside a folder merged with a rule for its same-name files: that rule (020-fix-7).
+    std::optional<ConflictChoice> m_sameFiles;
+    // The rule of the Merge that resolve() returned last, taken by the merge that follows.
+    std::optional<ConflictChoice> m_mergeRule;
 };
 
 } // namespace duo::core::transfers_detail

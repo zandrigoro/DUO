@@ -92,6 +92,9 @@ private:
     // opened it, once nothing in it needs attention (020-fix-5).
     void followTransferAttention();
     void showTransfersPanel(bool byProgram);
+    // The user hid the list: what it showed has been seen, so finished tasks leave it
+    // (failed, with failed objects, cancelled after publishing; 020-fix-7).
+    void transfersPanelHiddenByUser();
     // The exit question while transfers run; true when the window may close.
     bool confirmCloseWithTransfers();
 

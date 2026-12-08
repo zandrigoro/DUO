@@ -44,7 +44,11 @@ public:
     static QString result(const core::TransferTaskInfo &task);
     static QString problem(const core::TransferProblem &problem);
     static QString error(core::TransferErrorKind kind);
-    static QString choice(core::ConflictChoice choice);
+    // `folders`: the choice is about two folders (Ukrainian "обидві", not "обидва").
+    static QString choice(core::ConflictChoice choice, bool folders = false);
+    // The rule for the same-name files inside a merged folder, as its drop-down says it
+    // (020-fix-7). Empty: ask about each.
+    static QString sameFilesRule(std::optional<core::ConflictChoice> rule);
     static QString nameProblem(core::NameProblem problem);
     // 0..100, or -1 while the totals are counted.
     static int percent(const core::TransferTaskInfo &task);

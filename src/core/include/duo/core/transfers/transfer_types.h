@@ -49,7 +49,10 @@ enum class TransferErrorKind {
     CannotReplace,      // the existing object could not be replaced (read-only, in use)
     CannotPublish,      // the finished temporary file could not get its name
     SizeChanged,        // the copy's size is not the source's (the source changed meanwhile)
-    CannotRemoveSource, // a move: the copy is there, but the source could not be removed
+    CannotRemoveSource, // a move across volumes: the copy is there, the source stays
+    // A move on one volume: everything inside the folder moved, but the emptied source folder
+    // could not be removed (nothing was copied).
+    CannotRemoveMovedFolder,
 };
 
 struct TransferFailure
@@ -81,6 +84,9 @@ struct TransferConflict
     ConflictKind kind = ConflictKind::FileOnFile;
     ConflictSide incoming;
     ConflictSide existing;
+    // FolderOnFolder: how many files and links inside the new folder (nested folders too)
+    // already have their name in the existing folder (names only). Empty while counting.
+    std::optional<qint64> sameNameFiles;
 };
 
 enum class ConflictChoice {
@@ -103,7 +109,15 @@ struct ConflictAnswer
     // "For all in this task": the same choice for the next conflicts of the same kind
     // (not for OtherName).
     bool forAll = false;
+    // Merge only: what happens to every file inside whose name is taken (Skip, Replace,
+    // ReplaceIfNewer or KeepBoth), nested folders merged the same way, without asking
+    // (020-fix-7). Empty: each conflict inside is asked about. A file meeting a folder is
+    // always asked about.
+    std::optional<ConflictChoice> sameFiles;
 };
+
+// The choices a Merge may apply to the same-name files inside.
+bool isSameFilesRuleAllowed(ConflictChoice choice);
 
 // Why a task did not start.
 struct TransferProblem

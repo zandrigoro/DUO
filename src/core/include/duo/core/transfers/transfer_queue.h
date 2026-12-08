@@ -21,7 +21,9 @@ struct TransferTask;
 // by every window. A copy or a move becomes a task; tasks run one at a time in the order they
 // were added, each on its own worker thread, so the window never waits. "One at a time" means
 // one *running*: a task that waits for a decision or is paused lets the next one start.
-// A task answered or resumed goes on at once.
+// A task answered or resumed goes on at once. But two tasks whose folders overlap (the same
+// target, one target inside the other, or one's source in or around the other's target)
+// never run at the same time: the later one stays queued until the other ends (020-fix-7).
 //
 // Files are written safely: into "<name>.duo-<random>.tmp" in the target folder, the size
 // checked, then renamed to the final name (Replace swaps it in only when it is complete).
@@ -50,7 +52,8 @@ public:
     // Cancels every task and waits for the workers (each stops at its next block).
     ~TransferQueue() override;
 
-    // A new task: `sources` (files, folders, links) into `targetFolder`. Returns its id.
+    // A new task: `sources` (files, folders, links) into `targetFolder`. Returns its id, or 0
+    // when the same task (kind, sources, target) is not finished yet: it is not added twice.
     quint64 add(TransferKind kind, const QStringList &sources, const QString &targetFolder);
 
     // All tasks in list order: running and queued in their order, finished ones too (at most
@@ -77,7 +80,8 @@ public:
     void retry(quint64 id);
     // Removes the finished tasks (done, cancelled, failed) from the list.
     void clearFinished();
-    // Removes one finished task (done, cancelled, failed) from the list ("Remove" on its row).
+    // Removes one finished task (done, cancelled, failed) from the list (the user hid the
+    // list that showed it, so it was seen; 020-fix-7).
     // Nothing happens while it is active.
     void remove(quint64 id);
     // The answer to the conflict of a task in DecisionNeeded. False (nothing changes) when the
@@ -98,6 +102,9 @@ private:
     void tick();
     void ensureTicking();
     void startNext();
+    // `task` may not start while `other` is started and not finished: their folders overlap.
+    static bool overlaps(const transfers_detail::TransferTask &task,
+                         const transfers_detail::TransferTask &other);
     void start(transfers_detail::TransferTask &task);
     void join(transfers_detail::TransferTask &task);
     void trimFinished();

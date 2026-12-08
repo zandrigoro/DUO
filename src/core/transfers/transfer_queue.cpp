@@ -3,7 +3,10 @@
 #include "duo/core/transfers/transfer_names.h"
 #include "transfer_worker.h"
 
+#include <QDir>
 #include <QFileInfo>
+
+#include "duo/core/platform/path_case.h"
 
 #include <algorithm>
 #include <thread>
@@ -39,6 +42,12 @@ QList<ConflictChoice> allowedConflictChoices(ConflictKind kind)
 bool isConflictChoiceAllowed(ConflictKind kind, ConflictChoice choice)
 {
     return allowedConflictChoices(kind).contains(choice);
+}
+
+bool isSameFilesRuleAllowed(ConflictChoice choice)
+{
+    return choice == ConflictChoice::Skip || choice == ConflictChoice::Replace
+           || choice == ConflictChoice::ReplaceIfNewer || choice == ConflictChoice::KeepBoth;
 }
 
 namespace transfers_detail {
@@ -87,6 +96,33 @@ bool pull(TransferTask &task)
     info.problem = shared.problem;
     info.publishedNames = shared.publishedNames;
     return true;
+}
+
+QString cleanAbsolute(const QString &path)
+{
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
+// One path is the other or inside it.
+bool nested(const QString &a, const QString &b)
+{
+    QString x = cleanAbsolute(a);
+    QString y = cleanAbsolute(b);
+    const Qt::CaseSensitivity cs = platform::defaultPathCaseSensitivity(y);
+    if (QString::compare(x, y, cs) == 0)
+        return true;
+    if (!x.endsWith(QLatin1Char('/')))
+        x += QLatin1Char('/');
+    if (!y.endsWith(QLatin1Char('/')))
+        y += QLatin1Char('/');
+    return x.startsWith(y, cs) || y.startsWith(x, cs);
+}
+
+bool samePaths(const QString &a, const QString &b)
+{
+    return QString::compare(cleanAbsolute(a), cleanAbsolute(b),
+                            platform::defaultPathCaseSensitivity(b))
+           == 0;
 }
 
 bool isFinished(const TransferShared &shared)
@@ -144,6 +180,19 @@ TransferQueue::~TransferQueue()
 quint64 TransferQueue::add(TransferKind kind, const QStringList &sources,
                            const QString &targetFolder)
 {
+    // The same task pressed again (F5 many times) is not added twice (020-fix-7).
+    for (const auto &other : m_tasks) {
+        const TransferTaskInfo &info = other->info;
+        if (!isActiveTransferState(info.state) || info.kind != kind
+            || !samePaths(info.targetFolder, targetFolder) || info.items.size() != sources.size())
+            continue;
+        const bool sameSources = std::all_of(sources.begin(), sources.end(), [&info](const QString &s) {
+            return std::any_of(info.items.begin(), info.items.end(),
+                               [&s](const TransferItem &item) { return samePaths(item.source, s); });
+        });
+        if (sameSources)
+            return 0;
+    }
     auto task = std::make_unique<TransferTask>();
     task->info.id = m_nextId++;
     task->info.kind = kind;
@@ -360,6 +409,9 @@ bool TransferQueue::answer(quint64 id, const ConflictAnswer &answer)
             return false;
         if (!isConflictChoiceAllowed(shared.conflict->kind, answer.choice))
             return false;
+        if (answer.sameFiles
+            && (answer.choice != ConflictChoice::Merge || !isSameFilesRuleAllowed(*answer.sameFiles)))
+            return false;
         if (answer.choice == ConflictChoice::OtherName
             && checkNewName(QFileInfo(shared.conflict->targetPath).absolutePath(),
                             answer.otherName)
@@ -390,6 +442,21 @@ void TransferQueue::start(TransferTask &task)
     m_dirty = true;
 }
 
+bool TransferQueue::overlaps(const TransferTask &task, const TransferTask &other)
+{
+    if (nested(task.info.targetFolder, other.info.targetFolder))
+        return true;
+    for (const TransferItem &item : task.info.items) {
+        if (nested(item.source, other.info.targetFolder))
+            return true;
+    }
+    for (const TransferItem &item : other.info.items) {
+        if (nested(item.source, task.info.targetFolder))
+            return true;
+    }
+    return false;
+}
+
 void TransferQueue::startNext()
 {
     for (const auto &task : m_tasks) {
@@ -397,10 +464,16 @@ void TransferQueue::startNext()
             return;
     }
     for (const auto &task : m_tasks) {
-        if (task->info.state == TransferState::Queued && !task->shared) {
-            start(*task);
-            return;
-        }
+        if (task->info.state != TransferState::Queued || task->shared)
+            continue;
+        // Waits while a started task works in the same folders (paused or waiting too).
+        const bool blocked = std::any_of(m_tasks.begin(), m_tasks.end(), [&task](const auto &other) {
+            return other != task && other->thread.joinable() && overlaps(*task, *other);
+        });
+        if (blocked)
+            continue;
+        start(*task);
+        return;
     }
 }
 

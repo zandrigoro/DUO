@@ -31,5 +31,8 @@ bool renameNoReplace(const QString &from, const QString &to, QString *detail);
 bool replaceFile(const QString &from, const QString &to, QString *detail);
 // Removes a file or a symbolic link, also a read-only one.
 bool removeFile(const QString &path, QString *detail);
+// Removes an empty folder, also a read-only one (Windows: the attribute comes back when the
+// folder still cannot go).
+bool removeFolder(const QString &path, QString *detail);
 
 } // namespace duo::core::platform::transfer_os

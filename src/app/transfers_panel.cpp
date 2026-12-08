@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QEvent>
 #include <QKeyEvent>
@@ -77,6 +78,30 @@ bool DecisionCard::forAll() const
     return m_forAll && m_forAll->isChecked();
 }
 
+std::optional<core::ConflictChoice> DecisionCard::sameFilesRule() const
+{
+    if (!m_sameFiles || !m_sameFilesRow || m_sameFilesRow->isHidden())
+        return core::ConflictChoice::ReplaceIfNewer; // nothing to decide; never asks
+    const int value = m_sameFiles->currentData().toInt();
+    if (value < 0)
+        return std::nullopt;
+    return static_cast<core::ConflictChoice>(value);
+}
+
+void DecisionCard::setSameNameFiles(std::optional<qint64> count)
+{
+    if (!m_conflict || m_conflict->kind != core::ConflictKind::FolderOnFolder || !m_question)
+        return;
+    m_conflict->sameNameFiles = count;
+    const QString name = QFileInfo(m_conflict->targetPath).fileName();
+    const QString head = tr("Folder “%1” is already in the target folder").arg(name);
+    m_question->setText(count ? head + QStringLiteral(" · ")
+                                    + tr("same-name files inside: %1").arg(*count)
+                              : head + QStringLiteral(" · ") + tr("counting…"));
+    // Nothing to decide about when no file inside meets another.
+    m_sameFilesRow->setVisible(!count || *count > 0);
+}
+
 void DecisionCard::build(const core::TransferConflict &conflict)
 {
     m_conflict = conflict;
@@ -87,13 +112,14 @@ void DecisionCard::build(const core::TransferConflict &conflict)
     layout->setContentsMargins(10, 8, 10, 8);
     layout->setSpacing(4);
     const QString name = QFileInfo(conflict.targetPath).fileName();
-    auto *question = new QLabel(tr("“%1” is already in the target folder").arg(name), this);
-    question->setTextFormat(Qt::PlainText);
-    question->setMinimumWidth(1);
-    QFont bold = question->font();
+    const bool folders = conflict.kind == core::ConflictKind::FolderOnFolder;
+    m_question = new QLabel(tr("“%1” is already in the target folder").arg(name), this);
+    m_question->setTextFormat(Qt::PlainText);
+    m_question->setMinimumWidth(1);
+    QFont bold = m_question->font();
     bold.setBold(true);
-    question->setFont(bold);
-    layout->addWidget(question);
+    m_question->setFont(bold);
+    layout->addWidget(m_question);
 
     // "New" and "Existing" in a small grid: label, size (right-aligned), date and time, with
     // equal-width digits where the font has them, so equal parts sit under each other. The
@@ -124,8 +150,10 @@ void DecisionCard::build(const core::TransferConflict &conflict)
         const core::ConflictSide &side;
         bool larger;
         bool newer;
-    } rows[] = {{tr("New:"), conflict.incoming, incomingLarger, incomingNewer},
-                {tr("Existing:"), conflict.existing, existingLarger, existingNewer}};
+    } rows[] = {{folders ? tr("New:", "a folder") : tr("New:"), conflict.incoming, incomingLarger,
+                 incomingNewer},
+                {folders ? tr("Existing:", "a folder") : tr("Existing:"), conflict.existing,
+                 existingLarger, existingNewer}};
     for (int r = 0; r < 2; ++r) {
         const core::ConflictSide &side = rows[r].side;
         grid->addWidget(cell(rows[r].label, false, Qt::AlignLeft), r, 0);
@@ -142,6 +170,28 @@ void DecisionCard::build(const core::TransferConflict &conflict)
     grid->setColumnStretch(3, 1);
     layout->addLayout(grid);
 
+    // A folder: what Merge does with the files inside whose name is taken (020-fix-7).
+    m_sameFilesRow = nullptr;
+    m_sameFiles = nullptr;
+    if (folders) {
+        m_sameFilesRow = new QWidget(this);
+        auto *rule = new QHBoxLayout(m_sameFilesRow);
+        rule->setContentsMargins(0, 2, 0, 2);
+        rule->setSpacing(8);
+        rule->addWidget(new QLabel(tr("Same-name files:"), m_sameFilesRow));
+        m_sameFiles = new QComboBox(m_sameFilesRow);
+        m_sameFiles->setFocusPolicy(Qt::StrongFocus);
+        const std::optional<core::ConflictChoice> rules[] = {
+            core::ConflictChoice::ReplaceIfNewer, core::ConflictChoice::Replace,
+            core::ConflictChoice::Skip, core::ConflictChoice::KeepBoth, std::nullopt};
+        for (const std::optional<core::ConflictChoice> &r : rules)
+            m_sameFiles->addItem(TransferTexts::sameFilesRule(r), r ? static_cast<int>(*r) : -1);
+        rule->addWidget(m_sameFiles);
+        rule->addStretch(1);
+        layout->addWidget(m_sameFilesRow);
+        setSameNameFiles(conflict.sameNameFiles);
+    }
+
     // "For all" first, so it is seen before a choice; unchecked, so nothing is answered in
     // bulk unless asked. Then the main choice (the default button), the others, Skip last.
     auto *choices = new QHBoxLayout;
@@ -157,7 +207,7 @@ void DecisionCard::build(const core::TransferConflict &conflict)
     }
     order << core::ConflictChoice::Skip;
     for (const core::ConflictChoice choice : std::as_const(order)) {
-        auto *button = new QPushButton(TransferTexts::choice(choice), this);
+        auto *button = new QPushButton(TransferTexts::choice(choice, folders), this);
         button->setToolTip(TransferTexts::choiceToolTip(choice));
         button->setAutoDefault(false);
         button->setDefault(choice == main);
@@ -289,8 +339,6 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     m_cancel = addButton(line, tr("Cancel"));
     m_up = addButton(line, tr("Up"));
     m_retry = addButton(line, tr("Retry"));
-    m_remove = addButton(line, tr("Remove"));
-    m_remove->setToolTip(tr("Remove this task from the list"));
     m_show = addButton(line, tr("Show"));
     layout->addLayout(line);
 
@@ -314,15 +362,13 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     m_failed = new QLabel(m_failedRow);
     m_failed->setTextFormat(Qt::PlainText);
     failed->addWidget(m_failed);
-    m_reasonsButton = addButton(failed, tr("Show reasons"));
-    m_reasonsButton->setCheckable(true);
     QPushButton *retryFailed = addButton(failed, tr("Retry failed"));
     failed->addStretch(1);
     layout->addWidget(m_failedRow);
     m_reasons = new QPlainTextEdit(content);
     m_reasons->setReadOnly(true);
     m_reasons->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_reasons->hide();
+    m_reasons->hide(); // shown with the failures, always open (020-fix-7)
     layout->addWidget(m_reasons);
 
     m_card = new DecisionCard(content);
@@ -337,16 +383,13 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
             m_queue.pause(m_id);
     });
     connect(m_retry, &QPushButton::clicked, this, [this] { m_queue.retry(m_id); });
-    connect(m_remove, &QPushButton::clicked, this, [this] { m_queue.remove(m_id); });
     connect(m_show, &QPushButton::clicked, this, [this] { emit showFolder(m_info.targetFolder); });
     connect(m_cancel, &QPushButton::clicked, this, [this] { m_queue.cancel(m_id); });
     connect(retryFailed, &QPushButton::clicked, this, [this] { m_queue.retryFailed(m_id); });
-    connect(m_reasonsButton, &QPushButton::toggled, this, [this](bool open) {
-        m_reasons->setVisible(open);
-        m_reasonsButton->setText(open ? tr("Hide reasons") : tr("Show reasons"));
-    });
     connect(m_card, &DecisionCard::chosen, this, [this](core::ConflictChoice choice) {
-        m_queue.answer(m_id, {choice, {}, m_card->forAll()});
+        const std::optional<core::ConflictChoice> sameFiles =
+            choice == core::ConflictChoice::Merge ? m_card->sameFilesRule() : std::nullopt;
+        m_queue.answer(m_id, {choice, {}, m_card->forAll(), sameFiles});
     });
     connect(m_card, &DecisionCard::otherNameChosen, this, [this](const QString &name) {
         m_queue.answer(m_id, {core::ConflictChoice::OtherName, name, false});
@@ -431,7 +474,6 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     m_cancel->setVisible(active);
     m_up->setVisible(state == TransferState::Queued);
     m_retry->setVisible(state == TransferState::Failed);
-    m_remove->setVisible(core::isFinishedTransferState(state));
     m_show->setVisible(state == TransferState::Done || state == TransferState::Cancelled);
 
     const qsizetype failedCount = info.failures.size();
@@ -457,20 +499,15 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
             m_reasons->setFixedHeight(shown * m_reasons->fontMetrics().lineSpacing() + margins
                                       + scrollBar);
         }
-        // Whoever opens the list after a failure wants the reason: shown at once.
-        if (!m_reasonsOpened) {
-            m_reasonsOpened = true;
-            m_reasonsButton->setChecked(true);
-        }
-    } else {
-        m_reasonsOpened = false;
-        m_reasonsButton->setChecked(false);
     }
+    m_reasons->setVisible(failedCount > 0);
 
     if (transferNeedsDecision(info)) {
         const QString key = info.conflict->source + QLatin1Char('|') + info.conflict->targetPath;
         if (key != m_conflictKey)
             m_card->build(*info.conflict);
+        else
+            m_card->setSameNameFiles(info.conflict->sameNameFiles); // counted meanwhile
         m_conflictKey = key;
         m_card->show();
     } else {
@@ -533,8 +570,6 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, QWidget *parent)
     m_rowsLayout = new QVBoxLayout(content);
     m_rowsLayout->setContentsMargins(0, 0, 0, 0);
     m_rowsLayout->setSpacing(4);
-    m_empty = new QLabel(tr("No transfers"), content);
-    m_rowsLayout->addWidget(m_empty);
     m_rowsLayout->addStretch(1);
     m_scroll->setWidget(content);
     layout->addWidget(m_scroll, 1);
@@ -633,7 +668,7 @@ void TransfersPanel::refreshFromQueue()
 {
     const QList<core::TransferTaskInfo> tasks = m_queue.tasks();
     QSet<quint64> present;
-    int position = 1; // after m_empty
+    int position = 0;
     int activeCount = 0;
     for (const core::TransferTaskInfo &task : tasks) {
         activeCount += core::isActiveTransferState(task.state) ? 1 : 0;
@@ -663,7 +698,11 @@ void TransfersPanel::refreshFromQueue()
             ++it;
         }
     }
-    m_empty->setVisible(present.isEmpty());
+    // Nothing left to show (the last row removed or ended well): no empty panel (020-fix-7).
+    if (present.isEmpty() && isVisible()) {
+        hide();
+        emit hiddenAsEmpty();
+    }
     // Unavailable actions are hidden, not greyed (SPEC); one active task has its own Cancel.
     m_cancelAll->setVisible(activeCount >= 2);
     fitHeight();

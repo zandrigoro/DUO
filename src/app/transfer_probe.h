@@ -27,11 +27,14 @@ class MainWindow;
 // |dark picks the theme. Scenes 8-10 (020-fix-5) repeat the author's case (a folder copied,
 // then copied back) and check in the real app that the list opens and closes by itself, that
 // a task that ended well leaves the list and its result waits in the block for the next click
-// or key, and that a failed task stays until "Remove"; they are taken in the smallest and in a
+// or key, and that a failed task stays until the list is hidden; they are taken in the smallest and in a
 // wide window. Scenes 11-13 (020-fix-6) check one line per task: two active tasks with one
 // paused and "Cancel all", a long route shortened in the middle in the smallest window, ⌄ and
 // Escape hiding the panel, and the author's move of 67 objects waiting for a decision at
-// 785x597. DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether the
+// 785x597. Scenes 14-16 (020-fix-7): the folder card with its count of same-name files and
+// one answer for everything inside, a waiting card in view below two other tasks, F5 pressed
+// eight times, a failed row without "Remove", and hiding the list as "seen".
+// DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether the
 // row that needs attention is wholly in view. The scenes use a slow file system with fake
 // failures and fake free space (transferProbeFileSystem), so they look the same on every run.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,

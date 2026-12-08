@@ -85,4 +85,12 @@ bool removeFile(const QString &path, QString *detail)
     return false;
 }
 
+bool removeFolder(const QString &path, QString *detail)
+{
+    if (::rmdir(QFile::encodeName(path).constData()) == 0)
+        return true;
+    setDetail(detail);
+    return false;
+}
+
 } // namespace duo::core::platform::transfer_os

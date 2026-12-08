@@ -7,6 +7,7 @@
 #include "duo/core/transfers/transfer_queue.h"
 
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -21,6 +22,9 @@ namespace duo::app {
 // two objects, then "For all in this task" and the choices on one line, the main choice
 // first and drawn as the default button, Skip last. With the keyboard focus in the card
 // (a click or Tab, never given by itself), Enter means the main choice and Escape Skip.
+// A folder (020-fix-7) also says how many files inside have a name that is taken, and
+// "Same-name files: [Keep the newer ones]" sets what Merge does with them, so one answer
+// covers the whole folder.
 class DecisionCard : public QFrame
 {
     Q_OBJECT
@@ -29,7 +33,11 @@ public:
     explicit DecisionCard(QWidget *parent = nullptr);
 
     void build(const core::TransferConflict &conflict);
+    // The same conflict with its count of same-name files known (or still counted).
+    void setSameNameFiles(std::optional<qint64> count);
     bool forAll() const;
+    // Merge: the rule for the same-name files inside; empty: ask about each.
+    std::optional<core::ConflictChoice> sameFilesRule() const;
     // The choice that Enter means: Merge, Replace or Keep both by the kind of conflict.
     static core::ConflictChoice mainChoice(core::ConflictKind kind);
 
@@ -46,6 +54,9 @@ private:
     void submitOtherName();
 
     std::optional<core::TransferConflict> m_conflict;
+    QLabel *m_question = nullptr;
+    QWidget *m_sameFilesRow = nullptr;
+    QComboBox *m_sameFiles = nullptr;
     QCheckBox *m_forAll = nullptr;
     QWidget *m_otherNameRow = nullptr;
     QLineEdit *m_otherName = nullptr;
@@ -54,8 +65,9 @@ private:
 
 // One task in the transfers list (020-fix-6): one line "Переміщення · 6 з 67 об'єктів ·
 // Telegram Desktop → AZ" followed by the task's own buttons (Pause / Resume, Cancel, Up,
-// Retry, Remove, Show); under it the thin bar with sizes, speed and time left in small grey
-// text; the failed objects with their reasons; a conflict as a DecisionCard. Everything stays
+// Retry, Show); under it the thin bar with sizes, speed and time left in small grey text;
+// "Failed: N objects" with "Retry failed" and the reasons, always shown (020-fix-7); a
+// conflict as a DecisionCard. Everything stays
 // within kRowWidth, so nothing is far from the rest on a wide window. When the line does not
 // fit, its route is shortened in the middle; the buttons never wrap or hide. The current file
 // and the full folders are the line's tooltip.
@@ -101,13 +113,10 @@ private:
     QPushButton *m_cancel = nullptr;
     QPushButton *m_up = nullptr;
     QPushButton *m_retry = nullptr;
-    QPushButton *m_remove = nullptr;
     QPushButton *m_show = nullptr;
     QWidget *m_failedRow = nullptr;
     QLabel *m_failed = nullptr;
-    QPushButton *m_reasonsButton = nullptr;
     QPlainTextEdit *m_reasons = nullptr;
-    bool m_reasonsOpened = false; // opened once when the failures appeared
     DecisionCard *m_card = nullptr;
     QString m_conflictKey; // the conflict shown, so a new one rebuilds the card
 };
@@ -131,6 +140,7 @@ protected:
 // task's line, "Cancel all" (two or more active tasks) and ⌄ to hide it (020-fix-6). Escape
 // with the focus in it hides it too. A task that ended well is not listed: the status bar
 // block shows its result (020-fix-5). It never takes the keyboard from the panes unless clicked.
+// When nothing is left to list, it hides itself (020-fix-7).
 class TransfersPanel : public QFrame
 {
     Q_OBJECT
@@ -141,6 +151,7 @@ public:
     // Reads the queue again (on its changed()).
     void refreshFromQueue();
     TransferRow *row(quint64 id) const { return m_rows.value(id); }
+    bool isEmpty() const { return m_rows.isEmpty(); }
     // Scrolls to the first row that waits for a decision, else to the first with a problem.
     void scrollToAttention();
 
@@ -148,6 +159,8 @@ signals:
     void showFolder(const QString &folder);
     // ⌄ was clicked, or Escape pressed in the panel.
     void hiddenByUser();
+    // The last row went away, so the panel hid itself.
+    void hiddenAsEmpty();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -164,7 +177,6 @@ private:
     QString m_decisionShown; // the decision last scrolled to, so the user can scroll away
     QPushButton *m_cancelAll = nullptr;
     QWidget *m_corner = nullptr; // "Cancel all" and ⌄
-    QLabel *m_empty = nullptr;
     QScrollArea *m_scroll = nullptr;
     QVBoxLayout *m_rowsLayout = nullptr;
     QHash<quint64, TransferRow *> m_rows;
