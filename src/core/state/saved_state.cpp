@@ -3,6 +3,7 @@
 #include "duo/core/model/model_json.h"
 #include "duo/core/window_metrics.h"
 
+#include <QJsonArray>
 #include <QJsonValue>
 
 #include <algorithm>
@@ -129,9 +130,18 @@ namespace json {
 
 QJsonObject toJson(const SavedState &state)
 {
+    QJsonObject workspace = json::toJson(state.workspace);
+    if (!state.saveHistory) {
+        // The closed tabs are part of the history: not kept between runs.
+        for (const QLatin1StringView side : {QLatin1StringView("left"), QLatin1StringView("right")}) {
+            QJsonObject pane = workspace.value(side).toObject();
+            pane[QLatin1StringView("closedTabs")] = QJsonArray();
+            workspace[side] = pane;
+        }
+    }
     QJsonObject o{
         {QLatin1StringView("version"), kStateVersion},
-        {QLatin1StringView("workspace"), json::toJson(state.workspace)},
+        {QLatin1StringView("workspace"), workspace},
         {QLatin1StringView("layout"),
          QJsonObject{
              {QLatin1StringView("layout"), nameOf(kLayouts, state.layout.layout)},
@@ -142,6 +152,7 @@ QJsonObject toJson(const SavedState &state)
         {QLatin1StringView("settings"),
          QJsonObject{
              {QLatin1StringView("showHidden"), state.showHidden},
+             {QLatin1StringView("saveHistory"), state.saveHistory},
          }},
     };
     if (state.window) {
@@ -202,6 +213,13 @@ SavedState savedStateFromJson(const QJsonObject &o, const SavedState &defaults,
     const QJsonObject settings = o.value(QLatin1StringView("settings")).toObject();
     state.showHidden =
         boolOr(settings, QLatin1StringView("showHidden"), defaults.showHidden);
+    state.saveHistory =
+        boolOr(settings, QLatin1StringView("saveHistory"), defaults.saveHistory);
+    if (!state.saveHistory) {
+        // Not kept while history is not saved (a file edited by hand).
+        state.workspace.left.closedTabs.clear();
+        state.workspace.right.closedTabs.clear();
+    }
 
     report(newer ? StateReadResult::NewerVersion : StateReadResult::Ok);
     return state;

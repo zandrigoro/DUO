@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QListView>
 #include <QMenu>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QScreen>
 #include <QTimer>
@@ -18,6 +19,7 @@
 #include "file_list_view.h"
 #include "folder_popup.h"
 #include "folder_tree_view.h"
+#include "history_popup.h"
 #include "icon_list_view.h"
 #include "main_window.h"
 #include "pane_widget.h"
@@ -77,6 +79,7 @@ enum class PopupKind {
     DropDown, // the drop-down of the work folder's segment; the target is "target"
     Overflow, // the « menu; the target is the last hidden segment
     AllTabs,  // the "All tabs" list; the target is the first tab, the last one is active
+    History,  // the history journal (▾ at the address); the targets are "target" and "third"
 };
 
 struct PopupCase
@@ -95,6 +98,8 @@ const std::vector<PopupCase> &popupCases()
         {"overflow-active-left", PaneSide::Left, PaneSide::Left, PopupKind::Overflow},
         {"overflow-inactive-right", PaneSide::Right, PaneSide::Left, PopupKind::Overflow},
         {"alltabs-active-left", PaneSide::Left, PaneSide::Left, PopupKind::AllTabs},
+        {"history-active-left", PaneSide::Left, PaneSide::Left, PopupKind::History},
+        {"history-inactive-right", PaneSide::Right, PaneSide::Left, PopupKind::History},
     };
     return all;
 }
@@ -114,10 +119,11 @@ class ClickProbe : public QObject
 public:
     ClickProbe(MainWindow &window, core::WindowLayoutState &state, core::PaneList &leftList,
                core::PaneList &rightList, core::PaneTree &leftTree, core::PaneTree &rightTree,
-               const QString &path, const QString &work)
+               core::HistoryJournal &journal, const QString &path, const QString &work)
         : QObject(&window)
         , m_window(window)
         , m_state(state)
+        , m_journal(journal)
         , m_lists{&leftList, &rightList}
         , m_trees{&leftTree, &rightTree}
         , m_file(path)
@@ -163,15 +169,33 @@ public:
         }
         m_popups = qEnvironmentVariableIsSet("DUO_CLICK_PROBE_POPUPS");
         m_closeBy = qEnvironmentVariable("DUO_CLICK_PROBE_POPUPS");
+        const bool typing = m_closeBy == QLatin1String("typing");
         if (m_closeBy != QLatin1String("esc") && m_closeBy != QLatin1String("outside"))
             m_closeBy.clear();
-        QTimer::singleShot(500, this, [this] { m_popups ? runPopupCase(0) : runCase(0); });
+        QTimer::singleShot(500, this, [this, typing] {
+            if (typing)
+                runTyping();
+            else
+                m_popups ? runPopupCase(0) : runCase(0);
+        });
     }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         const QEvent::Type type = event->type();
+        if (type == QEvent::KeyPress && watched->isWidgetType()) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            log("keypress", QStringLiteral("key %1 modifiers %2 scan %3 vk %4 text %5 (in %6/%7)")
+                                .arg(key->key())
+                                .arg(static_cast<int>(key->modifiers()))
+                                .arg(key->nativeScanCode())
+                                .arg(key->nativeVirtualKey())
+                                .arg(key->text(),
+                                     QLatin1String(watched->metaObject()->className()),
+                                     watched->objectName()));
+            return false;
+        }
         if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease
             && type != QEvent::MouseButtonDblClick)
             return false;
@@ -386,6 +410,30 @@ private:
             });
             return;
         }
+        if (c.kind == PopupKind::History) {
+            // Visited places (both panes share the journal): the two targets on top.
+            m_journal.record(core::FolderTarget{m_work + QStringLiteral("/third")});
+            m_journal.record(core::FolderTarget{m_work + QStringLiteral("/target")});
+            pane->showHistory(); // as a press on ▾
+            QTimer::singleShot(300, this, [this, i, pane] {
+                HistoryPopup *popup = pane->historyPopup();
+                QListView *list = popup ? popup->listView() : nullptr;
+                QModelIndex first;
+                QModelIndex second;
+                for (int row = 0; list && row < list->model()->rowCount(); ++row) {
+                    const QModelIndex at = list->model()->index(row, 0);
+                    if (at.data().toString() == QLatin1String("target"))
+                        first = at;
+                    else if (at.data().toString() == QLatin1String("third"))
+                        second = at;
+                }
+                if (!first.isValid() || !second.isValid())
+                    return skipCase(i, "no history rows");
+                publishPopupTarget(i, {rowPoint(list, first), m_work + QStringLiteral("/target")},
+                                   {rowPoint(list, second), m_work + QStringLiteral("/third")});
+            });
+            return;
+        }
         if (c.kind == PopupKind::Overflow) {
             const int hidden = std::min<int>(bar->hiddenCount(), static_cast<int>(segments.size()));
             if (hidden < 2)
@@ -546,8 +594,78 @@ private:
             .arg(m_tabsBefore).arg(count).arg(m_activeBefore).arg(active).arg(folder);
     }
 
+    // --- The address typing script (task 018) --------------------------------------------
+    // Each step asks the tool for real key input ("keys <step> <what>"), waits, and writes
+    // "result <step> <outcome> ...". The left pane shows "another"; "target" and "third" are in
+    // the journal.
+
+    void runTyping()
+    {
+        m_caseSide = PaneSide::Left;
+        m_state.navigateActiveTab(PaneSide::Left, core::FolderTarget{m_work + QStringLiteral("/another")});
+        m_state.setActivePane(PaneSide::Left);
+        m_journal.record(core::FolderTarget{m_work + QStringLiteral("/third")});
+        m_journal.record(core::FolderTarget{m_work + QStringLiteral("/target")});
+        QTimer::singleShot(800, this, [this] {
+            // A real click in the (empty) list first: the window comes to the front and the
+            // keyboard focus is in the list.
+            QAbstractItemView *view = m_window.pane(PaneSide::Left)->currentView();
+            const QPoint at = devicePoint(view, view->viewport()->mapToGlobal(
+                                                    view->viewport()->rect().center()));
+            log("plain", QStringLiteral("typing-focus %1 %2").arg(at.x()).arg(at.y()));
+            // Step 1: Ctrl+L and a part of a recorded path: the list shows it.
+            log("keys", QStringLiteral("typing-list ctrl-l"));
+            log("keys", QStringLiteral("typing-list text targ"));
+            QTimer::singleShot(1500, this, [this] {
+                PaneWidget *pane = m_window.pane(PaneSide::Left);
+                HistoryPopup *list = pane->typingList();
+                const bool shown = list && list->isVisible();
+                const QString first = shown && list->model()->rowCount() > 0
+                                          ? list->model()->index(0).data().toString()
+                                          : QString();
+                const bool focusInField = QApplication::focusWidget() == pane->addressField();
+                log("result", QStringLiteral("typing-list %1 first %2 focus %3")
+                                  .arg(QLatin1String(shown ? "listed" : "not_listed"),
+                                       first.isEmpty() ? QStringLiteral("-") : first,
+                                       QLatin1String(focusInField ? "field" : "elsewhere")));
+                // Step 2: ↓ and Enter go to the first row ("target") in the current tab.
+                m_tabsBefore = static_cast<int>(m_state.tabs(PaneSide::Left).size());
+                log("keys", QStringLiteral("typing-down-enter down"));
+                log("keys", QStringLiteral("typing-down-enter enter"));
+                QTimer::singleShot(1500, this, [this] {
+                    const QString folder = core::activeFolderPath(m_state.pane(PaneSide::Left));
+                    const bool same = static_cast<int>(m_state.tabs(PaneSide::Left).size()) == m_tabsBefore;
+                    log("result", QStringLiteral("typing-down-enter %1 folder %2")
+                                      .arg(QLatin1String(folder == m_work + QStringLiteral("/target") && same
+                                                             ? "went"
+                                                             : "not_went"),
+                                           folder));
+                    // Step 3: a typed existing path and Enter with no selected row (013).
+                    const QString typed = QDir::toNativeSeparators(m_work + QStringLiteral("/third"));
+                    log("keys", QStringLiteral("typing-typed-path ctrl-l"));
+                    log("keys", QStringLiteral("typing-typed-path text ") + typed);
+                    log("keys", QStringLiteral("typing-typed-path enter"));
+                    // About 30 ms per typed character: the path takes a few seconds.
+                    QTimer::singleShot(5000, this, [this] {
+                        const QString folder = core::activeFolderPath(m_state.pane(PaneSide::Left));
+                        PaneWidget *pane = m_window.pane(PaneSide::Left);
+                        log("result", QStringLiteral("typing-typed-path %1 folder %2 list %3")
+                                          .arg(QLatin1String(folder == m_work + QStringLiteral("/third")
+                                                                 ? "went"
+                                                                 : "not_went"),
+                                               folder,
+                                               QLatin1String(pane->typingList() ? "open" : "closed")));
+                        log("done");
+                        QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+                    });
+                });
+            });
+        });
+    }
+
     MainWindow &m_window;
     core::WindowLayoutState &m_state;
+    core::HistoryJournal &m_journal;
     core::PaneList *m_lists[2];
     core::PaneTree *m_trees[2];
     QFile m_file;
@@ -569,12 +687,13 @@ private:
 
 void installClickProbe(MainWindow &window, core::WindowLayoutState &state,
                        core::PaneList &leftList, core::PaneList &rightList,
-                       core::PaneTree &leftTree, core::PaneTree &rightTree)
+                       core::PaneTree &leftTree, core::PaneTree &rightTree,
+                       core::HistoryJournal &journal)
 {
     const QString path = qEnvironmentVariable("DUO_CLICK_PROBE");
     if (path.isEmpty())
         return;
-    new ClickProbe(window, state, leftList, rightList, leftTree, rightTree, path,
+    new ClickProbe(window, state, leftList, rightList, leftTree, rightTree, journal, path,
                    QDir::cleanPath(qEnvironmentVariable("DUO_CLICK_PROBE_FOLDER")));
 }
 

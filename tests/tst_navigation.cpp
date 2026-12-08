@@ -11,6 +11,7 @@
 #include "duo/core/navigation/address_segments.h"
 #include "duo/core/navigation/folder_drop_down.h"
 #include "duo/core/navigation/pane_navigator.h"
+#include "duo/core/navigation/short_path.h"
 #include "duo/core/navigation/typed_path.h"
 #include "duo/core/targets/target_comparer.h"
 #include "duo/core/tree/folder_tree_model.h"
@@ -128,6 +129,66 @@ class TestNavigation : public QObject
     Q_OBJECT
 
 private slots:
+    // --- Path shortening for the two-line rows (task 018-fix-2) ----------------------------
+    // Width = number of characters, so the expected texts are exact.
+
+    void shortPathKeepsTheRootAndTheLastFolders_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<int>("maxWidth");
+        QTest::addColumn<QChar>("separator");
+        QTest::addColumn<QString>("expected");
+        // Written with "/" and turned into "\" by `w`, to keep the strings readable.
+        const auto w = [](QString text) { return text.replace(QLatin1Char('/'), QLatin1Char('\\')); };
+        const QChar win = QLatin1Char('\\');
+        const QChar unix = QLatin1Char('/');
+        const QString dots = QStringLiteral("\u2026");
+        QTest::newRow("fits: unchanged")
+            << w(QStringLiteral("C:/Users/me/Projects/DUO/src")) << 28 << win
+            << w(QStringLiteral("C:/Users/me/Projects/DUO/src"));
+        QTest::newRow("windows drive")
+            << w(QStringLiteral("C:/Users/me/Projects/DUO/src")) << 22 << win
+            << w(QStringLiteral("C:/") + dots + QStringLiteral("/Projects/DUO/src"));
+        QTest::newRow("unc")
+            << w(QStringLiteral("//server/share/a/bb/ccc")) << 20 << win
+            << w(QStringLiteral("//server/share/") + dots + QStringLiteral("/ccc"));
+        QTest::newRow("unix")
+            << QStringLiteral("/home/me/projects/duo/src") << 18 << unix
+            << QStringLiteral("/") + dots + QStringLiteral("/duo/src");
+        QTest::newRow("only root...last fits")
+            << w(QStringLiteral("C:/a/b/verylongname")) << 17 << win
+            << w(QStringLiteral("C:/") + dots + QStringLiteral("/verylongname"));
+        QTest::newRow("very long last name: cut at its end")
+            << w(QStringLiteral("C:/a/b/verylongname")) << 10 << win
+            << w(QStringLiteral("C:/") + dots + QStringLiteral("/very") + dots);
+        QTest::newRow("one name after the root: cut at its end")
+            << w(QStringLiteral("C:/averyverylongname")) << 10 << win
+            << w(QStringLiteral("C:/averyv") + dots);
+        QTest::newRow("nfc names")
+            << w(QStringLiteral("C:/\u041F\u0430\u043F/\u0438\u0306")) << 100 << win
+            << w(QStringLiteral("C:/\u041F\u0430\u043F/\u0439"));
+        QTest::newRow("both separators in, native out (windows)")
+            << QStringLiteral("C:/Users") + win + QStringLiteral("me/src") << 100 << win
+            << w(QStringLiteral("C:/Users/me/src"));
+        QTest::newRow("both separators in, native out (unix)")
+            << QStringLiteral("/home") + win + QStringLiteral("me/src") << 100 << unix
+            << QStringLiteral("/home/me/src");
+        QTest::newRow("root only") << QStringLiteral("/") << 0 << unix << QStringLiteral("/");
+    }
+
+    void shortPathKeepsTheRootAndTheLastFolders()
+    {
+        QFETCH(QString, path);
+        QFETCH(int, maxWidth);
+        QFETCH(QChar, separator);
+        QFETCH(QString, expected);
+        const auto count = [](const QString &text) { return static_cast<int>(text.size()); };
+        const QString result = shortPath(path, maxWidth, count, separator);
+        QCOMPARE(result, expected);
+        if (count(path) > maxWidth && maxWidth > 0)
+            QVERIFY(count(result) <= maxWidth);
+    }
+
     void intoAndOutOfFolders()
     {
         Fixture f;

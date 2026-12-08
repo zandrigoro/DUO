@@ -78,6 +78,9 @@ public:
     // A folder chosen in a segment's drop-down (or any folder path): one move, in the current
     // tab. An empty path does nothing.
     void openFolder(const QString &path);
+    // A place from the history journal, in the current tab: as openFolder(), but a folder that
+    // no longer exists opens its nearest existing parent with the vanished-folder message.
+    void openRememberedFolder(const QString &path);
     // The same in a new tab (Ctrl+click, middle click), the current folder's segment too.
     bool openSegmentInNewTab(int index, bool activate);
     bool openFolderInNewTab(const QString &path, bool activate);

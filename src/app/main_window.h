@@ -4,6 +4,7 @@
 
 #include <optional>
 
+#include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
@@ -29,7 +30,7 @@ class MainWindow : public QMainWindow
 public:
     MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
                core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
-               core::PaneTree &rightTree, QWidget *parent = nullptr);
+               core::PaneTree &rightTree, core::HistoryStore &history, QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
     {
@@ -44,8 +45,8 @@ public:
     // maximized when it was. Nothing given: the window keeps its default size and place.
     void applyGeometry(const std::optional<core::WindowGeometry> &saved);
 
-    // A message in the window status bar (for some seconds).
-    void showNotice(const QString &text);
+    // A message in the window status bar for `ms` milliseconds.
+    void showNotice(const QString &text, int ms = 15000);
 
 signals:
     // The window was moved, resized, maximized or restored.
@@ -80,6 +81,7 @@ private:
     core::PaneList &m_rightList;
     core::PaneTree &m_leftTree;
     core::PaneTree &m_rightTree;
+    core::HistoryStore &m_history;
     QPushButton *m_workspaceButton = nullptr;
     QPushButton *m_layoutButton = nullptr;
     QPushButton *m_onePaneButton = nullptr;
@@ -90,6 +92,7 @@ private:
     QAction *m_themeLight = nullptr;
     QAction *m_themeDark = nullptr;
     QAction *m_showHidden = nullptr;
+    QAction *m_saveHistory = nullptr;
     QLabel *m_message = nullptr;
     // The theme last handed to Qt, so Qt is only told about real changes.
     // Not a copy of the choice: that lives in Core.

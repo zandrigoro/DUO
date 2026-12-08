@@ -26,13 +26,14 @@ namespace duo::app {
 namespace {
 
 constexpr int kStatusBarHeight = 22;
-constexpr int kNoticeMs = 15000;
+constexpr int kHistoryOffNoticeMs = 5000;
 
 } // namespace
 
 MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
                        core::PaneList &leftList, core::PaneList &rightList,
-                       core::PaneTree &leftTree, core::PaneTree &rightTree, QWidget *parent)
+                       core::PaneTree &leftTree, core::PaneTree &rightTree,
+                       core::HistoryStore &history, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
@@ -40,6 +41,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_rightList(rightList)
     , m_leftTree(leftTree)
     , m_rightTree(rightTree)
+    , m_history(history)
 {
     setWindowTitle(tr("DUO"));
 
@@ -147,6 +149,16 @@ QMenu *MainWindow::createSettingsMenu(QWidget *parent)
     connect(m_showHidden, &QAction::triggered, &m_listSettings,
             &core::ListSettings::setShowHidden);
 
+    // One switch for both histories: the visited places and the closed tabs (inventory 12).
+    m_saveHistory = menu->addAction(tr("Save history"));
+    m_saveHistory->setCheckable(true);
+    m_saveHistory->setToolTip(tr("Keep the visited places and the closed tabs between runs"));
+    connect(m_saveHistory, &QAction::triggered, this, [this](bool save) {
+        m_history.setSavingEnabled(save);
+        if (!save)
+            showNotice(tr("History cleared and no longer saved"), kHistoryOffNoticeMs);
+    });
+
     connect(menu, &QMenu::aboutToShow, this, &MainWindow::syncSettingsMenu);
     return menu;
 }
@@ -168,8 +180,8 @@ QWidget *MainWindow::createPanes()
     m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
     m_panesLayout->setContentsMargins(4, 4, 4, 4);
     m_panesLayout->setSpacing(4);
-    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, panes);
-    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, panes);
+    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, panes);
+    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, panes);
     m_panesLayout->addWidget(m_left, 1);
     m_panesLayout->addWidget(m_right, 1);
     return panes;
@@ -188,10 +200,10 @@ void MainWindow::createStatusBar()
     bar->addPermanentWidget(transfers);
 }
 
-void MainWindow::showNotice(const QString &text)
+void MainWindow::showNotice(const QString &text, int ms)
 {
     m_message->setText(text);
-    QTimer::singleShot(kNoticeMs, m_message, [label = m_message, text] {
+    QTimer::singleShot(ms, m_message, [label = m_message, text] {
         if (label->text() == text)
             label->setText(tr("Ready"));
     });
@@ -302,6 +314,7 @@ void MainWindow::syncSettingsMenu()
     m_themeLight->setChecked(theme == core::ThemeChoice::Light);
     m_themeDark->setChecked(theme == core::ThemeChoice::Dark);
     m_showHidden->setChecked(m_listSettings.showHidden());
+    m_saveHistory->setChecked(m_history.savingEnabled());
 }
 
 } // namespace duo::app

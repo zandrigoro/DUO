@@ -5,12 +5,16 @@
 #include <memory>
 
 #include "duo/core/folders/folder_source_registry.h"
+#include "duo/core/history/history_journal.h"
+#include "duo/core/history/history_store.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/state/state_store.h"
 #include "duo/core/tree/pane_tree.h"
+#include "after_first_paint.h"
 #include "click_probe.h"
 #include "font_warmup.h"
+#include "history_probe.h"
 #include "list_probe.h"
 #include "main_window.h"
 #include "resize_probe.h"
@@ -52,7 +56,8 @@ int main(int argc, char* argv[])
     // before anything is created; without one (or with a broken one) DUO starts as before.
     const duo::app::StartFolders start =
         duo::app::parseStartFolders(QCoreApplication::arguments());
-    duo::core::StateStore stateStore(duo::app::stateFilePath(start));
+    const QString stateFile = duo::app::stateFilePath(start);
+    duo::core::StateStore stateStore(stateFile);
     duo::core::SavedState defaults;
     defaults.workspace = duo::app::createStartWorkspace(start);
     const duo::core::StateStore::LoadResult loaded = stateStore.load(defaults);
@@ -68,8 +73,15 @@ int main(int argc, char* argv[])
                                  folderSources);
     duo::core::PaneTree rightTree(layoutState, duo::core::PaneSide::Right, listSettings,
                                   folderSources);
+    // The journal of the places shown in both panes (task 018). Its file is read after the
+    // first paint; places shown before that are merged in.
+    duo::core::HistoryJournal journal;
+    journal.recordPlacesOf(leftList);
+    journal.recordPlacesOf(rightList);
+    duo::core::HistoryStore historyStore(journal, duo::app::historyFilePath(stateFile),
+                                         loaded.state.saveHistory);
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
-                                rightTree);
+                                rightTree, historyStore);
     window.applyGeometry(loaded.state.window);
     if (loaded.broken) {
         window.showNotice(QCoreApplication::translate(
@@ -87,6 +99,7 @@ int main(int argc, char* argv[])
         state.layout = layoutState.layoutChoices();
         state.window = window.currentGeometry();
         state.showHidden = listSettings.showHidden();
+        state.saveHistory = historyStore.savingEnabled();
         return state;
     });
     const auto changed = [&stateStore] { stateStore.markChanged(); };
@@ -98,16 +111,23 @@ int main(int argc, char* argv[])
     QObject::connect(&listSettings, &duo::core::ListSettings::showHiddenChanged, &stateStore,
                      changed);
     QObject::connect(&window, &duo::app::MainWindow::geometryChanged, &stateStore, changed);
+    QObject::connect(&historyStore, &duo::core::HistoryStore::savingEnabledChanged, &stateStore,
+                     changed);
     // A normal exit: the last change is written now, while the window still has its geometry.
-    QObject::connect(&window, &duo::app::MainWindow::closing, &stateStore,
-                     [&stateStore] { stateStore.flush(); });
+    QObject::connect(&window, &duo::app::MainWindow::closing, &stateStore, [&] {
+        stateStore.flush();
+        historyStore.flush();
+    });
+    duo::app::runAfterFirstPaint(window, [&historyStore] { historyStore.startLoading(); });
 
     duo::app::installStartupProbe(window);
     duo::app::installStateProbe(window, stateStore);
+    duo::app::installHistoryProbe(window, journal, layoutState);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
     duo::app::installTreeProbe(window, layoutState, leftTree);
-    duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree);
+    duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree,
+                                journal);
     std::unique_ptr<duo::app::FontWarmup> fontWarmup;
     if (!titleBarFontsExact) {
         fontWarmup = std::make_unique<duo::app::FontWarmup>(window);
@@ -115,5 +135,6 @@ int main(int argc, char* argv[])
     window.show();
     const int code = QApplication::exec();
     stateStore.flush(); // quit without closing the window (a probe)
+    historyStore.flush();
     return code;
 }

@@ -7,12 +7,13 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QHeaderView>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPolygonF>
 #include <QSet>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -20,10 +21,12 @@
 #include <QVBoxLayout>
 
 #include "address_field.h"
+#include "drop_arrow_button.h"
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
 #include "folder_popup.h"
 #include "folder_tree_view.h"
+#include "history_popup.h"
 #include "icon_list_view.h"
 #include "navigation_button.h"
 #include "navigation_keys.h"
@@ -45,6 +48,7 @@ constexpr int kHistoryMenuSize = 20;   // previous places in the menu of the bac
 constexpr int kHistoryMenuTextWidth = 480; // logical pixels; longer paths are elided in the middle
 constexpr int kOverflowPopup = -2;         // the « list in PaneWidget::m_closedPopup
 constexpr int kAllTabsPopup = -3;          // the "All tabs" list in PaneWidget::m_closedPopup
+constexpr int kHistoryPopup = -4;          // the history journal in PaneWidget::m_closedPopup
 constexpr int kReplayWindowMs = 250;       // a replayed press comes at once
 
 // The « menu of the hidden segments; each item carries its segment index (QAction::data).
@@ -122,45 +126,15 @@ private:
     QSet<int> m_openedBehind;
 };
 
-// The ▾ "All tabs" button. The triangle is painted here in the text colour of the palette:
-// the UI font has no ▾ glyph (its font fallback ran the one-time full font scan before the
-// first paint, about +250 ms at start), and the windows11 style draws no arrow type.
-class AllTabsButton : public QToolButton
-{
-public:
-    using QToolButton::QToolButton;
-
-    QSize sizeHint() const override { return {kGlyph + 12, kGlyph + 6}; }
-
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        QToolButton::paintEvent(event); // the hover and pressed panel; no text, no icon
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
-                                         QPalette::WindowText));
-        const QPointF c(width() / 2.0, height() / 2.0 + 1);
-        const qreal w = kGlyph / 2.0;
-        const qreal h = kGlyph / 3.0;
-        painter.drawPolygon(QPolygonF{QPointF(c.x() - w / 2, c.y() - h / 2),
-                                      QPointF(c.x() + w / 2, c.y() - h / 2),
-                                      QPointF(c.x(), c.y() + h / 2)});
-    }
-
-private:
-    static constexpr int kGlyph = 12; // logical pixels, as the refresh button
-};
-
 } // namespace
 
 PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
-                       core::PaneTree &tree, QWidget *parent)
+                       core::PaneTree &tree, core::HistoryStore &history, QWidget *parent)
     : QWidget(parent)
     , m_state(state)
     , m_list(list)
     , m_tree(tree)
+    , m_history(history)
     , m_side(list.side())
     , m_navigator(state, list)
 {
@@ -181,11 +155,9 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     tabRow->setSpacing(2);
     m_tabBar = new TabBar(this);
     tabRow->addWidget(m_tabBar, 1);
-    m_allTabsButton = new AllTabsButton(this);
-    m_allTabsButton->setAutoRaise(true);
+    m_allTabsButton = new DropArrowButton(DropArrowButton::Sign::UpDown, this);
     m_allTabsButton->setToolTip(tr("All tabs"));
     m_allTabsButton->setAccessibleName(tr("All tabs"));
-    m_allTabsButton->setFocusPolicy(Qt::NoFocus);
     m_allTabsButton->setFixedHeight(m_tabBar->sizeHint().height());
     tabRow->addWidget(m_allTabsButton);
     layout->addLayout(tabRow);
@@ -229,7 +201,15 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_address = new AddressField(this);
     m_address->setAccessibleName(tr("Address"));
     navigationRow->addWidget(m_address, 1);
+    // ▾ "History": the journal of the places visited in both panes, always shown.
+    m_historyButton = new DropArrowButton(DropArrowButton::Sign::Clock, this);
+    m_historyButton->setToolTip(tr("History"));
+    m_historyButton->setAccessibleName(tr("History"));
+    m_historyButton->setFixedHeight(m_address->sizeHint().height());
+    navigationRow->addWidget(m_historyButton);
     layout->addLayout(navigationRow);
+    connect(m_historyButton, &QToolButton::pressed, this, &PaneWidget::showHistory);
+    connect(m_address, &QLineEdit::textEdited, this, &PaneWidget::updateTypingList);
     const auto onButton = [this](NavigationAction action) {
         return [this, action] {
             m_state.setActivePane(m_side);
@@ -560,6 +540,7 @@ void PaneWidget::showHiddenSegmentsMenu()
 
 void PaneWidget::submitAddress(const QString &text)
 {
+    closeTypingList();
     if (text.trimmed().isEmpty()) {
         m_address->restorePath();
         currentView()->setFocus();
@@ -609,6 +590,7 @@ void PaneWidget::applyTreeWidth()
 void PaneWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    closeTypingList(); // placed for the old size
     // The automatic width depends on the pane's width (a third at most). A width set by the
     // user stays: the list takes the change (stretch).
     if (m_tree.width() == 0)
@@ -770,6 +752,15 @@ bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)
         m_state.setActivePane(m_side);
+    if (watched == m_address) {
+        // The list under the field while typing: ↓ ↑ PgUp PgDn, Enter on a selected row, and
+        // Esc (closes the list first; a second Esc leaves edit mode) go to it.
+        if (event->type() == QEvent::KeyPress && m_typingList && m_typingList->isVisible()
+            && m_typingList->handleKey(static_cast<QKeyEvent *>(event)))
+            return true;
+        if (event->type() == QEvent::FocusOut)
+            closeTypingList();
+    }
     const bool viewport = watched == m_listView->viewport() || watched == m_iconView->viewport()
                           || watched == m_treeView->viewport();
     if (viewport
@@ -934,6 +925,93 @@ void PaneWidget::showAllTabs()
     });
     popup->popup(m_allTabsButton->mapToGlobal(
         QPoint(m_allTabsButton->width() - 1, m_allTabsButton->height())));
+}
+
+HistoryPopup *PaneWidget::historyPopup() const
+{
+    return m_historyPopup.data();
+}
+
+HistoryPopup *PaneWidget::typingList() const
+{
+    return m_typingList.data();
+}
+
+void PaneWidget::showHistory()
+{
+    m_state.setActivePane(m_side);
+    m_historyButton->setDown(false);
+    closeTypingList();
+    if (isReplayOfClosingPress(kHistoryPopup))
+        return;
+    auto *popup = new HistoryPopup(
+        std::make_unique<core::HistoryListModel>(m_history.journal().entries(), true),
+        HistoryPopup::Mode::Journal, this);
+    m_historyPopup = popup;
+    connect(popup, &HistoryPopup::closed, this, [this] { notePopupClosed(kHistoryPopup); });
+    connect(popup, &HistoryPopup::activated, this, [this](const QString &path, OpenIn openIn) {
+        openHistoryPlace(path, openIn);
+        if (openIn != OpenIn::NewTabBehind) { // else the list stays open and keeps the focus
+            m_address->restorePath();
+            currentView()->setFocus();
+        }
+    });
+    connect(popup, &HistoryPopup::clearRequested, this, &PaneWidget::askClearHistory);
+    popup->showAt(m_address->mapToGlobal(QPoint(0, m_address->height())), m_address->width());
+}
+
+void PaneWidget::openHistoryPlace(const QString &path, OpenIn openIn)
+{
+    m_state.setActivePane(m_side);
+    if (openIn == OpenIn::CurrentTab)
+        m_navigator.openRememberedFolder(path);
+    else
+        m_navigator.openFolderInNewTab(path, openIn == OpenIn::NewTabInFront);
+}
+
+void PaneWidget::askClearHistory()
+{
+    QMessageBox box(QMessageBox::Question, tr("Clear history"),
+                    tr("Clear the history of visited places?"),
+                    QMessageBox::Yes | QMessageBox::No, window());
+    box.setDefaultButton(QMessageBox::No);
+    // The buttons in the UI language (Qt's own translations are not loaded).
+    box.button(QMessageBox::Yes)->setText(tr("Yes"));
+    box.button(QMessageBox::No)->setText(tr("No"));
+    if (box.exec() == QMessageBox::Yes)
+        m_history.clearHistory();
+}
+
+void PaneWidget::updateTypingList(const QString &text)
+{
+    // Only while the typed text differs from the current path.
+    if (text.trimmed().isEmpty() || text == m_address->path()) {
+        closeTypingList();
+        return;
+    }
+    if (m_typingList) {
+        m_typingList->setTypedText(text);
+        return;
+    }
+    auto *list = new HistoryPopup(
+        std::make_unique<core::HistoryListModel>(m_history.journal().entries(), false),
+        HistoryPopup::Mode::Typing, window());
+    m_typingList = list;
+    connect(list, &HistoryPopup::activated, this, [this](const QString &path, OpenIn openIn) {
+        openHistoryPlace(path, openIn);
+        if (openIn != OpenIn::NewTabBehind) {
+            m_address->restorePath();
+            currentView()->setFocus();
+        }
+    });
+    list->setTypedText(text);
+    list->showAt(m_address->mapToGlobal(QPoint(0, m_address->height())), m_address->width());
+}
+
+void PaneWidget::closeTypingList()
+{
+    if (m_typingList)
+        m_typingList->close();
 }
 
 void PaneWidget::paintEvent(QPaintEvent *event)

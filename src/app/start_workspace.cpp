@@ -88,7 +88,8 @@ QString stateFilePath(const StartFolders &folders)
     if (folders.startOptions)
         return {};
     for (const char *probe : {"DUO_STARTUP_PROBE", "DUO_LIST_PROBE", "DUO_RESIZE_PROBE",
-                              "DUO_TREE_PROBE", "DUO_CLICK_PROBE", "DUO_STATE_PROBE"}) {
+                              "DUO_TREE_PROBE", "DUO_CLICK_PROBE", "DUO_STATE_PROBE",
+                              "DUO_HISTORY_PROBE", "DUO_HISTORY_SHOTS"}) {
         if (qEnvironmentVariableIsSet(probe))
             return {};
     }
@@ -96,6 +97,13 @@ QString stateFilePath(const StartFolders &folders)
     if (folder.isEmpty())
         return {};
     return QDir(folder).filePath(QStringLiteral("state.json"));
+}
+
+QString historyFilePath(const QString &stateFile)
+{
+    if (stateFile.isEmpty())
+        return {};
+    return QFileInfo(stateFile).dir().filePath(QStringLiteral("history.json"));
 }
 
 core::Workspace createStartWorkspace(const StartFolders &folders)

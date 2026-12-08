@@ -32,6 +32,9 @@ struct SavedState
     LayoutChoices layout;
     std::optional<WindowGeometry> window; // none: the default size, centred
     bool showHidden = false;
+    // "Save history" (task 018): when off, the closed-tab stacks are written empty (they still
+    // work in memory for this run) and the history journal is not written.
+    bool saveHistory = true;
 };
 
 // The version of the file format this DUO writes.
@@ -47,6 +50,7 @@ struct ScreenArea
 namespace json {
 
 // {"version": 1, "workspace": {...}, "layout": {...}, "window": {...}, "settings": {...}}
+// With saveHistory off, the panes' closed-tab stacks are written empty.
 QJsonObject toJson(const SavedState &state);
 
 // How reading a saved state went.

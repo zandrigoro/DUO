@@ -48,7 +48,14 @@ jobs:
         run: qmake -query QT_VERSION
 
       - name: Configure
+        if: runner.os != 'Linux'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      # Linux: libstdc++ checks every index (as Apple's libc++ does on macOS), so an
+      # out-of-range operator[] or front() on an empty container fails here too (task 018-fix-1).
+      - name: Configure (Linux, with _GLIBCXX_ASSERTIONS)
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-D_GLIBCXX_ASSERTIONS"
 
       # A fixed job count: with Makefiles (Linux, macOS) "--parallel" alone means "make -j" with
       # no limit, which starts every compile at once and can run the runner out of memory (the

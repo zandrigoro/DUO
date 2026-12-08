@@ -10,6 +10,10 @@
 
 namespace duo::core {
 
+// The name of a folder as a tab or a list shows it: its last segment; a drive or file-system
+// root as itself ("C:", "/"). Empty for an empty path.
+QString folderTitle(const QString &path);
+
 // The name a tab shows: its folder's name; a drive or file-system root as itself ("C:", "/").
 // Empty for a tab that shows no folder (the app shows its own text then).
 QString tabTitle(const Tab &tab);
