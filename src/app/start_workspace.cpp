@@ -88,7 +88,8 @@ QString stateFilePath(const StartFolders &folders)
     if (folders.startOptions)
         return {};
     for (const char *probe : {"DUO_STARTUP_PROBE", "DUO_LIST_PROBE", "DUO_RESIZE_PROBE",
-                              "DUO_TREE_PROBE", "DUO_CLICK_PROBE", "DUO_STATE_PROBE"}) {
+                              "DUO_TREE_PROBE", "DUO_CLICK_PROBE", "DUO_STATE_PROBE",
+                              "DUO_HISTORY_PROBE", "DUO_HISTORY_SHOTS"}) {
         if (qEnvironmentVariableIsSet(probe))
             return {};
     }

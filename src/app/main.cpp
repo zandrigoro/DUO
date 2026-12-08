@@ -14,6 +14,7 @@
 #include "after_first_paint.h"
 #include "click_probe.h"
 #include "font_warmup.h"
+#include "history_probe.h"
 #include "list_probe.h"
 #include "main_window.h"
 #include "resize_probe.h"
@@ -121,6 +122,7 @@ int main(int argc, char* argv[])
 
     duo::app::installStartupProbe(window);
     duo::app::installStateProbe(window, stateStore);
+    duo::app::installHistoryProbe(window, journal);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
     duo::app::installTreeProbe(window, layoutState, leftTree);

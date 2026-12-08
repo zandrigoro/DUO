@@ -18,6 +18,8 @@ qt_add_executable(duo
     folder_popup.cpp
     history_popup.h
     history_popup.cpp
+    history_probe.h
+    history_probe.cpp
     name_path_delegate.h
     name_path_delegate.cpp
     popup_replay.cpp
