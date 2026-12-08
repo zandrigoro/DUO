@@ -19,6 +19,8 @@ His proposals (2026-12-08), which the manager accepts:
 1. Drop the "Передачі" title line.
 2. Put the progress into the task's line.
 3. Put "Скасувати" on the same line.
+4. Show where the objects come **from**, not only where they go.
+5. Align "Нове" and "Наявне" in the decision card so that sizes and dates are easy to compare.
 
 ## Scope
 
@@ -32,14 +34,23 @@ His proposals (2026-12-08), which the manager accepts:
 ### 2. One line per task
 - The task line reads, for example:
   ```
-  Переміщення · 6 з 67 об'єктів → C:\Users\AZ        [Пауза] [Скасувати]
+  Переміщення · 6 з 67 об'єктів · Telegram Desktop → AZ        [Пауза] [Скасувати]
   ```
+  - **From → to**: the source folder and the target folder, by their **last folder names**. A drive root shows as "C:\" (or "/" on Linux and macOS). The full paths of both are in the tooltip of the line. When the two last names are the same (for example `A\Photos → B\Photos`), show one more parent folder on each side until they differ ("A\Photos → B\Photos").
   - While counting: "Копіювання · рахую… → …".
   - When finished: "Скопійовано 21 з 22 файлів → …".
 - The task's own buttons (Пауза/Продовжити, Скасувати, Вгору, Повторити, Прибрати, Показати) follow the text on the same line, inside the same limited row width as in fix-5. They are not at the window's far edge.
 - Under the line, the thin bar. To its right, in small grey text, what only a long copy needs: "2,6 МБ з 3,5 МБ · 4,8 МБ/с · ще 1 хв". Leave out the parts that do not apply, for example bytes on a same-volume move.
 - The current file is no longer a separate line. It is the tooltip of the task line.
 - Failed files ("Не вдалося: 2 файли", the reasons, "Повторити невдалі") and the decision card stay below, as now.
+- **Decision card, "Нове" and "Наявне"**: a small grid. The columns are the label, the size **right-aligned**, and the date with time, so equal parts sit under each other:
+  ```
+  Нове:     113 Б   26.11.2026 19:42
+  Наявне:  1,2 МБ   26.11.2026 19:40
+  ```
+  - Use tabular (equal-width) digits if the UI font has them (`QFont::setFeature("tnum")` or the font's own), else the grid alignment alone.
+  - The larger and the newer stay in bold.
+  - A folder shows "папка" in the size column.
 - When the window is too narrow for the text and the buttons, the path is shortened in the middle (as in the address bar). The buttons never wrap or hide.
 
 ### 3. Same rules as before
@@ -62,5 +73,5 @@ ctest --test-dir build -C Release --output-on-failure
 Then the probes and the PR checks, reading each job log.
 
 ## Manual checks for the author (after this fix)
-1. Move a folder back over its copy (F6). Expected: one line "Переміщення · N з M … [Скасувати]", the bar, then the question, and no "Передачі" line.
+1. Move a folder back over its copy (F6). Expected: one line "Переміщення · N з M об'єктів · <звідки> → <куди> [Скасувати]", the bar, then the question with sizes and dates under each other, and no "Передачі" line.
 2. Hide the panel with ⌄, then with Escape. Expected: both work.
