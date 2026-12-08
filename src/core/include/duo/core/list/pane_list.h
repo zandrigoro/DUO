@@ -53,7 +53,7 @@ struct PreparedRead
 // all the time is still shown); never while a read runs, and one more re-read follows a read
 // during which hints came. Between the end of one read and the start of the next one there
 // are always at least kCoalesceMs. A watcher failure (lost changes, an error) is a hint too;
-// the folder is watched anew after the next read. refresh() (Ctrl+R, F5, the refresh button)
+// the folder is watched anew after the next read. refresh() (Ctrl+R, the refresh button)
 // reads again on demand. A read that runs longer than kLongReadMs can be stopped.
 //
 // When a re-read finds the shown folder gone, the same tab moves to the nearest existing
@@ -123,7 +123,7 @@ public:
     // The folder being shown (the active tab's folder path; empty for other targets).
     QString folderPath() const;
 
-    // Reads the shown folder again (Ctrl+R, F5, the refresh button): a re-read merged by
+    // Reads the shown folder again (Ctrl+R, the refresh button): a re-read merged by
     // difference. After an unavailable folder or a stopped read: a new first read. Nothing
     // while a read runs or when no folder is shown.
     void refresh();

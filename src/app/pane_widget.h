@@ -91,6 +91,17 @@ public:
     // Reads the state again and updates the texts and the active border.
     void refresh();
 
+    // Opens `path` in the current tab ("Show" of a finished transfer).
+    void openFolder(const QString &path) { openPath(path, OpenIn::CurrentTab); }
+    // The folder shown in this pane (empty when it shows no folder that is ready).
+    QString shownFolder() const;
+    // The full names of the selected items, or of the focused one when nothing is selected
+    // (task 020). Empty when the list is not ready.
+    QStringList selectedNames() const;
+    // Selects the items called `names` (the first one focused) once the list shows them: the
+    // folder is read again; names that appear within a few seconds are selected.
+    void selectNamesWhenShown(const QStringList &names);
+
 protected:
     void mousePressEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
@@ -99,6 +110,7 @@ protected:
 
 private:
     void refreshList();
+    void selectWaitingNames();
     void refreshTree();
     void refreshNavigation();
     void refreshNotice();
@@ -175,6 +187,9 @@ private:
     ViewModeButton *m_viewModeButton = nullptr;
     QWidget *m_noticeBar = nullptr;
     QLabel *m_noticeText = nullptr;
+    // Names to select when the list shows them (selectNamesWhenShown), until the clock runs out.
+    QStringList m_namesToSelect;
+    QElapsedTimer m_selectClock;
 };
 
 } // namespace duo::app

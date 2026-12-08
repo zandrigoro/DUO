@@ -40,6 +40,9 @@ std::optional<qint64> LocalTransferFileSystem::freeBytes(const QString &folder)
 CopyResult LocalTransferFileSystem::copyFile(const QString &source, const QString &target,
                                              const CopyBlockCallback &onBlock)
 {
+    if (std::optional<CopyResult> native = transfer_os::copyFileNative(source, target, onBlock))
+        return *native;
+
     CopyResult result;
     QFile in(source);
     if (!in.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) {
@@ -126,12 +129,7 @@ bool LocalTransferFileSystem::copySymbolicLink(const QString &source, const QStr
 
 bool LocalTransferFileSystem::rename(const QString &from, const QString &to, QString *detail)
 {
-    // QDir::rename never copies and never replaces an existing name.
-    if (QDir().rename(from, to))
-        return true;
-    if (detail)
-        *detail = qt_error_string();
-    return false;
+    return transfer_os::renameNoReplace(from, to, detail);
 }
 
 bool LocalTransferFileSystem::replace(const QString &from, const QString &to, QString *detail)

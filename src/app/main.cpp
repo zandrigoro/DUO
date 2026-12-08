@@ -10,6 +10,7 @@
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/state/state_store.h"
+#include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
 #include "after_first_paint.h"
 #include "click_probe.h"
@@ -22,6 +23,7 @@
 #include "startup_probe.h"
 #include "state_probe.h"
 #include "titlebar_fonts.h"
+#include "transfer_probe.h"
 #include "tree_probe.h"
 
 int main(int argc, char* argv[])
@@ -80,8 +82,15 @@ int main(int argc, char* argv[])
     journal.recordPlacesOf(rightList);
     duo::core::HistoryStore historyStore(journal, duo::app::historyFilePath(stateFile),
                                          loaded.state.saveHistory);
+    // The transfer queue (task 020): one per app. Cheap to create: no thread, no timer runs
+    // until the first task.
+    std::shared_ptr<duo::core::platform::TransferFileSystem> transferFiles =
+        duo::app::transferProbeFileSystem(); // nullptr: the local disks
+    duo::core::TransferQueue transfers(
+        transferFiles ? transferFiles
+                      : std::make_shared<duo::core::platform::LocalTransferFileSystem>());
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
-                                rightTree, historyStore);
+                                rightTree, historyStore, transfers);
     window.applyGeometry(loaded.state.window);
     if (loaded.broken) {
         window.showNotice(QCoreApplication::translate(
@@ -125,6 +134,7 @@ int main(int argc, char* argv[])
     duo::app::installHistoryProbe(window, journal, layoutState);
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
+    duo::app::installTransferProbe(window, transfers, layoutState);
     duo::app::installTreeProbe(window, layoutState, leftTree);
     duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree,
                                 journal);

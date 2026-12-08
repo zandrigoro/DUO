@@ -5,6 +5,7 @@
 #include <functional>
 #include <QApplication>
 #include <QHBoxLayout>
+#include <QItemSelection>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
@@ -21,6 +22,7 @@
 #include <QVBoxLayout>
 
 #include "address_field.h"
+#include "duo/core/platform/path_case.h"
 #include "drop_arrow_button.h"
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
@@ -338,6 +340,8 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     }
 
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
+    connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::selectWaitingNames);
+    connect(m_list.model(), &core::FileListModel::refreshed, this, &PaneWidget::selectWaitingNames);
     connect(&m_list, &core::PaneList::viewChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::canStopChanged, this, &PaneWidget::refreshRefreshButton);
     connect(&m_list, &core::PaneList::vanishedNoticeChanged, this, &PaneWidget::refreshNotice);
@@ -368,6 +372,80 @@ QAbstractItemView *PaneWidget::currentView() const
     if (m_list.viewMode() == core::ViewMode::Icons)
         return m_iconView;
     return m_listView;
+}
+
+QString PaneWidget::shownFolder() const
+{
+    if (m_list.status() != core::PaneList::Status::Ready)
+        return {};
+    return m_list.folderPath();
+}
+
+QStringList PaneWidget::selectedNames() const
+{
+    if (m_list.status() != core::PaneList::Status::Ready)
+        return {};
+    const QAbstractItemView *view = currentView();
+    QList<int> rows;
+    for (const QModelIndex &index : view->selectionModel()->selectedIndexes()) {
+        if (!rows.contains(index.row()))
+            rows.append(index.row());
+    }
+    if (rows.isEmpty() && view->currentIndex().isValid())
+        rows.append(view->currentIndex().row());
+    std::sort(rows.begin(), rows.end());
+    QStringList names;
+    for (const int row : std::as_const(rows))
+        names << m_list.model()->index(row, 0).data(core::FileListModel::FullNameRole).toString();
+    return names;
+}
+
+void PaneWidget::selectNamesWhenShown(const QStringList &names)
+{
+    m_namesToSelect = names;
+    m_selectClock.start();
+    m_list.refresh();
+    selectWaitingNames();
+}
+
+void PaneWidget::selectWaitingNames()
+{
+    constexpr qint64 kSelectWaitMs = 5000;
+    if (m_namesToSelect.isEmpty())
+        return;
+    if (m_selectClock.elapsed() > kSelectWaitMs) {
+        m_namesToSelect.clear();
+        return;
+    }
+    if (m_list.status() != core::PaneList::Status::Ready)
+        return;
+    const Qt::CaseSensitivity nameCase =
+        core::platform::defaultPathCaseSensitivity(m_list.folderPath());
+    core::FileListModel *model = m_list.model();
+    QAbstractItemView *view = currentView();
+    QItemSelection selection;
+    int first = -1;
+    int found = 0;
+    for (int row = 0; row < model->rowCount(); ++row) {
+        const QString name = model->index(row, 0).data(core::FileListModel::FullNameRole).toString();
+        if (!m_namesToSelect.contains(name, nameCase))
+            continue;
+        const QModelIndex index = model->index(row, view == m_iconView ? m_iconView->modelColumn() : 0);
+        selection.select(index, index);
+        if (first < 0)
+            first = row;
+        ++found;
+    }
+    if (found == 0)
+        return;
+    view->selectionModel()->setCurrentIndex(
+        model->index(first, view == m_iconView ? m_iconView->modelColumn() : 0),
+        QItemSelectionModel::NoUpdate);
+    view->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect
+                                                  | QItemSelectionModel::Rows);
+    view->scrollTo(model->index(first, 0));
+    if (found >= m_namesToSelect.size())
+        m_namesToSelect.clear();
 }
 
 bool PaneWidget::isActive() const

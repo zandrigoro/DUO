@@ -1,5 +1,6 @@
 #include "transfer_os.h"
 
+#include <QDir>
 #include <QFile>
 
 #include <cerrno>
@@ -19,6 +20,12 @@ void setDetail(QString *detail)
 }
 
 } // namespace
+
+std::optional<CopyResult> copyFileNative(const QString &, const QString &,
+                                         const CopyBlockCallback &)
+{
+    return std::nullopt;
+}
 
 void copyAttributes(const QString &source, const QString &target)
 {
@@ -49,6 +56,16 @@ bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toF
         == 0)
         return true;
     setDetail(detail);
+    return false;
+}
+
+bool renameNoReplace(const QString &from, const QString &to, QString *detail)
+{
+    // QDir::rename never copies and never replaces (renameat2 / renamex_np where there is one).
+    if (QDir().rename(from, to))
+        return true;
+    if (detail)
+        *detail = qt_error_string(errno);
     return false;
 }
 

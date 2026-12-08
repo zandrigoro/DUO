@@ -34,7 +34,8 @@ constexpr int kWaitMs = 20000;
 class FakeFileSystem : public LocalTransferFileSystem
 {
 public:
-    FakeFileSystem() : LocalTransferFileSystem(64 * 1024) {}
+    // 1 MB blocks, about the chunk size of the Windows copy call, so both paths stop alike.
+    FakeFileSystem() : LocalTransferFileSystem(1024 * 1024) {}
 
     QString volumeId(const QString &path) override
     {
@@ -437,9 +438,9 @@ private slots:
 
     void statesPauseResumeAndQueueOrder()
     {
-        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(2 * 1024 * 1024)));
+        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(32 * 1024 * 1024)));
         QVERIFY(writeFile(src(QStringLiteral("small.txt")), "s"));
-        m_fs->blockDelayMs = 20; // 32 blocks of 64 KB: about 0.6 s
+        m_fs->blockDelayMs = 20; // 32 MB in blocks of about 1 MB: about 0.6 s
 
         const quint64 first = m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, m_target);
         const quint64 second = m_queue->add(TransferKind::Copy, {src(QStringLiteral("small.txt"))}, m_target);
@@ -459,15 +460,15 @@ private slots:
 
         m_queue->resume(first);
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, first), TransferState::Done, kWaitMs);
-        QCOMPARE(readFile(dst(QStringLiteral("big.bin"))), pattern(2 * 1024 * 1024));
+        QCOMPARE(readFile(dst(QStringLiteral("big.bin"))), pattern(32 * 1024 * 1024));
         QVERIFY(temporaryFiles(m_target).isEmpty());
         QVERIFY(!m_queue->hasActiveTasks());
     }
 
     void speedAndTimeLeft()
     {
-        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(4 * 1024 * 1024)));
-        m_fs->blockDelayMs = 60; // 64 blocks: about 4 s
+        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(32 * 1024 * 1024)));
+        m_fs->blockDelayMs = 150; // about 32 blocks: about 5 s
         const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, m_target);
         QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->bytesPerSecond > 0, kWaitMs);
         QVERIFY(!m_queue->task(id)->secondsLeft); // not before 3 s
@@ -498,7 +499,7 @@ private slots:
     void cancelDuringBigFileKeepsPublished()
     {
         QVERIFY(writeFile(src(QStringLiteral("a_first.txt")), "first"));
-        QVERIFY(writeFile(src(QStringLiteral("b_big.bin")), pattern(4 * 1024 * 1024)));
+        QVERIFY(writeFile(src(QStringLiteral("b_big.bin")), pattern(32 * 1024 * 1024)));
         QVERIFY(writeFile(src(QStringLiteral("c_last.txt")), "last"));
         m_fs->blockDelayMs = 20;
         const quint64 id = m_queue->add(TransferKind::Copy,
@@ -547,7 +548,7 @@ private slots:
 
     void cancelAllAndWaitStopsEverything()
     {
-        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(4 * 1024 * 1024)));
+        QVERIFY(writeFile(src(QStringLiteral("big.bin")), pattern(32 * 1024 * 1024)));
         m_fs->blockDelayMs = 30;
         const quint64 a = m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, m_target);
         const quint64 b = m_queue->add(TransferKind::Copy, {src(QStringLiteral("big.bin"))}, src(QStringLiteral("..")));

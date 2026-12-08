@@ -3,10 +3,20 @@
 #include <QDateTime>
 #include <QString>
 
+#include "duo/core/platform/transfer_file_system.h"
+
+#include <optional>
+
 // The OS-specific part of LocalTransferFileSystem: one implementation per OS
 // (windows/windows_transfer_os.cpp, unix_transfer_os.cpp).
 namespace duo::core::platform::transfer_os {
 
+// Copies the file with the OS's own copy call when this OS has one (Windows: CopyFileEx,
+// which overlaps reading and writing, and copies the times and attributes too); `onBlock` is
+// called with each chunk and may block (pause) or return false (cancel). Empty: no such call
+// here, the caller copies block by block.
+std::optional<CopyResult> copyFileNative(const QString &source, const QString &target,
+                                         const CopyBlockCallback &onBlock);
 // Gives `target` the attributes of `source` (Windows: read-only, hidden, system, archive;
 // Linux, macOS: the permissions). Best effort.
 void copyAttributes(const QString &source, const QString &target);
@@ -15,6 +25,8 @@ void setFolderModificationTime(const QString &path, const QDateTime &time);
 // Creates a symbolic link at `link` pointing to `linkTarget` (as written in the source link).
 bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toFolder,
                         QString *detail);
+// Renames `from` to `to` on one volume; never replaces: fails when `to` exists.
+bool renameNoReplace(const QString &from, const QString &to, QString *detail);
 // Renames the file `from` to `to`, replacing `to` in one step.
 bool replaceFile(const QString &from, const QString &to, QString *detail);
 // Removes a file or a symbolic link, also a read-only one.

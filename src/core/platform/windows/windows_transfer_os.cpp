@@ -28,7 +28,78 @@ void setDetail(QString *detail)
 constexpr DWORD kCopiedAttributes =
     FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE;
 
+struct CopyProgress
+{
+    const CopyBlockCallback *onBlock = nullptr;
+    qint64 reported = 0;
+    bool cancelled = false;
+};
+
+DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER transferred, LARGE_INTEGER,
+                            LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, LPVOID data)
+{
+    auto *progress = static_cast<CopyProgress *>(data);
+    const qint64 now = transferred.QuadPart;
+    const qint64 delta = now - progress->reported;
+    if (delta <= 0)
+        return PROGRESS_CONTINUE;
+    progress->reported = now;
+    if (*progress->onBlock && !(*progress->onBlock)(delta)) {
+        progress->cancelled = true;
+        return PROGRESS_CANCEL;
+    }
+    return PROGRESS_CONTINUE;
+}
+
+bool canOpenForReading(const std::wstring &path)
+{
+    const HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(handle);
+    return true;
+}
+
 } // namespace
+
+std::optional<CopyResult> copyFileNative(const QString &source, const QString &target,
+                                         const CopyBlockCallback &onBlock)
+{
+    const std::wstring from = native(source);
+    const std::wstring to = native(target);
+    CopyResult result;
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(from.c_str(), GetFileExInfoStandard, &data)) {
+        result.status = CopyStatus::ReadFailed;
+        result.detail = qt_error_string(static_cast<int>(GetLastError()));
+        return result;
+    }
+    result.sourceBytes = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+
+    CopyProgress progress;
+    progress.onBlock = &onBlock;
+    BOOL cancelFlag = FALSE;
+    // COPY_FILE_FAIL_IF_EXISTS: the temporary name is new; never replace anything here.
+    const BOOL ok = CopyFileExW(from.c_str(), to.c_str(), copyProgress, &progress, &cancelFlag,
+                                COPY_FILE_FAIL_IF_EXISTS);
+    const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+    result.bytes = progress.reported;
+    if (ok) {
+        // A file whose size did not reach a progress call (an empty one) is complete too.
+        if (result.bytes == 0)
+            result.bytes = result.sourceBytes;
+        return result;
+    }
+    if (progress.cancelled || error == ERROR_REQUEST_ABORTED) {
+        result.status = CopyStatus::Cancelled;
+        return result;
+    }
+    result.detail = qt_error_string(static_cast<int>(error));
+    result.status = canOpenForReading(from) ? CopyStatus::WriteFailed : CopyStatus::ReadFailed;
+    return result;
+}
 
 void copyAttributes(const QString &source, const QString &target)
 {
@@ -70,6 +141,15 @@ bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toF
     if (toFolder)
         flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
     if (CreateSymbolicLinkW(native(link).c_str(), native(linkTarget).c_str(), flags))
+        return true;
+    setDetail(detail);
+    return false;
+}
+
+bool renameNoReplace(const QString &from, const QString &to, QString *detail)
+{
+    // No MOVEFILE_COPY_ALLOWED: never a copy; no MOVEFILE_REPLACE_EXISTING: never a replace.
+    if (MoveFileExW(native(from).c_str(), native(to).c_str(), 0))
         return true;
     setDetail(detail);
     return false;

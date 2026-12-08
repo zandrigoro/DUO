@@ -12,6 +12,8 @@
 #include <QGuiApplication>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
+#include <QDir>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QStyleHints>
@@ -21,6 +23,9 @@
 #include "menu_check_style.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
+#include "transfer_status_button.h"
+#include "transfers_panel.h"
+#include "duo/core/platform/path_case.h"
 
 namespace duo::app {
 
@@ -34,7 +39,8 @@ constexpr int kHistoryOffNoticeMs = 5000;
 MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
                        core::PaneList &leftList, core::PaneList &rightList,
                        core::PaneTree &leftTree, core::PaneTree &rightTree,
-                       core::HistoryStore &history, QWidget *parent)
+                       core::HistoryStore &history, core::TransferQueue &transfers,
+                       QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
@@ -43,6 +49,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_leftTree(leftTree)
     , m_rightTree(rightTree)
     , m_history(history)
+    , m_transfers(transfers)
 {
     setWindowTitle(tr("DUO"));
 
@@ -53,6 +60,10 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     layout->addWidget(createTopBar());
     layout->addWidget(createActionBar());
     layout->addWidget(createPanes(), 1);
+    // The transfers list: flat, in the window, above the status bar; never modal.
+    m_transfersPanel = new TransfersPanel(m_transfers, central);
+    m_transfersPanel->hide();
+    layout->addWidget(m_transfersPanel);
     setCentralWidget(central);
 
     createStatusBar();
@@ -61,6 +72,11 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     resize(core::defaultWindowSize());
 
     connect(&m_state, &core::WindowLayoutState::changed, this, &MainWindow::refresh);
+    connect(&m_transfers, &core::TransferQueue::changed, this, &MainWindow::onTransfersChanged);
+    connect(&m_transfers, &core::TransferQueue::taskFinished, this,
+            &MainWindow::onTransferFinished);
+    connect(m_transfersPanel, &TransfersPanel::showFolder, this,
+            [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); });
     refresh();
     QCoreApplication::instance()->installEventFilter(this);
 }
@@ -73,7 +89,12 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     if (widget->window() != this || QApplication::activePopupWidget()
         || QApplication::activeModalWidget())
         return QMainWindow::eventFilter(watched, event);
-    const auto action = tabActionFor(*static_cast<QKeyEvent *>(event));
+    const auto *key = static_cast<QKeyEvent *>(event);
+    if (const auto transfer = transferActionFor(*key)) {
+        runTransfer(*transfer);
+        return true;
+    }
+    const auto action = tabActionFor(*key);
     if (!action)
         return QMainWindow::eventFilter(watched, event);
     pane(m_state.activePane())->runTabAction(*action);
@@ -195,11 +216,87 @@ void MainWindow::createStatusBar()
     bar->setSizeGripEnabled(false);
     bar->setFixedHeight(kStatusBarHeight);
     m_message = new QLabel(tr("Ready"), bar);
-    auto *transfers = new QLabel(tr("Transfers"), bar);
     m_message->setContentsMargins(6, 0, 6, 0);
-    transfers->setContentsMargins(6, 0, 6, 0);
     bar->addWidget(m_message, 1);
-    bar->addPermanentWidget(transfers);
+    // The "Transfers" block: hidden while there is nothing to show; the row stays in place.
+    m_transferButton = new TransferStatusButton(m_transfers, bar);
+    bar->addPermanentWidget(m_transferButton);
+    connect(m_transferButton, &QAbstractButton::clicked, this, [this] {
+        const bool show = !m_transfersPanel->isVisible();
+        if (show)
+            m_transfersPanel->refreshFromQueue();
+        m_transfersPanel->setVisible(show);
+    });
+}
+
+void MainWindow::runTransfer(TransferAction action)
+{
+    constexpr int kNoTargetNoticeMs = 3000;
+    const core::PaneSide activeSide = m_state.activePane();
+    const core::PaneSide otherSide =
+        activeSide == core::PaneSide::Left ? core::PaneSide::Right : core::PaneSide::Left;
+    PaneWidget *from = pane(activeSide);
+    const QString fromFolder = from->shownFolder();
+    const QString toFolder = pane(otherSide)->shownFolder();
+    const bool samePlace =
+        !fromFolder.isEmpty() && !toFolder.isEmpty()
+        && QString::compare(QDir::cleanPath(fromFolder), QDir::cleanPath(toFolder),
+                            core::platform::defaultPathCaseSensitivity(toFolder))
+               == 0;
+    if (m_state.shownMode() == core::PaneLayoutMode::One || toFolder.isEmpty() || samePlace) {
+        showNotice(tr("Open another folder in the other pane"), kNoTargetNoticeMs);
+        return;
+    }
+    const QStringList names = from->selectedNames();
+    if (names.isEmpty() || fromFolder.isEmpty())
+        return;
+    QStringList sources;
+    for (const QString &name : names)
+        sources << QDir(fromFolder).filePath(name);
+    m_transfers.add(action == TransferAction::CopyToOtherPane ? core::TransferKind::Copy
+                                                              : core::TransferKind::Move,
+                    sources, toFolder);
+}
+
+void MainWindow::onTransfersChanged()
+{
+    m_transferButton->refreshFromQueue();
+    if (m_transfersPanel->isVisible())
+        m_transfersPanel->refreshFromQueue();
+}
+
+void MainWindow::onTransferFinished(quint64 id)
+{
+    const std::optional<core::TransferTaskInfo> task = m_transfers.task(id);
+    if (!task || task->publishedNames.isEmpty())
+        return;
+    // The pane that shows the target folder selects what arrived.
+    for (const core::PaneSide side : {core::PaneSide::Left, core::PaneSide::Right}) {
+        const QString shown = pane(side)->shownFolder();
+        if (!shown.isEmpty()
+            && QString::compare(QDir::cleanPath(shown), QDir::cleanPath(task->targetFolder),
+                                core::platform::defaultPathCaseSensitivity(shown))
+                   == 0)
+            pane(side)->selectNamesWhenShown(task->publishedNames);
+    }
+}
+
+bool MainWindow::confirmCloseWithTransfers()
+{
+    if (!m_transfers.hasActiveTasks())
+        return true;
+    // The only question DUO asks about transfers (inventory section 12).
+    QMessageBox box(QMessageBox::Question, tr("DUO"), tr("Transfers are running"),
+                    QMessageBox::NoButton, this);
+    QPushButton *wait = box.addButton(tr("Wait"), QMessageBox::RejectRole);
+    QPushButton *cancelAndExit = box.addButton(tr("Cancel and exit"), QMessageBox::AcceptRole);
+    box.setDefaultButton(wait);
+    box.setEscapeButton(wait);
+    box.exec();
+    if (box.clickedButton() != cancelAndExit)
+        return false;
+    m_transfers.cancelAllAndWait();
+    return true;
 }
 
 void MainWindow::showNotice(const QString &text, int ms)
@@ -263,6 +360,10 @@ void MainWindow::changeEvent(QEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!confirmCloseWithTransfers()) {
+        event->ignore();
+        return;
+    }
     emit closing();
     QMainWindow::closeEvent(event);
 }

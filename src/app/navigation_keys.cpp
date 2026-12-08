@@ -17,7 +17,6 @@ const QList<KeyBinding> &navigationKeyBindings()
         {NavigationAction::Up, Qt::NoModifier, Qt::Key_Backspace, {}},
         {NavigationAction::EditAddress, Qt::ControlModifier, Qt::Key_L, {0x4C, 0x25, 46}},
         {NavigationAction::Refresh, Qt::ControlModifier, Qt::Key_R, {0x52, 0x0F, 27}},
-        {NavigationAction::Refresh, Qt::NoModifier, Qt::Key_F5, {}},
     };
     return bindings;
 }
@@ -99,6 +98,26 @@ const QList<TabKeyBinding> &tabKeyBindings()
         {TabAction::GoToLastTab, ctrl, Qt::Key_9, {0x39, 0x19, 18}},
     };
     return bindings;
+}
+
+const QList<TransferKeyBinding> &transferKeyBindings()
+{
+    // Function keys do not depend on the layout: no physical key needed.
+    static const QList<TransferKeyBinding> bindings{
+        {TransferAction::CopyToOtherPane, Qt::NoModifier, Qt::Key_F5},
+        {TransferAction::MoveToOtherPane, Qt::NoModifier, Qt::Key_F6},
+    };
+    return bindings;
+}
+
+std::optional<TransferAction> transferActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    for (const TransferKeyBinding &binding : transferKeyBindings()) {
+        if (modifiers == binding.modifiers && event.key() == binding.key)
+            return binding.action;
+    }
+    return std::nullopt;
 }
 
 std::optional<TabAction> tabActionFor(const QKeyEvent &event)
