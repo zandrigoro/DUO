@@ -1,6 +1,6 @@
 # 020-fix-3: problems the author found by hand
 
-Status: open
+Status: done (PR #55, CI green on 3 OS at 7c65278)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 020-fix-2 is good: CI green on Windows, Linux and macOS (head f5bb9e1), `symbolicLinksCopiedAsLinks` runs everywhere without SKIP.
