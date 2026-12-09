@@ -1009,7 +1009,7 @@ private:
                                 dst);
         after(1200, [this, button, verify, next, dst] {
             clickOutcome(button);
-            after(1500, [this, verify, next, dst] {
+            after(1500, [verify, next, dst] {
                 verify(dst);
                 next();
             });
@@ -1072,7 +1072,7 @@ private:
         m_queue.add(core::TransferKind::Copy, {QDir(src).filePath(QStringLiteral("лист.txt"))}, dst);
         after(1200, [this, button, verify, next, dst] {
             clickOutcome(button);
-            after(1200, [this, verify, next, dst] {
+            after(1200, [verify, next, dst] {
                 verify(dst);
                 next();
             });
