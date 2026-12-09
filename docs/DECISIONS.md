@@ -40,4 +40,4 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 
 2026-12-09 Same file on a move: when the target already has a file with the same name, size and modification time (compared to the coarser precision of the two volumes), a move removes the source copy and counts it as moved. The author did not object to the recommended option; it was implemented in 020-fix-8.
 
-2026-12-09 Say why (author): whenever DUO does not do what the user asked, the result line says why ("1 папка вже була", "5 файлів уже були", ...). It never shows only "nothing changed" or "0". Tasks 020-fix-11 and 020-fix-12.
+2026-12-09 Say why (author): whenever DUO does not do what the user asked, the result line says why. It never shows only "nothing changed" or "0". One pattern, no mixture: the line is "Скопійовано N …[: details]" then "Не скопійовано N …: reasons" (a move: Переміщено / Не переміщено); a task that did not start also begins with "Не скопійовано:". Design section 7; tasks 020-fix-11 and 020-fix-12.
