@@ -1,6 +1,6 @@
 # 023-fix-1: Space keeps an item selected by a plain click
 
-Status: open
+Status: done (PR #76, accepted 2026-12-10)
 Task: 023 (PR #76). Push to the same branch `task/023-selection`; the PR updates itself.
 
 ## Goal

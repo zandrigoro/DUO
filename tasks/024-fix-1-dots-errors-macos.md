@@ -1,6 +1,6 @@
 # 024-fix-1: macOS build, no dots, failed tasks stay and say what failed
 
-Status: open
+Status: done (PR #77, accepted 2026-12-10)
 Task: 024 (PR #77). Push to the same branch `task/024-status-bar-and-results`; the PR updates itself.
 Do it after 023-fix-1 is in PR #76; then merge `task/023-selection` into this branch so it carries the fix.
 
