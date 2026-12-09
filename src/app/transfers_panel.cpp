@@ -11,15 +11,18 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSet>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
 
 #include "transfer_attention.h"
+#include "transfer_line.h"
 #include "transfer_looks.h"
 #include "transfer_windows.h"
 
@@ -29,21 +32,10 @@ namespace {
 
 constexpr int kUsualHeight = 260; // the list without a card: at most this,
 constexpr int kWindowShare = 45;  // or this percent of the window
-// The columns of a row (the mockup): what | objects and route | bytes | percent | button.
-constexpr int kKindWidth = 110;
-constexpr int kBytesWidth = 150;
-constexpr int kPercentWidth = 48;
-constexpr int kButtonWidth = 110;
-constexpr int kColumnGap = 12;
 constexpr int kLineHeight = 28;
 constexpr int kBarHeight = 3;
-constexpr int kChoiceWidth = 170;
-constexpr int kChoiceHeight = 24;
-
-QString link(const QString &target, const QString &text)
-{
-    return QStringLiteral("<a href=\"%1\">%2</a>").arg(target, text.toHtmlEscaped());
-}
+constexpr int kChoiceNameWidth = 150;
+constexpr int kCompactBelow = 640; // a window lower than this has cards with small margins
 
 void setTextColor(QWidget *widget, const QColor &color)
 {
@@ -52,17 +44,119 @@ void setTextColor(QWidget *widget, const QColor &color)
     widget->setPalette(palette);
 }
 
-QString questionKey(const core::TransferTaskInfo &task)
-{
-    return QString::number(task.question->files.size()) + QLatin1Char('|') + task.question->files.first().source;
-}
-
 int heightFor(const QLayout *layout, int width)
 {
     return layout->hasHeightForWidth() ? layout->totalHeightForWidth(width) : layout->totalSizeHint().height();
 }
 
 } // namespace
+
+void retryTransfer(core::TransferQueue &queue, quint64 id)
+{
+    const std::optional<core::TransferTaskInfo> task = queue.task(id);
+    if (task && task->state == core::TransferState::Failed)
+        queue.retry(id);
+    else if (task)
+        queue.retryFailed(id);
+}
+
+void showTransferMenu(core::TransferQueue &queue, const core::TransferTaskInfo &task, QWidget *parent,
+                      const QPoint &globalPosition, const std::function<void(const QString &)> &showFolder)
+{
+    using core::TransferState;
+    const quint64 id = task.id;
+    auto *menu = new QMenu(parent);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (task.state == TransferState::Running)
+        menu->addAction(TransfersPanel::tr("Pause"), &queue, [&queue, id] { queue.pause(id); });
+    if (task.state == TransferState::Paused)
+        menu->addAction(TransfersPanel::tr("Resume"), &queue, [&queue, id] { queue.resume(id); });
+    if (task.state == TransferState::Queued)
+        menu->addAction(TransfersPanel::tr("Move up in the queue"), &queue, [&queue, id] { queue.moveUp(id); });
+    if (task.canRetry())
+        menu->addAction(TransferTexts::retryLink(), &queue, [&queue, id] { retryTransfer(queue, id); });
+    if (!task.problem || task.problem->kind != core::TransferProblem::Kind::TargetMissing)
+        menu->addAction(TransfersPanel::tr("Show the folder"), parent,
+                        [showFolder, folder = task.targetFolder] { showFolder(folder); });
+    if (core::isActiveTransferState(task.state)) {
+        menu->addSeparator();
+        menu->addAction(TransfersPanel::tr("Cancel"), &queue, [&queue, id] { queue.cancel(id); });
+        if (queue.activeTaskCount() >= 2)
+            menu->addAction(TransfersPanel::tr("Cancel all"), &queue, &core::TransferQueue::cancelAll);
+    }
+    if (menu->isEmpty())
+        delete menu;
+    else
+        menu->popup(globalPosition);
+}
+
+// ---------------------------------------------------------------- ChoiceButton
+
+ChoiceButton::ChoiceButton(const QString &name, const QString &html, QWidget *parent)
+    : QPushButton(parent)
+{
+    // No default: a conflict has no safe answer (design, principle 3).
+    setAutoDefault(false);
+    setDefault(false);
+    setAttribute(Qt::WA_Hover);
+    QSizePolicy policy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    policy.setHeightForWidth(true);
+    setSizePolicy(policy);
+    auto *layout = new QHBoxLayout(this);
+    layout->setSpacing(12);
+    auto *label = new QLabel(name, this);
+    QFont strong = label->font();
+    strong.setWeight(QFont::DemiBold);
+    label->setFont(strong);
+    label->setFixedWidth(std::max(kChoiceNameWidth, QFontMetrics(strong).horizontalAdvance(name) + 2));
+    auto *text = new QLabel(html, this);
+    text->setTextFormat(Qt::RichText);
+    text->setWordWrap(true);
+    text->setMinimumWidth(1);
+    layout->addWidget(label);
+    layout->addWidget(text, 1);
+    // The whole button is one target: hover, press and click go to it.
+    for (QLabel *part : {label, text})
+        part->setAttribute(Qt::WA_TransparentForMouseEvents);
+    QString plain = html;
+    static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
+    setAccessibleName(name);
+    setAccessibleDescription(plain.remove(tags));
+    setCompact(false);
+}
+
+void ChoiceButton::setCompact(bool compact)
+{
+    const int margin = compact ? 3 : 7;
+    layout()->setContentsMargins(12, margin, 12, margin);
+    updateGeometry();
+}
+
+int ChoiceButton::heightForWidth(int width) const
+{
+    return layout()->totalHeightForWidth(width);
+}
+
+QSize ChoiceButton::sizeHint() const
+{
+    return {400, layout()->totalHeightForWidth(400)};
+}
+
+QSize ChoiceButton::minimumSizeHint() const
+{
+    return {1, fontMetrics().height()};
+}
+
+void ChoiceButton::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const TransferColors colors(palette());
+    const bool hot = underMouse() || isDown();
+    painter.setPen(QPen(hot || hasFocus() ? colors.choiceHotLine : colors.choiceLine, 1));
+    painter.setBrush(isDown() ? colors.choiceHot.darker(106) : hot ? colors.choiceHot : colors.choice);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+}
 
 // ---------------------------------------------------------------- QuestionCard
 
@@ -119,8 +213,6 @@ void QuestionCard::build()
     const TransferColors colors(palette());
 
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(14, 10, 14, 10);
-    layout->setSpacing(8);
     layout->addWidget(textLabel(m_card.title.toHtmlEscaped(), true));
     if (m_card.oneFile)
         addVersions(layout);
@@ -133,7 +225,7 @@ void QuestionCard::build()
             using Link = TransferTexts::Fact::Link;
             const QString count = fact.link == Link::None
                                       ? QStringLiteral("<b>%1</b>").arg(fact.count.toHtmlEscaped())
-                                      : link(QStringLiteral("list"), fact.count);
+                                      : transferLink(fact.count);
             QLabel *label = textLabel(count + QLatin1Char(' ') + fact.text.toHtmlEscaped());
             facts->addWidget(label);
             if (fact.link == Link::None)
@@ -146,38 +238,49 @@ void QuestionCard::build()
 
     layout->addWidget(textLabel(m_card.question.toHtmlEscaped(), true));
 
-    // One button per choice, with what it does next to it, in numbers.
-    auto *grid = new QGridLayout;
-    grid->setHorizontalSpacing(12);
-    grid->setVerticalSpacing(4);
-    grid->setColumnStretch(1, 1);
+    auto *choices = new QVBoxLayout;
+    m_choices = choices;
     const QString forGood = TransferTexts::forGood().toHtmlEscaped();
     const QString strong = QStringLiteral("<b style=\"color:%1\">%2</b>").arg(colors.forGood.name(), forGood);
-    int row = 0;
-    int width = kChoiceWidth;
     for (const TransferTexts::Choice &choice : std::as_const(m_card.choices)) {
-        auto *button = new QPushButton(choice.button, this);
-        // No default: a conflict has no safe answer (design, principle 3).
-        button->setAutoDefault(false);
-        button->setDefault(false);
-        button->setStyleSheet(QStringLiteral("text-align: left; padding-left: 10px"));
-        width = std::max(width, button->sizeHint().width());
+        auto *button =
+            new ChoiceButton(choice.button, choice.text.toHtmlEscaped().replace(forGood, strong), this);
         m_buttons.insert(int(choice.outcome), button);
         connect(button, &QPushButton::clicked, this, [this, outcome = choice.outcome] {
             emit answered(core::ConflictAnswer::all(outcome, m_marks));
         });
-        grid->addWidget(button, row, 0);
-        grid->addWidget(textLabel(choice.text.toHtmlEscaped().replace(forGood, strong)), row, 1);
-        ++row;
+        choices->addWidget(button);
     }
-    for (QPushButton *button : std::as_const(m_buttons))
-        button->setFixedSize(width, std::max(kChoiceHeight, button->fontMetrics().height() + 8));
-    layout->addLayout(grid);
+    layout->addLayout(choices);
 
     QLabel *note = textLabel(m_card.note.toHtmlEscaped());
     setTextColor(note, colors.quiet);
     layout->addWidget(note);
+    applyCompact();
     emit heightChanged();
+}
+
+void QuestionCard::setCompact(bool compact)
+{
+    if (compact == m_compact)
+        return;
+    m_compact = compact;
+    if (!layout())
+        return;
+    applyCompact();
+    // From the inside out, so that the panel measures the new heights at once.
+    for (const QPushButton *button : std::as_const(m_buttons))
+        button->layout()->activate();
+    layout()->activate();
+}
+
+void QuestionCard::applyCompact()
+{
+    layout()->setContentsMargins(18, m_compact ? 6 : 14, 18, m_compact ? 6 : 14);
+    layout()->setSpacing(m_compact ? 6 : 10);
+    m_choices->setSpacing(m_compact ? 4 : 6);
+    for (QPushButton *button : std::as_const(m_buttons))
+        static_cast<ChoiceButton *>(button)->setCompact(m_compact);
 }
 
 // Facts, not adjectives: the larger and the later value in bold.
@@ -233,17 +336,7 @@ void QuestionCard::keyPressEvent(QKeyEvent *event)
 
 void QuestionCard::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QPalette &pal = palette();
-    const bool focused = hasFocus() || isAncestorOf(QApplication::focusWidget());
-    const bool dark = pal.color(QPalette::Window).lightness() < 128;
-    QColor line = dark ? QColor(0x4a, 0x4a, 0x4a) : QColor(0xc4, 0xc4, 0xc4);
-    if (focused)
-        line = pal.color(QPalette::Active, QPalette::Accent);
-    painter.setPen(QPen(line, 1));
-    painter.setBrush(dark ? pal.color(QPalette::Window).lighter(125) : QColor(Qt::white));
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+    paintCard(this, hasFocus() || isAncestorOf(QApplication::focusWidget()));
 }
 
 // ---------------------------------------------------------------- TransferBar
@@ -254,13 +347,12 @@ TransferBar::TransferBar(QWidget *parent)
     setFixedHeight(kBarHeight);
 }
 
-void TransferBar::set(int percent, core::TransferState state, bool failures)
+void TransferBar::set(int percent, TransferTexts::State state)
 {
-    if (percent == m_percent && state == m_state && failures == m_failures)
+    if (percent == m_percent && state == m_state)
         return;
     m_percent = percent;
     m_state = state;
-    m_failures = failures;
     update();
 }
 
@@ -269,9 +361,10 @@ void TransferBar::paintEvent(QPaintEvent *)
     QPainter painter(this);
     const TransferColors colors(palette());
     painter.fillRect(rect(), colors.track);
-    QColor color = colors.running;
-    if (core::isFinishedTransferState(m_state))
-        color = m_failures || m_state == core::TransferState::Failed ? colors.failed : colors.done;
+    using State = TransferTexts::State;
+    const QColor color = m_state == State::Done     ? colors.done
+                         : m_state == State::Failed ? colors.failed
+                                                    : colors.running;
     painter.fillRect(QRect(0, 0, width() * m_percent / 100, height()), color);
 }
 
@@ -286,63 +379,8 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(4);
 
-    auto *line = new QHBoxLayout;
-    line->setSpacing(kColumnGap);
-    m_kind = new ElidedLabel(this);
-    QFont bold = font();
-    bold.setBold(true);
-    m_kind->setFont(bold);
-    int kindWidth = kKindWidth;
-    for (const QString &kind : TransferTexts::rowKinds())
-        kindWidth = std::max(kindWidth, QFontMetrics(bold).horizontalAdvance(kind) + 2);
-    m_kind->setFixedSize(kindWidth, std::max(kLineHeight, fontMetrics().height() + 12));
-    line->addWidget(m_kind);
-
-    auto *what = new QHBoxLayout;
-    what->setSpacing(0);
-    m_what = new ElidedLabel(this);
-    what->addWidget(m_what);
-    m_details = new QLabel(this);
-    m_details->setTextFormat(Qt::RichText);
-    m_details->setText(QStringLiteral("&nbsp;· ") + link(QStringLiteral("details"), TransferTexts::detailsLink()));
-    m_details->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
-    m_details->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    m_details->hide();
-    what->addWidget(m_details);
-    what->addStretch(1);
-    line->addLayout(what, 1);
-
-    // Right aligned in its column, whatever its length.
-    const auto numbers = [this, line](int width) {
-        auto *cell = new QWidget(this);
-        cell->setFixedWidth(width);
-        auto *inner = new QHBoxLayout(cell);
-        inner->setContentsMargins(0, 0, 0, 0);
-        inner->addStretch(1);
-        auto *label = new ElidedLabel(cell);
-        inner->addWidget(label);
-        line->addWidget(cell);
-        return label;
-    };
-    m_bytes = numbers(kBytesWidth);
-    m_bytesCell = m_bytes->parentWidget();
-    m_percent = numbers(kPercentWidth);
-    m_percentCell = m_percent->parentWidget();
-
-    const int lineHeight = std::max(kLineHeight, fontMetrics().height() + 12);
-    auto *action = new QWidget(this);
-    action->setFixedSize(kButtonWidth, lineHeight);
-    auto *actionLayout = new QHBoxLayout(action);
-    actionLayout->setContentsMargins(0, 0, 0, 0);
-    actionLayout->addStretch(1);
-    m_action = new QPushButton(action);
-    m_action->setFocusPolicy(Qt::TabFocus);
-    m_action->setAutoDefault(false);
-    m_action->setFixedHeight(lineHeight);
-    actionLayout->addWidget(m_action);
-    line->addWidget(action);
-    layout->addLayout(line);
-    m_actionCell = action;
+    m_line = new TransferLine(std::max(kLineHeight, fontMetrics().height() + 12), this);
+    layout->addWidget(m_line);
 
     m_bar = new TransferBar(this);
     layout->addWidget(m_bar);
@@ -351,14 +389,12 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     m_card->hide();
     layout->addWidget(m_card);
 
-    connect(m_details, &QLabel::linkActivated, this, &TransferRow::detailsWanted);
-    connect(m_action, &QPushButton::clicked, this, [this] {
+    connect(m_line, &TransferLine::detailsWanted, this, &TransferRow::detailsWanted);
+    connect(m_line, &TransferLine::buttonClicked, this, [this] {
         if (core::isActiveTransferState(m_info.state))
             m_queue.cancel(m_id);
-        else if (m_info.state == core::TransferState::Failed)
-            m_queue.retry(m_id);
         else
-            m_queue.retryFailed(m_id);
+            retryTransfer(m_queue, m_id);
     });
     connect(m_card, &QuestionCard::answered, this, [this](const core::ConflictAnswer &answer) {
         if (!m_queue.answer(m_id, answer))
@@ -379,7 +415,19 @@ bool TransferRow::needsDecision() const
 void TransferRow::setInfo(const core::TransferTaskInfo &info)
 {
     m_info = info;
-    showInfo();
+    const bool active = core::isActiveTransferState(info.state);
+    const TransferTexts::Row row = TransferTexts::row(info);
+    // Unavailable actions are hidden, not greyed (SPEC).
+    m_line->setRow(row, active, active ? tr("Cancel") : info.canRetry() ? TransferTexts::retryLink() : QString());
+    int percent = std::max(0, TransferTexts::percent(info));
+    if (info.state == core::TransferState::Done)
+        percent = 100;
+    else if (info.state == core::TransferState::Queued)
+        percent = 0;
+    m_bar->set(percent, row.state);
+    // Nothing was started: no line that would speak of progress (task 024).
+    m_bar->setVisible(active || info.doneObjects() > 0 || !info.failures.isEmpty());
+
     if (!transferNeedsDecision(info)) {
         m_questionKey.clear();
         m_answered = false;
@@ -388,111 +436,17 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     }
     if (m_answered)
         return;
-    const QString key = questionKey(info);
+    const QString key = transferQuestionKey(info);
     const bool newQuestion = key != m_questionKey;
     m_questionKey = key;
     m_card->setTask(info, newQuestion);
     m_card->show();
 }
 
-void TransferRow::showInfo()
-{
-    using core::TransferState;
-    using Tone = TransferTexts::Row::Tone;
-    const TransferTexts::Row row = TransferTexts::row(m_info);
-    const TransferColors colors(palette());
-    m_kind->setText(row.kind);
-    m_kind->setColor(row.tone == Tone::Bad ? colors.bad : QColor());
-    m_what->setText(row.what, row.tail);
-    m_what->setToolTip(row.toolTip);
-    m_what->setColor(row.tone == Tone::Bad ? colors.bad : row.tone == Tone::Quiet ? colors.quiet : QColor());
-    m_details->setVisible(row.details);
-    m_bytes->setText(row.bytes);
-    m_bytes->setColor(colors.quiet);
-    m_percent->setText(row.percent);
-    m_percent->setColor(colors.quiet);
-
-    int percent = std::max(0, TransferTexts::percent(m_info));
-    if (m_info.state == TransferState::Done)
-        percent = 100;
-    else if (m_info.state == TransferState::Failed || m_info.state == TransferState::Queued)
-        percent = 0;
-    m_bar->set(percent, m_info.state, !m_info.failures.isEmpty());
-
-    // Unavailable actions are hidden, not greyed (SPEC).
-    const bool active = core::isActiveTransferState(m_info.state);
-    m_action->setText(active ? tr("Cancel") : tr("Retry"));
-    const bool action = active || m_info.canRetry();
-    m_action->setVisible(action);
-    // The text goes on over the empty columns next to it; the others keep their places.
-    m_bytesCell->setVisible(!row.bytes.isEmpty());
-    m_percentCell->setVisible(!row.bytes.isEmpty() || !row.percent.isEmpty());
-    m_actionCell->setVisible(action || !m_percentCell->isHidden());
-}
-
-void TransferRow::changeEvent(QEvent *event)
-{
-    QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange && m_card)
-        showInfo();
-}
-
 void TransferRow::contextMenuEvent(QContextMenuEvent *event)
 {
-    using core::TransferState;
-    auto *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    if (m_info.state == TransferState::Running)
-        menu->addAction(tr("Pause"), this, [this] { m_queue.pause(m_id); });
-    if (m_info.state == TransferState::Paused)
-        menu->addAction(tr("Resume"), this, [this] { m_queue.resume(m_id); });
-    if (m_info.state == TransferState::Queued)
-        menu->addAction(tr("Move up in the queue"), this, [this] { m_queue.moveUp(m_id); });
-    if (m_info.canRetry())
-        menu->addAction(m_action->text(), m_action, &QPushButton::click);
-    if (!m_info.problem || m_info.problem->kind != core::TransferProblem::Kind::TargetMissing)
-        menu->addAction(tr("Show the folder"), this, [this] { emit showFolder(m_info.targetFolder); });
-    if (core::isActiveTransferState(m_info.state)) {
-        menu->addSeparator();
-        menu->addAction(tr("Cancel"), this, [this] { m_queue.cancel(m_id); });
-        if (m_queue.activeTaskCount() >= 2)
-            menu->addAction(tr("Cancel all"), &m_queue, &core::TransferQueue::cancelAll);
-    }
-    if (menu->isEmpty())
-        delete menu;
-    else
-        menu->popup(event->globalPos());
-}
-
-// ---------------------------------------------------------------- HideChevron
-
-HideChevron::HideChevron(QWidget *parent)
-    : QAbstractButton(parent)
-{
-    setCursor(Qt::PointingHandCursor);
-    setFocusPolicy(Qt::TabFocus);
-    setAttribute(Qt::WA_Hover);
-}
-
-QSize HideChevron::sizeHint() const
-{
-    return {32, kLineHeight};
-}
-
-void HideChevron::paintEvent(QPaintEvent *)
-{
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QPalette &pal = palette();
-    painter.setPen(QPen(hasFocus() ? pal.color(QPalette::Active, QPalette::Accent) : TransferColors(pal).track, 1));
-    painter.setBrush(underMouse() || isDown() ? pal.color(QPalette::Midlight) : pal.color(QPalette::Button));
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
-    const qreal arm = std::min(width(), height()) * 0.2;
-    const QPointF centre = QRectF(rect()).center() + QPointF(0, arm * 0.2);
-    painter.setPen(QPen(pal.color(QPalette::WindowText), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    const QPointF points[] = {centre + QPointF(-arm, -arm * 0.5), centre + QPointF(0, arm * 0.5),
-                              centre + QPointF(arm, -arm * 0.5)};
-    painter.drawPolyline(points, 3);
+    showTransferMenu(m_queue, m_info, this, event->globalPos(),
+                     [this](const QString &folder) { emit showFolder(folder); });
 }
 
 // ---------------------------------------------------------------- TransfersPanel
@@ -504,15 +458,17 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, core::WindowLayoutSta
 {
     setFrameShape(QFrame::NoFrame);
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(12, 8, 12, 8);
-    layout->setSpacing(kColumnGap);
+    // The column ends where that of the status bar does; the scroll bar stands right of it.
+    layout->setContentsMargins(TransferLine::kLeftMargin, 10,
+                               TransferLine::kRightMargin - style()->pixelMetric(QStyle::PM_ScrollBarExtent), 10);
+    layout->setSpacing(0);
     setFocusPolicy(Qt::ClickFocus); // Escape works after a click on the panel
 
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_scroll->setMaximumWidth(kColumnWidth);
+    m_scroll->setMaximumWidth(TransferLine::kMaximumWidth + style()->pixelMetric(QStyle::PM_ScrollBarExtent));
     auto *content = new QWidget(m_scroll);
     m_rowsLayout = new QVBoxLayout(content);
     m_rowsLayout->setContentsMargins(0, 0, 0, 0);
@@ -520,26 +476,40 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, core::WindowLayoutSta
     m_scroll->setWidget(content);
     layout->addWidget(m_scroll, 1);
     layout->addStretch(0);
+}
 
-    m_hide = new HideChevron(this);
-    m_hide->setToolTip(tr("Hide the panel"));
-    m_hide->setAccessibleName(tr("Hide the panel"));
-    layout->addWidget(m_hide, 0, Qt::AlignTop);
-    connect(m_hide, &QAbstractButton::clicked, this, [this] {
-        hide();
-        emit hiddenByUser();
-    });
+void TransfersPanel::toggle()
+{
+    m_panelState.toggle();
+    followState();
+}
+
+void TransfersPanel::followState()
+{
+    const bool open = m_panelState.isOpen();
+    if (open != !isHidden()) {
+        // show() of a widget in the layout does not take the keyboard from the panes.
+        setVisible(open);
+        if (open)
+            scrollToTask(m_panelState.questionTask());
+    }
+    emit stateChanged();
 }
 
 void TransfersPanel::keyPressEvent(QKeyEvent *event)
 {
     // Escape that nothing inside took (the card takes it as "cancel the task").
-    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
-        hide();
-        emit hiddenByUser();
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && isOpen()) {
+        toggle();
         return;
     }
     QFrame::keyPressEvent(event);
+}
+
+void TransfersPanel::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.fillRect(QRect(0, 0, width(), 1), TransferColors(palette()).track);
 }
 
 void TransfersPanel::showEvent(QShowEvent *event)
@@ -585,16 +555,14 @@ TransferRow *TransfersPanel::decisionRow() const
 
 int TransfersPanel::columnWidth() const
 {
-    const QMargins margins = layout()->contentsMargins();
-    return std::min(kColumnWidth, width() - margins.left() - margins.right() - kColumnGap
-                                      - m_hide->sizeHint().width());
+    return std::min(TransferLine::kMaximumWidth, width() - TransferLine::kLeftMargin - TransferLine::kRightMargin);
 }
 
 int TransfersPanel::contentHeight() const
 {
     const QMargins margins = layout()->contentsMargins();
     return margins.top() + margins.bottom()
-           + std::max(heightFor(m_scroll->widget()->layout(), columnWidth()), m_hide->sizeHint().height());
+           + heightFor(m_scroll->widget()->layout(), columnWidth() + m_rowsLayout->contentsMargins().right());
 }
 
 void TransfersPanel::fitHeight()
@@ -603,6 +571,13 @@ void TransfersPanel::fitHeight()
     // the layout. showEvent() comes back here.
     if (!isVisible())
         return;
+    const bool compact = window()->height() < kCompactBelow;
+    layout()->setContentsMargins(layout()->contentsMargins().left(), compact ? 6 : 10, layout()->contentsMargins().right(),
+                                 compact ? 6 : 10);
+    for (TransferRow *row : std::as_const(m_rows)) {
+        row->card()->setCompact(compact);
+        row->layout()->activate();
+    }
     m_scroll->widget()->layout()->activate();
     int most = std::max(kUsualHeight, window()->height() * kWindowShare / 100);
     if (TransferRow *decision = decisionRow()) { // a card is shown whole, with its row
@@ -615,6 +590,9 @@ void TransfersPanel::fitHeight()
         most = std::max(2 * kLineHeight, std::min(most, parent->height() - others));
     }
     const int height = std::min(contentHeight(), most);
+    // With or without a scroll bar the rows keep their width.
+    const bool takesRoom = height < contentHeight() && !style()->styleHint(QStyle::SH_ScrollBar_Transient, nullptr, this);
+    m_rowsLayout->setContentsMargins(0, 0, takesRoom ? 0 : style()->pixelMetric(QStyle::PM_ScrollBarExtent), 0);
     if (height != this->height() || minimumHeight() != height)
         setFixedHeight(height);
 }
@@ -652,12 +630,12 @@ TransferRow *TransfersPanel::addRow(quint64 id)
 void TransfersPanel::refreshFromQueue()
 {
     const QList<core::TransferTaskInfo> tasks = m_queue.tasks();
-    QSet<quint64> present;
+    m_panelState.update(tasks);
+    const QSet<quint64> present(m_panelState.rows().begin(), m_panelState.rows().end());
     int position = 0;
-    for (const core::TransferTaskInfo &task : tasks) {
-        if (!transferIsListed(task))
-            continue;
-        present.insert(task.id);
+    for (const quint64 id : m_panelState.rows()) {
+        const core::TransferTaskInfo &task =
+            *std::find_if(tasks.begin(), tasks.end(), [id](const core::TransferTaskInfo &t) { return t.id == id; });
         TransferRow *row = m_rows.value(task.id);
         if (!row)
             row = addRow(task.id);
@@ -679,17 +657,12 @@ void TransfersPanel::refreshFromQueue()
         }
     }
     closeAnsweredWindows();
-    // Nothing left to show: no empty panel (020-fix-7).
-    if (present.isEmpty() && isVisible()) {
-        hide();
-        emit hiddenAsEmpty();
-    }
+    followState();
     fitHeight();
 
     // A new decision comes into view by itself (with two or more tasks it can be lower down).
     const TransferRow *decision = decisionRow();
-    const QString shown = decision ? QString::number(decision->id()) + QLatin1Char('|') + questionKey(decision->info())
-                                   : QString();
+    const QString shown = decision ? transferQuestionKey(decision->info()) : QString();
     if (shown != m_decisionShown) {
         m_decisionShown = shown;
         if (decision)
@@ -702,7 +675,7 @@ void TransfersPanel::refreshFromQueue()
 namespace {
 
 // A closed window is deleted a moment later: it does not count any more.
-bool isOpen(const QWidget *window)
+bool isWindowOpen(const QWidget *window)
 {
     return window && window->isVisible();
 }
@@ -715,7 +688,7 @@ void TransfersPanel::openConflictList(quint64 id)
     if (!row || !row->needsDecision())
         return;
     QPointer<ConflictListWindow> &list = m_conflictLists[id];
-    if (!isOpen(list)) {
+    if (!isWindowOpen(list)) {
         list = new ConflictListWindow(m_state, *row->info().question, row->card()->marks(), window());
         connect(list, &ConflictListWindow::marksChosen, this, [this, id](const QList<core::KeepVersions> &marks) {
             if (TransferRow *target = m_rows.value(id); target && target->needsDecision())
@@ -731,7 +704,7 @@ void TransfersPanel::openNewNames(quint64 id)
     if (!row || !row->needsDecision())
         return;
     QPointer<NewNamesWindow> &names = m_newNames[id];
-    if (!isOpen(names))
+    if (!isWindowOpen(names))
         names = new NewNamesWindow(m_state, *row->info().question, window());
     names->present();
 }
@@ -742,7 +715,7 @@ void TransfersPanel::openDetails(quint64 id)
     if (!row || !TransferTexts::hasDetails(row->info()))
         return;
     QPointer<DetailsWindow> &details = m_detailWindows[id];
-    if (!isOpen(details))
+    if (!isWindowOpen(details))
         details = new DetailsWindow(m_state, row->info(), window());
     details->present();
 }
@@ -750,19 +723,19 @@ void TransfersPanel::openDetails(quint64 id)
 ConflictListWindow *TransfersPanel::conflictList(quint64 id) const
 {
     const auto window = m_conflictLists.value(id);
-    return isOpen(window) ? window.data() : nullptr;
+    return isWindowOpen(window) ? window.data() : nullptr;
 }
 
 NewNamesWindow *TransfersPanel::newNames(quint64 id) const
 {
     const auto window = m_newNames.value(id);
-    return isOpen(window) ? window.data() : nullptr;
+    return isWindowOpen(window) ? window.data() : nullptr;
 }
 
 DetailsWindow *TransfersPanel::details(quint64 id) const
 {
     const auto window = m_detailWindows.value(id);
-    return isOpen(window) ? window.data() : nullptr;
+    return isWindowOpen(window) ? window.data() : nullptr;
 }
 
 // The question is answered or its task is gone: its lists have nothing to decide any more.

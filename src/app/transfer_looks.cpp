@@ -1,7 +1,6 @@
 #include "transfer_looks.h"
 
 #include <QHelpEvent>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolTip>
@@ -14,12 +13,40 @@ TransferColors::TransferColors(const QPalette &palette)
     running = dark ? QColor(0x4e, 0xa1, 0xff) : QColor(0x1a, 0x73, 0xd1);
     done = dark ? QColor(0x5a, 0x8f, 0x5a) : QColor(0x4c, 0x8c, 0x4c);
     failed = QColor(0xd2, 0x5b, 0x5b);
+    choice = dark ? QColor(0x2f, 0x2f, 0x2f) : QColor(0xf7, 0xf7, 0xf7);
+    choiceLine = dark ? QColor(0x3c, 0x3c, 0x3c) : QColor(0xd2, 0xd2, 0xd2);
+    choiceHot = dark ? QColor(0x36, 0x3b, 0x42) : QColor(0xe6, 0xf0, 0xfa);
+    choiceHotLine = dark ? QColor(0x4e, 0x7f, 0xb8) : QColor(0x5b, 0x93, 0xd0);
+    waitingDot = dark ? QColor(0xe8, 0x95, 0x4a) : QColor(0xd9, 0x7a, 0x1e);
+    doneDot = dark ? QColor(0x57, 0xab, 0x5a) : QColor(0x3a, 0x92, 0x3e);
+    failedDot = dark ? QColor(0xe5, 0x53, 0x4b) : QColor(0xcf, 0x2d, 0x22);
     track = dark ? QColor(0x3a, 0x3a, 0x3a) : QColor(0xd6, 0xd6, 0xd6);
     bad = dark ? QColor(0xff, 0x8a, 0x8a) : QColor(0xc4, 0x2b, 0x1c);
+    badRest = dark ? QColor(0xe3, 0x9a, 0x95) : QColor(0xa0, 0x3c, 0x32);
+    waitingRest = dark ? QColor(0xd9, 0xa8, 0x78) : QColor(0x85, 0x5a, 0x24);
     waiting = dark ? QColor(0xf0, 0xa0, 0x50) : QColor(0x9a, 0x52, 0x00);
     forGood = dark ? QColor(0xff, 0x9a, 0x6b) : QColor(0xb8, 0x43, 0x00);
     notDone = dark ? QColor(0xe0, 0xb0, 0x70) : QColor(0x80, 0x55, 0x00);
     quiet = dark ? QColor(0xb5, 0xb5, 0xb5) : QColor(0x5c, 0x5c, 0x5c);
+}
+
+QString transferLink(const QString &text)
+{
+    return QStringLiteral("<a href=\"open\">%1</a>").arg(text.toHtmlEscaped());
+}
+
+void paintCard(QWidget *card, bool focused)
+{
+    QPainter painter(card);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QPalette &palette = card->palette();
+    const bool dark = palette.color(QPalette::Window).lightness() < 128;
+    QColor line = dark ? QColor(0x42, 0x42, 0x42) : QColor(0xc4, 0xc4, 0xc4);
+    if (focused)
+        line = palette.color(QPalette::Active, QPalette::Accent);
+    painter.setPen(QPen(line, 1));
+    painter.setBrush(dark ? palette.color(QPalette::Window).lighter(125) : QColor(Qt::white));
+    painter.drawRoundedRect(QRectF(card->rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
 }
 
 void paintCheckBox(QPainter *painter, const QRect &box, bool checked, const QPalette &palette)
@@ -75,20 +102,37 @@ void ElidedLabel::setColor(const QColor &color)
     update();
 }
 
-void ElidedLabel::setClickable(bool clickable)
+void ElidedLabel::setHead(qsizetype length, const QColor &color)
 {
-    m_clickable = clickable;
-    setCursor(clickable ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    if (m_head == length && m_headColor == color)
+        return;
+    m_head = length;
+    m_headColor = color;
+    updateGeometry();
+    update();
+}
+
+QFont ElidedLabel::headFont() const
+{
+    QFont strong = font();
+    strong.setWeight(QFont::DemiBold);
+    return strong;
+}
+
+int ElidedLabel::textWidth() const
+{
+    const int head = m_head > 0 ? QFontMetrics(headFont()).horizontalAdvance(m_text.left(m_head)) : 0;
+    return head + fontMetrics().horizontalAdvance(m_text.mid(m_head));
 }
 
 bool ElidedLabel::isCut() const
 {
-    return fontMetrics().horizontalAdvance(m_text) > width();
+    return textWidth() > width();
 }
 
 QSize ElidedLabel::sizeHint() const
 {
-    return {m_text.isEmpty() ? 0 : fontMetrics().horizontalAdvance(m_text) + 2, fontMetrics().height()};
+    return {m_text.isEmpty() ? 0 : textWidth() + 2, fontMetrics().height()};
 }
 
 QSize ElidedLabel::minimumSizeHint() const
@@ -99,8 +143,26 @@ QSize ElidedLabel::minimumSizeHint() const
 void ElidedLabel::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.setPen(m_color.isValid() ? m_color : palette().color(QPalette::WindowText));
+    constexpr int kFlags = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine;
+    const QColor color = m_color.isValid() ? m_color : palette().color(QPalette::WindowText);
     const QFontMetrics metrics = fontMetrics();
+    if (m_head > 0) { // the strong part first, the rest in what is left
+        const QFontMetrics strong(headFont());
+        const QString head = m_text.left(m_head);
+        painter.setFont(headFont());
+        painter.setPen(m_headColor.isValid() ? m_headColor : palette().color(QPalette::WindowText));
+        painter.drawText(rect(), kFlags, strong.elidedText(head, Qt::ElideRight, width()));
+        const int used = strong.horizontalAdvance(head);
+        if (used >= width())
+            return;
+        painter.setFont(font());
+        painter.setPen(color);
+        const QRect room = rect().adjusted(used, 0, 0, 0);
+        const QString rest = m_text.mid(m_head);
+        painter.drawText(room, kFlags, isCut() ? metrics.elidedText(rest, Qt::ElideRight, room.width()) : rest);
+        return;
+    }
+    painter.setPen(color);
     QString shown = m_text;
     if (isCut()) {
         const QString tail = m_text.right(m_tail);
@@ -109,7 +171,7 @@ void ElidedLabel::paintEvent(QPaintEvent *)
                     ? metrics.elidedText(m_text.chopped(m_tail), Qt::ElideRight, room) + tail
                     : metrics.elidedText(m_text, Qt::ElideRight, width());
     }
-    painter.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, shown);
+    painter.drawText(rect(), kFlags, shown);
 }
 
 bool ElidedLabel::event(QEvent *event)
@@ -129,20 +191,6 @@ bool ElidedLabel::event(QEvent *event)
                                .arg(lines.join(QLatin1Char('\n')).toHtmlEscaped()),
                            this);
     return true;
-}
-
-void ElidedLabel::mousePressEvent(QMouseEvent *event)
-{
-    if (!m_clickable || event->button() != Qt::LeftButton)
-        event->ignore();
-}
-
-void ElidedLabel::mouseReleaseEvent(QMouseEvent *event)
-{
-    if (m_clickable && event->button() == Qt::LeftButton && rect().contains(event->position().toPoint()))
-        emit clicked();
-    else
-        event->ignore();
 }
 
 } // namespace duo::app

@@ -12,23 +12,22 @@
 #include <QFrame>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QDir>
 #include <QPushButton>
-#include <QStatusBar>
 #include <QStyleHints>
 #include <QToolButton>
 
 #include <algorithm>
 
 #include "duo/core/window_metrics.h"
+#include "copy_name_box.h"
 #include "menu_check_style.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
 #include "status_message.h"
-#include "transfer_attention.h"
-#include "transfer_texts.h"
 #include "transfers_panel.h"
 #include "duo/core/platform/path_case.h"
 
@@ -71,9 +70,10 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     m_transfersPanel = new TransfersPanel(m_transfers, m_state, central);
     m_transfersPanel->hide();
     layout->addWidget(m_transfersPanel);
+    // Not a QStatusBar: its margins would move the columns from those of the panel.
+    m_message = new StatusMessage(m_transfers, central);
+    layout->addWidget(m_message);
     setCentralWidget(central);
-
-    createStatusBar();
 
     setMinimumSize(core::minimumWindowSize());
     resize(core::defaultWindowSize());
@@ -82,12 +82,13 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     connect(&m_transfers, &core::TransferQueue::changed, this, &MainWindow::onTransfersChanged);
     connect(&m_transfers, &core::TransferQueue::taskFinished, this,
             &MainWindow::onTransferFinished);
-    connect(m_transfersPanel, &TransfersPanel::hiddenByUser, this,
-            &MainWindow::transfersPanelHiddenByUser);
-    connect(m_transfersPanel, &TransfersPanel::hiddenAsEmpty, this,
-            [this] { m_panelOpenedByProgram = false; });
-    connect(m_transfersPanel, &TransfersPanel::showFolder, this,
-            [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); });
+    connect(m_transfersPanel, &TransfersPanel::stateChanged, this,
+            [this] { m_message->setToggle(m_transfersPanel->toggleShown(), m_transfersPanel->isOpen()); });
+    connect(m_message, &StatusMessage::panelToggled, m_transfersPanel, &TransfersPanel::toggle);
+    connect(m_message, &StatusMessage::detailsWanted, m_transfersPanel, &TransfersPanel::openDetails);
+    const auto showFolder = [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); };
+    connect(m_transfersPanel, &TransfersPanel::showFolder, this, showFolder);
+    connect(m_message, &StatusMessage::showFolder, this, showFolder);
     refresh();
     QCoreApplication::instance()->installEventFilter(this);
 }
@@ -242,7 +243,12 @@ QWidget *MainWindow::createPanes()
     m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, panes);
     for (PaneWidget *shown : {m_left, m_right}) {
         connect(shown, &PaneWidget::notice, this, [this](const QString &text, bool bad) {
-            showNotice(text, bad ? kNotDoneNoticeMs : kDoneNoticeMs, bad);
+            showNotice(text, bad ? kNotDoneNoticeMs : kDoneNoticeMs,
+                       bad ? TransferTexts::State::Failed : TransferTexts::State::Done);
+        });
+        connect(shown, &PaneWidget::copyNamed, this, [this](const QString &source, const QString &name) {
+            if (m_transfers.addCopyBeside({source}, name) == 0)
+                showNotice(tr("This copy is already in the queue"), kDoneNoticeMs);
         });
     }
     m_panesLayout->addWidget(m_left, 1);
@@ -250,71 +256,55 @@ QWidget *MainWindow::createPanes()
     return panes;
 }
 
-void MainWindow::createStatusBar()
-{
-    QStatusBar *bar = statusBar();
-    bar->setSizeGripEnabled(false);
-    m_message = new StatusMessage(m_transfers, bar);
-    // One height in every state (task 021).
-    bar->setFixedHeight(std::max(StatusMessage::kBarHeight, m_message->button()->height() + 6));
-    bar->addPermanentWidget(m_message, 1);
-    connect(m_message, &StatusMessage::taskWanted, this, [this](quint64 task) {
-        // Opened for a waiting decision: it closes by itself after the answer, as if the
-        // program had opened it. Opened just to look: it stays.
-        showTransfersPanel(m_message->status().tone == TransferTexts::Status::Tone::Waiting, task);
-    });
-    connect(m_message, &StatusMessage::listToggled, this, [this] {
-        if (m_transfersPanel->isVisible()) {
-            m_transfersPanel->hide();
-            transfersPanelHiddenByUser();
-            return;
-        }
-        showTransfersPanel(m_message->status().tone == TransferTexts::Status::Tone::Waiting,
-                           m_message->status().task);
-    });
-    // The result was read in the status bar: the tasks that ended well need no row any more.
-    connect(m_message, &StatusMessage::resultSeen, this, [this] {
-        if (m_transfersPanel->isVisible())
-            return;
-        for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
-            if (core::isFinishedTransferState(task.state) && !transferHasProblem(task))
-                m_transfers.remove(task.id);
-        }
-    });
-}
-
 void MainWindow::runTransfer(TransferAction action)
 {
-    constexpr int kNoTargetNoticeMs = 3000;
+    constexpr int kShortNoticeMs = 3000;
     const core::PaneSide activeSide = m_state.activePane();
     const core::PaneSide otherSide =
         activeSide == core::PaneSide::Left ? core::PaneSide::Right : core::PaneSide::Left;
     PaneWidget *from = pane(activeSide);
-    const QString fromFolder = from->shownFolder();
-    const QString toFolder = pane(otherSide)->shownFolder();
-    const bool samePlace =
-        !fromFolder.isEmpty() && !toFolder.isEmpty()
-        && QString::compare(QDir::cleanPath(fromFolder), QDir::cleanPath(toFolder),
-                            core::platform::defaultPathCaseSensitivity(toFolder))
-               == 0;
-    if (m_state.shownMode() == core::PaneLayoutMode::One || toFolder.isEmpty() || samePlace) {
-        showNotice(tr("Open another folder in the other pane"), kNoTargetNoticeMs);
+    if (action == TransferAction::CopyToOtherPane && from->copyNameBox()) {
+        from->copyNameBox()->edit()->setFocus(); // F5 again: the name is already asked for
         return;
     }
+    const QString fromFolder = from->shownFolder();
+    const QString toFolder =
+        m_state.shownMode() == core::PaneLayoutMode::One ? QString() : pane(otherSide)->shownFolder();
     const QStringList names = from->selectedNames();
+    const bool copy = action == TransferAction::CopyToOtherPane;
+    const core::TransferKind kind = copy ? core::TransferKind::Copy : core::TransferKind::Move;
+    const core::PaneTransfer transfer = core::paneTransfer(kind, fromFolder, toFolder, names.size());
+    if (transfer == core::PaneTransfer::NoTarget) {
+        showNotice(tr("Open another folder in the other pane"), kShortNoticeMs);
+        return;
+    }
     if (names.isEmpty() || fromFolder.isEmpty())
         return;
     QStringList sources;
     for (const QString &name : names)
         sources << QDir(fromFolder).filePath(name);
-    const bool copy = action == TransferAction::CopyToOtherPane;
+    quint64 task = 0;
+    switch (transfer) {
+    case core::PaneTransfer::NoTarget:
+        return;
+    case core::PaneTransfer::SameFolder:
+        showNotice(TransferTexts::notMoved(TransferTexts::sameFolder()), kNotDoneNoticeMs,
+                   TransferTexts::State::Failed);
+        return;
+    case core::PaneTransfer::AskName:
+        from->askCopyName(sources.first());
+        return;
+    case core::PaneTransfer::CopyBeside:
+        task = m_transfers.addCopyBeside(sources);
+        break;
+    case core::PaneTransfer::ToFolder:
+        task = m_transfers.add(kind, sources, toFolder);
+        break;
+    }
     // The same task again (F5 pressed many times) is not added: the queue says so with 0.
-    if (m_transfers.add(copy ? core::TransferKind::Copy : core::TransferKind::Move, sources,
-                        toFolder)
-        == 0)
-        showNotice(copy ? tr("This copy is already in the queue")
-                        : tr("This move is already in the queue"),
-                   kNoTargetNoticeMs);
+    if (task == 0)
+        showNotice(copy ? tr("This copy is already in the queue") : tr("This move is already in the queue"),
+                   kShortNoticeMs);
 }
 
 void MainWindow::runFileAction(FileAction action)
@@ -357,62 +347,10 @@ void MainWindow::startDelete(const core::DeleteRequest &request, bool doNotAskAg
         showNotice(tr("This is already being deleted"), kDoneNoticeMs);
 }
 
-void MainWindow::transfersPanelHiddenByUser()
-{
-    m_panelOpenedByProgram = false;
-    m_message->clearResult();
-    for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
-        if (core::isFinishedTransferState(task.state))
-            m_transfers.remove(task.id);
-    }
-}
-
 void MainWindow::onTransfersChanged()
 {
     m_message->refreshFromQueue();
     m_transfersPanel->refreshFromQueue();
-    followTransferAttention();
-}
-
-void MainWindow::showTransfersPanel(bool byProgram, quint64 task)
-{
-    m_panelOpenedByProgram = byProgram;
-    m_transfersPanel->refreshFromQueue();
-    if (m_transfersPanel->isEmpty())
-        return; // no empty panel (020-fix-7)
-    // show() of a widget in the layout does not take the keyboard from the panes.
-    m_transfersPanel->show();
-    m_transfersPanel->scrollToTask(task);
-}
-
-void MainWindow::followTransferAttention()
-{
-    QString decision;
-    quint64 decisionTask = 0;
-    bool attention = false;
-    for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
-        if (transferNeedsDecision(task)) {
-            attention = true;
-            if (decision.isEmpty()) {
-                decision = QString::number(task.id) + QLatin1Char('|') + task.question->files.first().targetPath;
-                decisionTask = task.id;
-            }
-        } else if (transferHasProblem(task)) {
-            attention = true;
-        }
-    }
-    // A new decision (another object or task) opens the list; the same one does not open it
-    // again after the user hid it.
-    if (!decision.isEmpty() && decision != m_decisionOpenedFor) {
-        m_decisionOpenedFor = decision;
-        if (!m_transfersPanel->isVisible())
-            showTransfersPanel(true, decisionTask);
-        return;
-    }
-    if (!attention && m_panelOpenedByProgram && m_transfersPanel->isVisible()) {
-        m_transfersPanel->hide();
-        m_panelOpenedByProgram = false;
-    }
 }
 
 void MainWindow::onTransferFinished(quint64 id)
@@ -420,9 +358,8 @@ void MainWindow::onTransferFinished(quint64 id)
     const std::optional<core::TransferTaskInfo> task = m_transfers.task(id);
     if (!task)
         return;
-    // Ended well: the status bar says what was done, calmly.
-    if (task->state == core::TransferState::Done && task->failures.isEmpty()
-        && !m_transfers.hasActiveTasks())
+    // The status bar says what was done, or why not; the panel does not open for it.
+    if (!m_transfers.hasActiveTasks())
         m_message->showResult(id);
     if (task->publishedNames.isEmpty())
         return;
@@ -455,9 +392,9 @@ bool MainWindow::confirmCloseWithTransfers()
     return true;
 }
 
-void MainWindow::showNotice(const QString &text, int ms, bool bad)
+void MainWindow::showNotice(const QString &text, int ms, TransferTexts::State state)
 {
-    m_message->showNotice(text, ms, bad);
+    m_message->showNotice(text, ms, state);
 }
 
 core::WindowGeometry MainWindow::currentGeometry() const

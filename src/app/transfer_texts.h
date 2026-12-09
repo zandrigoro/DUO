@@ -10,7 +10,7 @@
 namespace duo::app {
 
 // The words of the transfers: the task rows, the card, the windows and the status bar, as in
-// the approved mockup (task 021, docs/design/mockups/transfer-panel.dc.html). One place,
+// the approved mockup (tasks 021 and 024, docs/design/mockups/transfer-panel.dc.html). One place,
 // translated. No widgets here, so the tests read the same texts the window shows.
 class TransferTexts
 {
@@ -23,17 +23,22 @@ public:
     // 0..100, or -1 while the totals are counted.
     static int percent(const core::TransferTaskInfo &task);
 
-    // ---- The task row
+    // The state dot: none, blue, orange, green, red.
+    enum class State { Idle, Running, Waiting, Done, Failed };
+
+    // ---- The task row, also the columns of the status bar
 
     struct Row
     {
         enum class Tone { Normal, Quiet, Bad };
+        State state = State::Idle;
         QString kind;    // "Копіювання", "Скопійовано", "Не скопійовано"
         QString what;    // "1 папку, 50 файлів з «Маки» у «Мальви»"
         qsizetype tail = 0; // how many characters at the end of `what` say why ("· 2: немає доступу")
         QString bytes;   // "0 Б з 15,0 МБ"
         QString percent; // "47%"
-        QString toolTip; // the full paths; while running also the file, the speed, the time left
+        QString left;    // "ще ~2 хв"
+        QString toolTip; // the full paths; while running also the file and the speed
         Tone tone = Tone::Normal;
         bool details = false; // " · Подробиці" follows
     };
@@ -44,24 +49,45 @@ public:
 
     // ---- The status bar
 
+    // One line: what happened (strong), then the reason.
+    struct Line
+    {
+        QString head; // "Скопійовано 30 з 50", "Не скопійовано «звіт.pdf»:"
+        QString rest; // " · 20 ви пропустили", " ви пропустили"
+        QString text() const { return head + rest; }
+        // A whole sentence, cut after its first ":" or before its first " · ".
+        static Line of(const QString &sentence);
+    };
     struct Status
     {
-        enum class Tone { Ready, Running, Waiting, Failed, Finished };
-        Tone tone = Tone::Ready;
-        QString text;
-        QString button;   // "Вирішити", "Переглянути", or empty
-        quint64 task = 0; // the task it speaks of
+        State state = State::Idle;
+        bool columns = false; // at work: `row` in the columns of the panel, not `line`
+        Row row;
+        int progress = 0;     // 0..100, the line on the top edge
+        int active = 0;       // how many tasks `row` speaks of
+        Line line;
+        QString toolTip;
+        bool details = false; // "Подробиці" after the line
+        bool retry = false;   // "Повторити" after the line
+        quint64 task = 0;     // the task it speaks of; several: the first one
     };
-    // What the status bar says: a question first, then a failure, then what runs, then the
-    // result of task `result` (0: none to show), else "Готово".
+    // What the status bar says: a question first, then what runs, then the result of task
+    // `result` (0: none to show), else nothing.
     static Status status(const QList<core::TransferTaskInfo> &tasks, quint64 result);
+    static QString retryLink(); // "Повторити"
 
     // ---- Results and failures
 
-    // "Скопійовано 30 з 50", "Скопійовано 50 у «9.12.2026 (2)»"; with failures also their
-    // reasons; a task that did not start: "Не скопійовано: <reason>".
-    static QString result(const core::TransferTaskInfo &task);
-    // Something was not done, or replaced, or saved as "(2)": "Подробиці" says what and why.
+    // What was done and why not all of it, in one line, never with a zero (task 024):
+    // "Скопійовано 30 з 50 · 20 ви пропустили", "Не скопійовано «звіт.pdf»: ви пропустили".
+    static Line resultLine(const core::TransferTaskInfo &task);
+    static QString result(const core::TransferTaskInfo &task) { return resultLine(task).text(); }
+    // Nothing was started, or a question of the window was cancelled.
+    static QString notCopied(const QString &why);
+    static QString notMoved(const QString &why);
+    static QString sameFolder();   // "це та сама папка"
+    static QString youCancelled(); // "ви скасували"
+    // The line cannot say it all: three or more groups, or several objects that failed.
     static bool hasDetails(const core::TransferTaskInfo &task);
     // The name of a group of "Подробиці".
     static QString groupTitle(const core::TransferTaskInfo &task, core::ResultGroup group);
@@ -119,21 +145,41 @@ private:
     static QString outcomeButton(core::ConflictOutcome outcome);
     static QString outcomeText(const Summary &summary, core::ConflictOutcome outcome, int marked);
     static QString oneFileText(const Summary &summary, core::ConflictOutcome outcome);
+    static Card identicalCard(const core::TransferTaskInfo &task);
     static QString continueText(const Summary &summary, const core::ConflictMarkCounts &counts);
     static QString oldOnes(const Summary &summary, bool sayWhy);
     // `sentence`, without its full stop, and why: the disk has no Trash.
     static QString noTrashHere(const Summary &summary, const QString &sentence);
 
+    static QString quoted(const QString &name);
     static QString speed(double bytesPerSecond);
     static QString duration(qint64 seconds);
     static QString objects(const core::TransferTaskInfo &task);
     static QString withRoute(const core::TransferTaskInfo &task, const QString &what);
-    static QString doneCount(const core::TransferTaskInfo &task);
+    // The result of a finished copy or move, for the line and for the row.
+    struct Outcome
+    {
+        bool any = false;   // something was done
+        QString subject;    // "50 файлів з «Маки» у «Мальви»", "30 з 50", "«звіт.pdf»"
+        QString rowSubject; // the same for the row: "30 з 50" has its route there
+        QString why;        // "20 ви пропустили"
+    };
+    static Outcome outcomeOf(const core::TransferTaskInfo &task);
+    static QString doneSubject(const core::TransferTaskInfo &task);
+    static QStringList reasons(const core::TransferTaskInfo &task);
+    static QString reason(const core::TransferTaskInfo &task, core::ResultGroup group, bool alone);
+    // The whole reason when nothing was done and there is only this one.
+    static QString onlyReason(const core::TransferTaskInfo &task, core::ResultGroup group);
+    static QString failureReason(const core::TransferTaskInfo &task);
+    static QString ofAll(const core::TransferTaskInfo &task); // "30 з 50"
+    static State stateOf(const core::TransferTaskInfo &task);
+    static QString waitingFor(const core::TransferTaskInfo &task);
+    static Row severalTasks(const QList<const core::TransferTaskInfo *> &active, int *progress);
     // Queued, paused, counting, the bytes and the percent of a task that is not finished.
     static void addProgress(const core::TransferTaskInfo &task, Row &row);
     // The Delete tasks (task 022).
     static Row deleteRow(const core::TransferTaskInfo &task);
-    static QString deleteResult(const core::TransferTaskInfo &task);
+    static Line deleteResult(const core::TransferTaskInfo &task);
     static QString deleteRoute(const core::TransferTaskInfo &task, const QString &what);
     static QString notDeleted(const core::TransferTaskInfo &task);
     static QString problem(const core::TransferTaskInfo &task);
