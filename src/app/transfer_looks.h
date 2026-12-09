@@ -4,6 +4,8 @@
 #include <QPalette>
 #include <QWidget>
 
+#include "text_fit.h"
+
 class QPainter;
 
 namespace duo::app {
@@ -15,11 +17,7 @@ struct TransferColors
     explicit TransferColors(const QPalette &palette);
 
     QColor running;  // the bar of a task that works or waits
-    QColor done;     // the bar of a finished one
     QColor failed;   // the bar of one with failures
-    QColor waitingDot; // the state dots (the running one is as the bar)
-    QColor doneDot;
-    QColor failedDot;
     QColor track;    // under the bars
     QColor bad;      // red text
     QColor badRest;     // the reason after it
@@ -45,8 +43,8 @@ void paintCard(QWidget *card, bool focused);
 inline constexpr int kCheckBoxSide = 15;
 void paintCheckBox(QPainter *painter, const QRect &box, bool checked, const QPalette &palette);
 
-// One line of plain text, cut with "…" at its right when there is no room; its last `tail`
-// characters (a reason) stay whole then, if they fit. It asks for its whole width and takes less. The tooltip has the whole text when it is cut, then toolTip().
+// One line of plain text. It asks for its whole width and takes less; what it then leaves out:
+// text_fit.h. The tooltip has the whole text when it is cut, then toolTip().
 class ElidedLabel : public QWidget
 {
     Q_OBJECT
@@ -54,11 +52,12 @@ class ElidedLabel : public QWidget
 public:
     explicit ElidedLabel(QWidget *parent = nullptr);
 
-    void setText(const QString &text, qsizetype tail = 0);
-    const QString &text() const { return m_text; }
+    void setText(const QString &text) { setText(TextToFit{.text = text}); }
+    void setText(const TextToFit &text);
+    const QString &text() const { return m_text.text; }
+    QString shownText() const; // as it is on the screen
     void setColor(const QColor &color); // an invalid one: the palette's text colour
-    // The first `length` characters are strong, in `color`.
-    void setHead(qsizetype length, const QColor &color);
+    void setHeadColor(const QColor &color); // of the strong part
     bool isCut() const;
 
     QSize sizeHint() const override;
@@ -70,12 +69,11 @@ protected:
 
 private:
     QFont headFont() const;
-    int textWidth() const;
+    int textWidth(const QString &text, qsizetype head) const;
+    FittedText fitted() const;
 
-    QString m_text;
-    qsizetype m_tail = 0;
+    TextToFit m_text;
     QColor m_color;
-    qsizetype m_head = 0;
     QColor m_headColor;
 };
 

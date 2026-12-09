@@ -95,19 +95,19 @@ private:
     QHash<int, QPushButton *> m_buttons; // by ConflictOutcome
 };
 
-// The 3 px line under a task: how far it is, blue at work, green done, red with failures.
+// The 3 px line under a task: how far it is, blue at work, red with failures.
 class TransferBar : public QWidget
 {
 public:
     explicit TransferBar(QWidget *parent = nullptr);
-    void set(int percent, TransferTexts::State state);
+    void set(int percent, bool failed);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     int m_percent = 0;
-    TransferTexts::State m_state = TransferTexts::State::Idle;
+    bool m_failed = false;
 };
 
 // One task: its TransferLine; the bar, unless nothing was started; the card while the task asks.
@@ -166,7 +166,11 @@ public:
     QList<TransferRow *> rows() const; // from the top
     bool toggleShown() const { return m_panelState.toggleShown(); }
     bool isOpen() const { return m_panelState.isOpen(); }
+    bool hasQuestion() const { return m_panelState.questionTask() != 0; }
+    QList<quint64> tasks() const { return m_panelState.rows(); }
     void toggle();
+    // The finished task whose result the status bar shows, 0: none.
+    void setResultShown(quint64 task);
     void scrollToTask(quint64 id);
     // The height its rows need, without anything below them.
     int contentHeight() const;
@@ -181,7 +185,7 @@ public:
 
 signals:
     void showFolder(const QString &folder);
-    // toggleShown() or isOpen() may have changed.
+    // toggleShown(), isOpen(), hasQuestion() or tasks() may have changed.
     void stateChanged();
 
 protected:

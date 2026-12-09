@@ -60,6 +60,7 @@ duo_add_test(tst_transfer_texts)
 target_sources(tst_transfer_texts PRIVATE
     ${PROJECT_SOURCE_DIR}/src/app/file_action_texts.cpp
     ${PROJECT_SOURCE_DIR}/src/app/selection_texts.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/text_fit.cpp
     ${PROJECT_SOURCE_DIR}/src/app/transfer_texts.cpp
     ${PROJECT_SOURCE_DIR}/src/app/transfers_panel_state.cpp)
 target_include_directories(tst_transfer_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app)

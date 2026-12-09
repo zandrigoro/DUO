@@ -23,18 +23,20 @@ public:
     // 0..100, or -1 while the totals are counted.
     static int percent(const core::TransferTaskInfo &task);
 
-    // The state dot: none, blue, orange, green, red.
+    // What the colours say: orange waits, red failed; the others have the colour of any text.
     enum class State { Idle, Running, Waiting, Done, Failed };
 
     // ---- The task row, also the columns of the status bar
 
     struct Row
     {
-        enum class Tone { Normal, Quiet, Bad };
+        enum class Tone { Normal, Quiet, Waiting, Bad };
         State state = State::Idle;
         QString kind;    // "Копіювання", "Скопійовано", "Не скопійовано"
-        QString what;    // "1 папку, 50 файлів з «Маки» у «Мальви»"
-        qsizetype tail = 0; // how many characters at the end of `what` say why ("· 2: немає доступу")
+        QString what;    // "з «Маки» у «Мальви» · 1 папка, 50 файлів"
+        qsizetype places = 0; // how many characters at its start say from where and where to
+        qsizetype tail = 0;   // how many at its end say why ("· 2: немає доступу")
+        QStringList names;    // the folders in it, in quotation marks
         QString bytes;   // "0 Б з 15,0 МБ"
         QString percent; // "47%"
         QString left;    // "ще ~2 хв"
@@ -45,6 +47,10 @@ public:
     static Row row(const core::TransferTaskInfo &task);
     // Every text the first column can have (its width is the same in all rows).
     static QStringList rowKinds();
+    // The widest texts the columns of the numbers must hold ("999,9 ГБ з 999,9 ГБ", "100%", "ще ~59 хв").
+    static QStringList widestBytes();
+    static QString widestPercent();
+    static QString widestLeft();
     static QString detailsLink(); // "Подробиці"
 
     // ---- The status bar
@@ -66,15 +72,18 @@ public:
         int progress = 0;     // 0..100, the line on the top edge
         int active = 0;       // how many tasks `row` speaks of
         Line line;
+        QStringList names;    // the folders in it, in quotation marks
         QString toolTip;
         bool details = false; // "Подробиці" after the line
         bool retry = false;   // "Повторити" after the line
+        bool close = false;   // "Закрити" after the line: a failure
         quint64 task = 0;     // the task it speaks of; several: the first one
     };
     // What the status bar says: a question first, then what runs, then the result of task
     // `result` (0: none to show), else nothing.
     static Status status(const QList<core::TransferTaskInfo> &tasks, quint64 result);
     static QString retryLink(); // "Повторити"
+    static QString closeLink(); // "Закрити"
 
     // ---- Results and failures
 
@@ -154,16 +163,22 @@ private:
     static QString quoted(const QString &name);
     static QString speed(double bytesPerSecond);
     static QString duration(qint64 seconds);
-    static QString objects(const core::TransferTaskInfo &task);
+    static QString objects(const core::TransferTaskInfo &task);     // "1 папку, 50 файлів"
+    static QString objectCount(const core::TransferTaskInfo &task); // "1 папка, 50 файлів"
+    static QString places(const core::TransferTaskInfo &task);      // "з «Маки» у «Мальви»", "з «Маки» у Кошик"
+    static QStringList placeNames(const core::TransferTaskInfo &task);
     static QString withRoute(const core::TransferTaskInfo &task, const QString &what);
     // The result of a finished copy or move, for the line and for the row.
     struct Outcome
     {
         bool any = false;   // something was done
+        QString object;     // a failure with nothing done: "«звіт.pdf»", "3 файли"
         QString subject;    // "50 файлів з «Маки» у «Мальви»", "30 з 50", "«звіт.pdf»"
-        QString rowSubject; // the same for the row: "30 з 50" has its route there
+        QString rowSubject; // the same for the row and for failures: "30 з 50" has its route there
         QString why;        // "20 ви пропустили"
     };
+    // The row of a task that failed: the places, how much of it, why (024-fix-1).
+    static void setFailedWhat(const core::TransferTaskInfo &task, const QString &subject, const QString &why, Row &row);
     static Outcome outcomeOf(const core::TransferTaskInfo &task);
     static QString doneSubject(const core::TransferTaskInfo &task);
     static QStringList reasons(const core::TransferTaskInfo &task);
@@ -182,6 +197,7 @@ private:
     static Line deleteResult(const core::TransferTaskInfo &task);
     static QString deleteRoute(const core::TransferTaskInfo &task, const QString &what);
     static QString notDeleted(const core::TransferTaskInfo &task);
+    static QString notDeletedObjects(const core::TransferTaskInfo &task); // "3 файли з «Маки»"
     static QString problem(const core::TransferTaskInfo &task);
     static QString toolTip(const core::TransferTaskInfo &task);
 };

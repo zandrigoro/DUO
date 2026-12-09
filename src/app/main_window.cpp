@@ -83,7 +83,11 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     connect(&m_transfers, &core::TransferQueue::taskFinished, this,
             &MainWindow::onTransferFinished);
     connect(m_transfersPanel, &TransfersPanel::stateChanged, this,
-            [this] { m_message->setToggle(m_transfersPanel->toggleShown(), m_transfersPanel->isOpen()); });
+            [this] {
+        m_message->setPanel({m_transfersPanel->toggleShown(), m_transfersPanel->isOpen(),
+                             m_transfersPanel->hasQuestion(), m_transfersPanel->tasks()});
+    });
+    connect(m_message, &StatusMessage::resultShown, m_transfersPanel, &TransfersPanel::setResultShown);
     connect(m_message, &StatusMessage::panelToggled, m_transfersPanel, &TransfersPanel::toggle);
     connect(m_message, &StatusMessage::detailsWanted, m_transfersPanel, &TransfersPanel::openDetails);
     const auto showFolder = [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); };

@@ -32,6 +32,11 @@ bool isRetryableFailure(const TransferFailure &failure)
            && failure.kind != TransferErrorKind::NoTrash;
 }
 
+bool TransferTaskInfo::hasFailed() const
+{
+    return state == TransferState::Failed || (isFinishedTransferState(state) && !failures.isEmpty());
+}
+
 bool TransferTaskInfo::canRetry() const
 {
     if (state == TransferState::Failed)
@@ -719,16 +724,22 @@ void TransferQueue::tick()
 
 void TransferQueue::trimFinished()
 {
-    qsizetype finished = std::count_if(m_tasks.begin(), m_tasks.end(), [](const auto &task) {
-        return isFinishedTransferState(task->info.state) && !task->thread.joinable();
-    });
-    for (auto it = m_tasks.begin(); finished > kKeptFinished && it != m_tasks.end();) {
-        if (isFinishedTransferState((*it)->info.state) && !(*it)->thread.joinable()) {
-            it = m_tasks.erase(it);
-            --finished;
-            m_dirty = true;
-        } else {
-            ++it;
+    // The failed ones apart: a failure waits until the user has seen it, however many tasks end
+    // well after it (024-fix-1).
+    for (const bool failed : {false, true}) {
+        const auto counts = [failed](const std::unique_ptr<TransferTask> &task) {
+            return isFinishedTransferState(task->info.state) && !task->thread.joinable()
+                   && task->info.hasFailed() == failed;
+        };
+        qsizetype finished = std::count_if(m_tasks.begin(), m_tasks.end(), counts);
+        for (auto it = m_tasks.begin(); finished > kKeptFinished && it != m_tasks.end();) {
+            if (counts(*it)) {
+                it = m_tasks.erase(it);
+                --finished;
+                m_dirty = true;
+            } else {
+                ++it;
+            }
         }
     }
 }

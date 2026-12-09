@@ -338,6 +338,9 @@ struct TransferTaskInfo
             done += isDoneGroup(static_cast<ResultGroup>(g)) ? groups[size_t(g)].objects() : 0;
         return done;
     }
+    // Finished with a real failure: it did not start, or some object could not be done. What the
+    // user chose (skipped, cancelled) and what was already there is none.
+    bool hasFailed() const;
     // "Повторити" is offered: the task did not start for lack of space, or some object failed
     // in a way another try can fix. Never for "into itself" or a target folder that is gone.
     bool canRetry() const;

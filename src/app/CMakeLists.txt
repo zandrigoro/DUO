@@ -75,6 +75,8 @@ qt_add_executable(duo
     state_probe.cpp
     transfer_probe.h
     transfer_probe.cpp
+    text_fit.h
+    text_fit.cpp
     transfer_attention.h
     transfer_line.h
     transfer_line.cpp

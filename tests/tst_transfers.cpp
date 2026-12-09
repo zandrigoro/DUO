@@ -835,7 +835,10 @@ private slots:
         m_fs->blockDelayMs = 0;
         QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, b), TransferState::Done, kWaitMs);
 
-        // At most 20 finished tasks are kept.
+        // At most 20 finished tasks are kept, and a failed one through all of them (024-fix-1).
+        QVERIFY(writeFile(src(QStringLiteral("locked.txt")), "l"));
+        m_fs->setUnreadable({QStringLiteral("locked.txt")});
+        const quint64 failed = m_queue->add(TransferKind::Copy, {src(QStringLiteral("locked.txt"))}, dst(QStringLiteral("b")));
         QList<quint64> ids;
         for (int i = 0; i < TransferQueue::kKeptFinished + 5; ++i) {
             const QString folder = dst(QStringLiteral("k%1").arg(i));
@@ -843,9 +846,14 @@ private slots:
             ids << m_queue->add(TransferKind::Copy, {src(QStringLiteral("s.txt"))}, folder);
         }
         QTRY_VERIFY_WITH_TIMEOUT(!m_queue->hasActiveTasks(), kWaitMs);
-        QTRY_COMPARE_WITH_TIMEOUT(m_queue->tasks().size(), TransferQueue::kKeptFinished, kWaitMs);
-        QVERIFY(m_queue->task(ids.last()));
+        QTRY_COMPARE_WITH_TIMEOUT(m_queue->tasks().size(), TransferQueue::kKeptFinished + 1, kWaitMs);
+        QVERIFY(m_queue->task(failed) && m_queue->task(failed)->hasFailed());
+        QVERIFY(m_queue->task(ids.last()) && !m_queue->task(ids.last())->hasFailed());
         QVERIFY(!m_queue->task(running));
+
+        m_queue->remove(failed); // "Закрити"
+        QVERIFY(!m_queue->task(failed));
+        QVERIFY(QFile::exists(src(QStringLiteral("locked.txt"))));
 
         m_queue->clearFinished();
         QVERIFY(m_queue->tasks().isEmpty());

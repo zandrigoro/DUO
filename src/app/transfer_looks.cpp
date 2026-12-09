@@ -11,15 +11,11 @@ TransferColors::TransferColors(const QPalette &palette)
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
     running = dark ? QColor(0x4e, 0xa1, 0xff) : QColor(0x1a, 0x73, 0xd1);
-    done = dark ? QColor(0x5a, 0x8f, 0x5a) : QColor(0x4c, 0x8c, 0x4c);
     failed = QColor(0xd2, 0x5b, 0x5b);
     choice = dark ? QColor(0x2f, 0x2f, 0x2f) : QColor(0xf7, 0xf7, 0xf7);
     choiceLine = dark ? QColor(0x3c, 0x3c, 0x3c) : QColor(0xd2, 0xd2, 0xd2);
     choiceHot = dark ? QColor(0x36, 0x3b, 0x42) : QColor(0xe6, 0xf0, 0xfa);
     choiceHotLine = dark ? QColor(0x4e, 0x7f, 0xb8) : QColor(0x5b, 0x93, 0xd0);
-    waitingDot = dark ? QColor(0xe8, 0x95, 0x4a) : QColor(0xd9, 0x7a, 0x1e);
-    doneDot = dark ? QColor(0x57, 0xab, 0x5a) : QColor(0x3a, 0x92, 0x3e);
-    failedDot = dark ? QColor(0xe5, 0x53, 0x4b) : QColor(0xcf, 0x2d, 0x22);
     track = dark ? QColor(0x3a, 0x3a, 0x3a) : QColor(0xd6, 0xd6, 0xd6);
     bad = dark ? QColor(0xff, 0x8a, 0x8a) : QColor(0xc4, 0x2b, 0x1c);
     badRest = dark ? QColor(0xe3, 0x9a, 0x95) : QColor(0xa0, 0x3c, 0x32);
@@ -83,13 +79,12 @@ ElidedLabel::ElidedLabel(QWidget *parent)
     setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
 }
 
-void ElidedLabel::setText(const QString &text, qsizetype tail)
+void ElidedLabel::setText(const TextToFit &text)
 {
-    if (m_text == text && m_tail == tail)
+    if (m_text == text)
         return;
     m_text = text;
-    m_tail = tail;
-    setAccessibleName(text);
+    setAccessibleName(text.text);
     updateGeometry();
     update();
 }
@@ -102,13 +97,11 @@ void ElidedLabel::setColor(const QColor &color)
     update();
 }
 
-void ElidedLabel::setHead(qsizetype length, const QColor &color)
+void ElidedLabel::setHeadColor(const QColor &color)
 {
-    if (m_head == length && m_headColor == color)
+    if (m_headColor == color)
         return;
-    m_head = length;
     m_headColor = color;
-    updateGeometry();
     update();
 }
 
@@ -119,59 +112,54 @@ QFont ElidedLabel::headFont() const
     return strong;
 }
 
-int ElidedLabel::textWidth() const
+int ElidedLabel::textWidth(const QString &text, qsizetype head) const
 {
-    const int head = m_head > 0 ? QFontMetrics(headFont()).horizontalAdvance(m_text.left(m_head)) : 0;
-    return head + fontMetrics().horizontalAdvance(m_text.mid(m_head));
+    const int strong = head > 0 ? QFontMetrics(headFont()).horizontalAdvance(text.left(head)) : 0;
+    return strong + fontMetrics().horizontalAdvance(text.mid(head));
 }
 
 bool ElidedLabel::isCut() const
 {
-    return textWidth() > width();
+    return textWidth(m_text.text, m_text.head) > width();
+}
+
+FittedText ElidedLabel::fitted() const
+{
+    return fitText(m_text, width(), [this](const QString &text, qsizetype head) { return textWidth(text, head); });
+}
+
+QString ElidedLabel::shownText() const
+{
+    return fitted().text;
 }
 
 QSize ElidedLabel::sizeHint() const
 {
-    return {m_text.isEmpty() ? 0 : textWidth() + 2, fontMetrics().height()};
+    return {m_text.text.isEmpty() ? 0 : textWidth(m_text.text, m_text.head) + 2, fontMetrics().height()};
 }
 
 QSize ElidedLabel::minimumSizeHint() const
 {
-    return {m_text.isEmpty() ? 0 : 1, fontMetrics().height()};
+    return {m_text.text.isEmpty() ? 0 : 1, fontMetrics().height()};
 }
 
 void ElidedLabel::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     constexpr int kFlags = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine;
-    const QColor color = m_color.isValid() ? m_color : palette().color(QPalette::WindowText);
-    const QFontMetrics metrics = fontMetrics();
-    if (m_head > 0) { // the strong part first, the rest in what is left
-        const QFontMetrics strong(headFont());
-        const QString head = m_text.left(m_head);
+    const QColor usual = palette().color(QPalette::WindowText);
+    const FittedText shown = fitted();
+    QRect room = rect();
+    if (shown.head > 0) { // the strong part first
+        const QString head = shown.text.left(shown.head);
         painter.setFont(headFont());
-        painter.setPen(m_headColor.isValid() ? m_headColor : palette().color(QPalette::WindowText));
-        painter.drawText(rect(), kFlags, strong.elidedText(head, Qt::ElideRight, width()));
-        const int used = strong.horizontalAdvance(head);
-        if (used >= width())
-            return;
+        painter.setPen(m_headColor.isValid() ? m_headColor : usual);
+        painter.drawText(room, kFlags, head);
+        room.setLeft(room.left() + QFontMetrics(headFont()).horizontalAdvance(head));
         painter.setFont(font());
-        painter.setPen(color);
-        const QRect room = rect().adjusted(used, 0, 0, 0);
-        const QString rest = m_text.mid(m_head);
-        painter.drawText(room, kFlags, isCut() ? metrics.elidedText(rest, Qt::ElideRight, room.width()) : rest);
-        return;
     }
-    painter.setPen(color);
-    QString shown = m_text;
-    if (isCut()) {
-        const QString tail = m_text.right(m_tail);
-        const int room = width() - metrics.horizontalAdvance(tail);
-        shown = m_tail > 0 && room > width() / 5
-                    ? metrics.elidedText(m_text.chopped(m_tail), Qt::ElideRight, room) + tail
-                    : metrics.elidedText(m_text, Qt::ElideRight, width());
-    }
-    painter.drawText(rect(), kFlags, shown);
+    painter.setPen(m_color.isValid() ? m_color : usual);
+    painter.drawText(room, kFlags, shown.text.mid(shown.head));
 }
 
 bool ElidedLabel::event(QEvent *event)
@@ -180,7 +168,7 @@ bool ElidedLabel::event(QEvent *event)
         return QWidget::event(event);
     QStringList lines;
     if (isCut())
-        lines << m_text;
+        lines << m_text.text;
     if (!toolTip().isEmpty())
         lines << toolTip();
     if (lines.isEmpty())

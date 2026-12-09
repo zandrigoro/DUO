@@ -140,10 +140,36 @@ QString TransferTexts::objects(const core::TransferTaskInfo &task)
     return task.folderCount > 0 ? folders : files;
 }
 
+QString TransferTexts::objectCount(const core::TransferTaskInfo &task)
+{
+    const QString folders = tr("%n folder(s)", "how many", static_cast<int>(task.folderCount));
+    const QString files = tr("%n file(s)", "how many", static_cast<int>(task.fileCount));
+    if (task.folderCount > 0 && task.fileCount > 0)
+        return folders + QStringLiteral(", ") + files;
+    return task.folderCount > 0 ? folders : files;
+}
+
 QString TransferTexts::withRoute(const core::TransferTaskInfo &task, const QString &what)
 {
     const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
-    const QString text = tr("%1 from “%2” to “%3”").arg(what, from, to);
+    return tr("%1 from “%2” to “%3”").arg(what, from, to);
+}
+
+QStringList TransferTexts::placeNames(const core::TransferTaskInfo &task)
+{
+    if (isDelete(task))
+        return {quoted(core::folderName(task.targetFolder))};
+    const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
+    return {quoted(from), quoted(to)};
+}
+
+QString TransferTexts::places(const core::TransferTaskInfo &task)
+{
+    if (isDelete(task))
+        return (task.forGood ? tr("from “%1” for good") : tr("from “%1” to the Trash"))
+            .arg(core::folderName(task.targetFolder));
+    const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
+    const QString text = tr("from “%1” to “%2”").arg(from, to);
     // A disk without a Trash is named while the card waits: replacing there is for good.
     const QString drive = core::driveName(task.targetFolder);
     if (task.question && !task.question->trash && !drive.isEmpty())
@@ -161,6 +187,27 @@ QStringList TransferTexts::rowKinds()
 {
     return {tr("Copying"), tr("Moving"), tr("Copied"), tr("Moved"), tr("Not copied"), tr("Not moved"),
             tr("Deleting"), tr("Deleted"), tr("Not deleted")};
+}
+
+QStringList TransferTexts::widestBytes()
+{
+    // The unit with the widest letters is not known here.
+    QStringList texts{tr("counting…")};
+    for (const qint64 unit : {qint64(1) << 10, qint64(1) << 20, qint64(1) << 30}) {
+        const QString most = size(unit * 9999 / 10);
+        texts << tr("%1 of %2", "bytes").arg(most, most);
+    }
+    return texts;
+}
+
+QString TransferTexts::widestPercent()
+{
+    return tr("%1%").arg(100);
+}
+
+QString TransferTexts::widestLeft()
+{
+    return duration(59 * 60);
 }
 
 QString TransferTexts::filesAndFolders(qint64 files, qint64 folders)
@@ -195,12 +242,22 @@ QString TransferTexts::notDeleted(const core::TransferTaskInfo &task)
     return tr("“%1”: %2", "a file and why it was not deleted").arg(name, shortReason(failure));
 }
 
+QString TransferTexts::notDeletedObjects(const core::TransferTaskInfo &task)
+{
+    const core::ResultGroupInfo &failed = task.group(ResultGroup::Failed);
+    return tr("%1 from “%2”", "what was not deleted, and its folder")
+        .arg(filesAndFolders(failed.files, failed.folders), core::folderName(task.targetFolder));
+}
+
 TransferTexts::Line TransferTexts::deleteResult(const core::TransferTaskInfo &task)
 {
     const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
     const bool any = done.objects() > 0;
     QStringList why;
-    if (!task.failures.isEmpty())
+    const bool several = !any && task.failures.size() > 1; // say what, not only how many
+    if (several)
+        why << tr("Not deleted: %1").arg(notDeletedObjects(task) + dot() + notDeleted(task));
+    else if (!task.failures.isEmpty())
         why << tr("Not deleted: %1").arg(notDeleted(task));
     if (task.state == TransferState::Cancelled)
         why << (any || !why.isEmpty() ? youCancelled() : tr("Not deleted: %1").arg(youCancelled()));
@@ -220,10 +277,10 @@ TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
     row.toolTip = toolTip(task);
     if (!core::isFinishedTransferState(task.state)) {
         row.kind = tr("Deleting");
-        row.what = deleteRoute(task, objects(task));
         addProgress(task, row);
         return row;
     }
+    row.names = placeNames(task);
     const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
     const bool any = done.objects() > 0;
     row.kind = any ? tr("Deleted") : tr("Not deleted");
@@ -235,6 +292,14 @@ TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
         why << notDeleted(task);
     if (task.state == TransferState::Cancelled)
         why << youCancelled();
+    if (task.hasFailed()) {
+        const core::ResultGroupInfo &failed = task.group(ResultGroup::Failed);
+        const QString subject = any                        ? ofAll(task)
+                                : task.failures.size() > 1 ? filesAndFolders(failed.files, failed.folders)
+                                                           : QString(); // the reason names it
+        setFailedWhat(task, subject, why.join(dot()), row);
+        return row;
+    }
     if (!any) {
         row.what = why.join(dot());
         return row;
@@ -255,7 +320,7 @@ TransferTexts::State TransferTexts::stateOf(const core::TransferTaskInfo &task)
     if (transferNeedsDecision(task))
         return State::Waiting;
     if (core::isFinishedTransferState(task.state))
-        return task.failures.isEmpty() && task.doneObjects() > 0 ? State::Done : State::Failed;
+        return task.hasFailed() ? State::Failed : State::Done; // skipped or cancelled is no failure
     return task.state == TransferState::Running ? State::Running : State::Waiting;
 }
 
@@ -269,35 +334,54 @@ TransferTexts::Row TransferTexts::row(const core::TransferTaskInfo &task)
     row.toolTip = toolTip(task);
     if (!core::isFinishedTransferState(task.state)) {
         row.kind = copy ? tr("Copying") : tr("Moving");
-        row.what = withRoute(task, objects(task));
         addProgress(task, row);
         return row;
     }
     if (row.state == State::Failed)
         row.tone = Row::Tone::Bad;
     row.details = hasDetails(task);
+    row.names = placeNames(task);
     const Outcome outcome = outcomeOf(task);
+    row.kind = outcome.any ? (copy ? tr("Copied") : tr("Moved")) : (copy ? tr("Not copied") : tr("Not moved"));
+    if (task.hasFailed() && (outcome.any || !outcome.object.isEmpty())) {
+        setFailedWhat(task, outcome.any ? ofAll(task) : outcome.object, outcome.why, row);
+        return row;
+    }
     if (!outcome.any) {
-        row.kind = copy ? tr("Not copied") : tr("Not moved");
         row.what = outcome.subject.isEmpty()
                        ? outcome.why
                        : tr("%1: %2", "what was not copied, and why").arg(outcome.subject, outcome.why);
         return row;
     }
-    row.kind = copy ? tr("Copied") : tr("Moved");
     row.what = outcome.rowSubject;
     if (!outcome.why.isEmpty()) {
         const QString why = dot() + outcome.why;
         row.what += why;
         row.tail = why.size();
     }
-    if (task.totalBytes > 0)
-        row.bytes = size(task.totalBytes);
     return row;
+}
+
+void TransferTexts::setFailedWhat(const core::TransferTaskInfo &task, const QString &subject, const QString &why,
+                                  Row &row)
+{
+    row.what = places(task);
+    row.places = row.what.size();
+    if (!subject.isEmpty())
+        row.what += dot() + subject;
+    row.what += dot() + why;
+    row.tail = dot().size() + why.size();
 }
 
 void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
 {
+    // The places first: where there is no room, the counts are cut, not they (024-fix-1).
+    row.what = places(task);
+    row.places = row.what.size();
+    row.names = placeNames(task);
+    row.what += dot() + objectCount(task);
+    if (transferNeedsDecision(task))
+        row.tone = Row::Tone::Waiting;
     if (task.state == TransferState::Queued) {
         const QString why =
             dot() + (task.waitsForFolders ? tr("waits: these folders are already in use") : tr("queued"));
@@ -324,7 +408,7 @@ void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
 
 QString TransferTexts::toolTip(const core::TransferTaskInfo &task)
 {
-    if (task.problem && !task.problem->path.isEmpty())
+    if (task.problem && task.problem->kind == core::TransferProblem::Kind::IntoItself)
         return QDir::toNativeSeparators(task.problem->path);
     QString text = QDir::toNativeSeparators(sourceFolder(task));
     if (!isDelete(task))
@@ -346,6 +430,11 @@ QString TransferTexts::detailsLink()
 QString TransferTexts::retryLink()
 {
     return tr("Retry", "after the result line");
+}
+
+QString TransferTexts::closeLink()
+{
+    return tr("Close", "a failed task: out of the list");
 }
 
 // ---------------------------------------------------------------- the status bar
@@ -375,10 +464,9 @@ TransferTexts::Row TransferTexts::severalTasks(const QList<const core::TransferT
         if (first->state != TransferState::Running && task->state == TransferState::Running)
             first = task;
     }
-    const auto [from, to] = core::shortFolderNames(sourceFolder(*first), first->targetFolder);
-    const QString work = isDelete(*first) ? tr("Deleting from “%1”").arg(core::folderName(first->targetFolder))
-                         : isCopy(*first) ? tr("Copying from “%1” to “%2”").arg(from, to)
-                                          : tr("Moving from “%1” to “%2”").arg(from, to);
+    const QString work = isDelete(*first) ? tr("deleting", "one of several tasks")
+                         : isCopy(*first) ? tr("copying", "one of several tasks")
+                                          : tr("moving", "one of several tasks");
     QString others = tr("%n more wait", nullptr, static_cast<int>(active.size() - 1));
     if (active.size() == 2) {
         const core::TransferTaskInfo &other = *(active.first() == first ? active.last() : active.first());
@@ -387,7 +475,10 @@ TransferTexts::Row TransferTexts::severalTasks(const QList<const core::TransferT
     Row row;
     row.state = stateOf(*first);
     row.kind = tr("%n task(s)", nullptr, static_cast<int>(active.size()));
-    row.what = tr("%1; %2", "what runs; what waits").arg(work, others);
+    row.what = places(*first);
+    row.places = row.what.size();
+    row.names = placeNames(*first);
+    row.what += dot() + tr("%1; %2", "what runs; what waits").arg(work, others);
     // The sizes known so far: a queued task is counted when it starts.
     core::TransferTaskInfo sum;
     sum.counting = first->counting;
@@ -434,6 +525,7 @@ TransferTexts::Status TransferTexts::status(const QList<core::TransferTaskInfo> 
     if (waiting) {
         status.state = State::Waiting;
         status.line = {tr("Waits for your answer:"), QLatin1Char(' ') + waitingFor(*waiting)};
+        status.names = placeNames(*waiting);
         status.toolTip = toolTip(*waiting);
         status.task = waiting->id;
     } else if (!active.isEmpty()) {
@@ -450,9 +542,11 @@ TransferTexts::Status TransferTexts::status(const QList<core::TransferTaskInfo> 
     } else if (finished) {
         status.state = stateOf(*finished);
         status.line = resultLine(*finished);
+        status.names = placeNames(*finished);
         status.toolTip = toolTip(*finished);
         status.details = hasDetails(*finished);
         status.retry = finished->canRetry();
+        status.close = finished->hasFailed();
         status.task = finished->id;
     }
     return status;
@@ -600,6 +694,10 @@ TransferTexts::Outcome TransferTexts::outcomeOf(const core::TransferTaskInfo &ta
     Outcome outcome;
     if (task.state == TransferState::Failed) { // it did not start
         outcome.why = problem(task);
+        if (task.problem && task.problem->kind != core::TransferProblem::Kind::IntoItself) { // that names the folder
+            outcome.object = objectCount(task);
+            outcome.subject = withRoute(task, objects(task));
+        }
         return outcome;
     }
     outcome.any = task.doneObjects() > 0;
@@ -633,6 +731,10 @@ TransferTexts::Outcome TransferTexts::outcomeOf(const core::TransferTaskInfo &ta
                           ? quoted(core::folderName(task.failures.first().object()))
                       : groups.size() == 1 && isOne(task) ? quoted(nameIn(task, groups.first()))
                                                           : filesAndFolders(files, folders);
+    if (task.hasFailed()) {
+        outcome.object = outcome.subject;
+        outcome.subject = withRoute(task, outcome.object);
+    }
     outcome.why = groups.size() == 1 ? onlyReason(task, groups.first()) : reasons(task).join(QStringLiteral(", "));
     return outcome;
 }
@@ -644,7 +746,7 @@ TransferTexts::Line TransferTexts::resultLine(const core::TransferTaskInfo &task
     const bool copy = isCopy(task);
     const Outcome outcome = outcomeOf(task);
     if (outcome.any)
-        return {(copy ? tr("Copied %1") : tr("Moved %1")).arg(outcome.subject),
+        return {(copy ? tr("Copied %1") : tr("Moved %1")).arg(task.hasFailed() ? outcome.rowSubject : outcome.subject),
                 outcome.why.isEmpty() ? QString() : dot() + outcome.why};
     const QString why = QLatin1Char(' ') + outcome.why;
     if (outcome.subject.isEmpty())
@@ -810,6 +912,9 @@ QString TransferTexts::problem(const core::TransferTaskInfo &task)
     const core::TransferProblem &problem = *task.problem;
     switch (problem.kind) {
     case core::TransferProblem::Kind::NotEnoughSpace:
+        if (const QString drive = core::driveName(task.targetFolder); !drive.isEmpty())
+            return tr("not enough space on %1 (%2 needed, %3 free)")
+                .arg(drive, size(problem.neededBytes), size(problem.availableBytes));
         return tr("not enough space (%1 needed, %2 free)")
             .arg(size(problem.neededBytes), size(problem.availableBytes));
     case core::TransferProblem::Kind::IntoItself:

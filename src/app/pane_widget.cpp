@@ -550,7 +550,7 @@ void PaneWidget::askCopyName(const QString &source)
     connect(m_copyNameBox, &CopyNameBox::cancelled, this, [this] {
         closeCopyName();
         currentView()->setFocus();
-        emit notice(TransferTexts::notCopied(TransferTexts::youCancelled()), true);
+        emit notice(TransferTexts::notCopied(TransferTexts::youCancelled()), false); // no failure: not red
     });
 }
 

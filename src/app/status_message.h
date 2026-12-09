@@ -13,7 +13,6 @@ class QLabel;
 namespace duo::app {
 
 class ElidedLabel;
-class StateDot;
 class TransferLine;
 
 // The chevron in the right corner of the status bar: up opens the transfers panel, down closes it.
@@ -23,24 +22,28 @@ class PanelToggle : public QAbstractButton
 
 public:
     explicit PanelToggle(QWidget *parent = nullptr);
-    void setOpen(bool open);
+    // `waiting`: orange, DUO waits for an answer.
+    void set(bool open, bool waiting);
+    QColor color() const; // of the chevron
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     bool m_open = false;
+    bool m_waiting = false;
 };
 
 // The status bar of the window (tasks 021 and 024). At work it shows the same columns as a row
 // of the panel, in the same places, and a thin line on its top edge says how far the work is.
-// Else one line: a dot, what happened and why, and the actions of that message right after it.
-// In the right corner the one toggle of the panel. Its height never changes.
+// Else one line: what happened and why, and the actions of that message right after it. What the
+// open panel shows is not repeated here. In the right corner the one toggle of the panel. Its
+// height never changes.
 //
 // The result of a task stays until the user does something next in the window: the first click
 // or key press at least kResultMinMs after the result could be seen (020-fix-5). Mouse moves,
 // scrolling and the window only gaining focus do not count; the click or key still does its own
-// job. A result that can be tried again stays until a newer task. An application event filter
+// job. A failure stays until a newer task, or until it is closed. An application event filter
 // is installed only meanwhile.
 class StatusMessage : public QWidget
 {
@@ -56,27 +59,36 @@ public:
     // Reads the queue again (on its changed()).
     void refreshFromQueue();
     // Another message for `ms` milliseconds, or until the state of the transfers changes.
-    // The dot: Done, Failed (also the text is red) or Idle for none.
+    // Failed: the text is red.
     void showNotice(const QString &text, int ms, TransferTexts::State state);
     // Shows the result of the finished task `task`; any newer task replaces it.
     void showResult(quint64 task);
     void clearResult();
     bool showsResult() const { return m_result != 0; }
-    // The panel: whether there is something to open, and whether it is open.
-    void setToggle(bool shown, bool open);
+    struct Panel
+    {
+        bool toggleShown = false; // there is something to open
+        bool open = false;
+        bool question = false;    // one waits for an answer
+        QList<quint64> rows;      // the tasks in it
+    };
+    void setPanel(const Panel &panel);
 
     const TransferTexts::Status &status() const { return m_status; }
-    // The message, or the texts of the columns one after another.
+    bool inOpenPanel() const; // the open panel shows what status() says
+    // The message, or the texts of the columns one after another; empty when the open panel has it.
     QString shownText() const;
     ElidedLabel *label() const { return m_label; }
     TransferLine *line() const { return m_line; } // hidden when nothing is at work
     QLabel *detailsLink() const { return m_details; }
     QLabel *retryLink() const { return m_retry; }
+    QLabel *closeLink() const { return m_close; }
     PanelToggle *toggle() const { return m_toggle; }
 
 signals:
     void detailsWanted(quint64 task);
     void panelToggled();
+    void resultShown(quint64 task); // 0: no longer any
     void showFolder(const QString &folder);
 
 protected:
@@ -93,11 +105,12 @@ private:
     core::TransferQueue &m_queue;
     TransferLine *m_line = nullptr;
     QWidget *m_textPage = nullptr;
-    StateDot *m_dot = nullptr;
     ElidedLabel *m_label = nullptr;
     QLabel *m_details = nullptr;
     QLabel *m_retry = nullptr;
+    QLabel *m_close = nullptr;
     PanelToggle *m_toggle = nullptr;
+    Panel m_panel;
     TransferTexts::Status m_status;
     QString m_notice;
     TransferTexts::State m_noticeState = TransferTexts::State::Idle;

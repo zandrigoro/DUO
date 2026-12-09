@@ -87,7 +87,7 @@ public:
     quint64 addDelete(const QStringList &sources, bool forGood);
 
     // All tasks in list order: running and queued in their order, finished ones too (at most
-    // kKeptFinished; the oldest goes first).
+    // kKeptFinished that failed and as many others; the oldest goes first).
     QList<TransferTaskInfo> tasks() const;
     std::optional<TransferTaskInfo> task(quint64 id) const;
     // Some task is queued, running, paused or waits for a decision.

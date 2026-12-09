@@ -75,6 +75,8 @@ void showTransferMenu(core::TransferQueue &queue, const core::TransferTaskInfo &
         menu->addAction(TransfersPanel::tr("Move up in the queue"), &queue, [&queue, id] { queue.moveUp(id); });
     if (task.canRetry())
         menu->addAction(TransferTexts::retryLink(), &queue, [&queue, id] { retryTransfer(queue, id); });
+    if (task.hasFailed())
+        menu->addAction(TransferTexts::closeLink(), &queue, [&queue, id] { queue.remove(id); });
     if (!task.problem || task.problem->kind != core::TransferProblem::Kind::TargetMissing)
         menu->addAction(TransfersPanel::tr("Show the folder"), parent,
                         [showFolder, folder = task.targetFolder] { showFolder(folder); });
@@ -347,12 +349,12 @@ TransferBar::TransferBar(QWidget *parent)
     setFixedHeight(kBarHeight);
 }
 
-void TransferBar::set(int percent, TransferTexts::State state)
+void TransferBar::set(int percent, bool failed)
 {
-    if (percent == m_percent && state == m_state)
+    if (percent == m_percent && failed == m_failed)
         return;
     m_percent = percent;
-    m_state = state;
+    m_failed = failed;
     update();
 }
 
@@ -361,11 +363,7 @@ void TransferBar::paintEvent(QPaintEvent *)
     QPainter painter(this);
     const TransferColors colors(palette());
     painter.fillRect(rect(), colors.track);
-    using State = TransferTexts::State;
-    const QColor color = m_state == State::Done     ? colors.done
-                         : m_state == State::Failed ? colors.failed
-                                                    : colors.running;
-    painter.fillRect(QRect(0, 0, width() * m_percent / 100, height()), color);
+    painter.fillRect(QRect(0, 0, width() * m_percent / 100, height()), m_failed ? colors.failed : colors.running);
 }
 
 // ---------------------------------------------------------------- TransferRow
@@ -390,12 +388,9 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     layout->addWidget(m_card);
 
     connect(m_line, &TransferLine::detailsWanted, this, &TransferRow::detailsWanted);
-    connect(m_line, &TransferLine::buttonClicked, this, [this] {
-        if (core::isActiveTransferState(m_info.state))
-            m_queue.cancel(m_id);
-        else
-            retryTransfer(m_queue, m_id);
-    });
+    connect(m_line, &TransferLine::cancelClicked, this, [this] { m_queue.cancel(m_id); });
+    connect(m_line, &TransferLine::retryClicked, this, [this] { retryTransfer(m_queue, m_id); });
+    connect(m_line, &TransferLine::closeClicked, this, [this] { m_queue.remove(m_id); });
     connect(m_card, &QuestionCard::answered, this, [this](const core::ConflictAnswer &answer) {
         if (!m_queue.answer(m_id, answer))
             return;
@@ -417,14 +412,16 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
     m_info = info;
     const bool active = core::isActiveTransferState(info.state);
     const TransferTexts::Row row = TransferTexts::row(info);
-    // Unavailable actions are hidden, not greyed (SPEC).
-    m_line->setRow(row, active, active ? tr("Cancel") : info.canRetry() ? TransferTexts::retryLink() : QString());
+    if (active)
+        m_line->setAtWork(row);
+    else
+        m_line->setFinished(row, info.canRetry()); // unavailable actions are hidden, not greyed (SPEC)
     int percent = std::max(0, TransferTexts::percent(info));
     if (info.state == core::TransferState::Done)
         percent = 100;
     else if (info.state == core::TransferState::Queued)
         percent = 0;
-    m_bar->set(percent, row.state);
+    m_bar->set(percent, info.hasFailed());
     // Nothing was started: no line that would speak of progress (task 024).
     m_bar->setVisible(active || info.doneObjects() > 0 || !info.failures.isEmpty());
 
@@ -481,7 +478,13 @@ TransfersPanel::TransfersPanel(core::TransferQueue &queue, core::WindowLayoutSta
 void TransfersPanel::toggle()
 {
     m_panelState.toggle();
-    followState();
+    refreshFromQueue(); // a closed panel may let go of rows
+}
+
+void TransfersPanel::setResultShown(quint64 task)
+{
+    m_panelState.setResultShown(task);
+    refreshFromQueue();
 }
 
 void TransfersPanel::followState()
@@ -711,12 +714,12 @@ void TransfersPanel::openNewNames(quint64 id)
 
 void TransfersPanel::openDetails(quint64 id)
 {
-    const TransferRow *row = m_rows.value(id);
-    if (!row || !TransferTexts::hasDetails(row->info()))
+    const std::optional<core::TransferTaskInfo> task = m_queue.task(id); // it may have no row
+    if (!task || !TransferTexts::hasDetails(*task))
         return;
     QPointer<DetailsWindow> &details = m_detailWindows[id];
     if (!isWindowOpen(details))
-        details = new DetailsWindow(m_state, row->info(), window());
+        details = new DetailsWindow(m_state, *task, window());
     details->present();
 }
 

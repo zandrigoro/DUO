@@ -10,12 +10,17 @@
 
 #include "file_action_texts.h"
 #include "selection_texts.h"
+#include "text_fit.h"
 #include "transfer_texts.h"
 #include "transfers_panel_state.h"
 
 using duo::app::FileActionTexts;
 using duo::app::SelectionTexts;
 using duo::app::TransfersPanelState;
+using duo::app::FittedText;
+using duo::app::fitText;
+using duo::app::shortenedMiddle;
+using duo::app::TextToFit;
 using duo::app::TransferTexts;
 using namespace duo::core;
 using Outcome = ConflictOutcome;
@@ -397,11 +402,14 @@ private slots:
         use("uk");
         TransferTexts::Row row = TransferTexts::row(photographer());
         QCOMPARE(row.kind, QStringLiteral("Копіювання"));
-        QCOMPARE(row.what, QStringLiteral("1 папку, 50 файлів з «Маки» у «Мальви»"));
+        QCOMPARE(row.what, QStringLiteral("з «Маки» у «Мальви» · 1 папка, 50 файлів"));
+        QCOMPARE(row.what.left(row.places), QStringLiteral("з «Маки» у «Мальви»"));
+        QCOMPARE(row.names, (QStringList{QStringLiteral("«Маки»"), QStringLiteral("«Мальви»")}));
+        QCOMPARE(row.tone, TransferTexts::Row::Tone::Waiting);
         QCOMPARE(row.bytes, TransferTexts::size(0) + QStringLiteral(" з ") + TransferTexts::size(15 * kMB));
         QCOMPARE(row.percent, QStringLiteral("0%"));
         QCOMPARE(TransferTexts::row(photographer(TransferKind::Copy, false)).what,
-                 QStringLiteral("1 папку, 50 файлів з «Маки» у «Мальви» на E:"));
+                 QStringLiteral("з «Маки» у «Мальви» на E: · 1 папка, 50 файлів"));
 
         TransferTaskInfo queued = newTask(TransferKind::Move, QStringLiteral("C:/Telegram Desktop/x"),
                                           QStringLiteral("C:/Users/AZ"));
@@ -413,10 +421,10 @@ private slots:
         row = TransferTexts::row(queued);
         QCOMPARE(row.kind, QStringLiteral("Переміщення"));
         QCOMPARE(row.what,
-                 QStringLiteral("1 папку, 67 файлів з «Telegram Desktop» у «AZ» · чекає: ці папки вже в роботі"));
+                 QStringLiteral("з «Telegram Desktop» у «AZ» · 1 папка, 67 файлів · чекає: ці папки вже в роботі"));
         QCOMPARE(row.what.right(row.tail), QStringLiteral(" · чекає: ці папки вже в роботі"));
         use("en");
-        QCOMPARE(TransferTexts::row(photographer()).what, QStringLiteral("1 folder, 50 files from “Маки” to “Мальви”"));
+        QCOMPARE(TransferTexts::row(photographer()).what, QStringLiteral("from “Маки” to “Мальви” · 1 folder, 50 files"));
     }
 
     // Every result of the mockup, word for word (task 024).
@@ -481,7 +489,9 @@ private slots:
         QCOMPARE(row.details, details);
         QVERIFY(TransferTexts::rowKinds().contains(row.kind));
         QVERIFY(line.startsWith(row.kind));
-        QCOMPARE(row.state, task.doneObjects() > 0 ? TransferTexts::State::Done : TransferTexts::State::Failed);
+        // None of these is a failure: not red, also with nothing done (024-fix-1).
+        QCOMPARE(row.state, TransferTexts::State::Done);
+        QCOMPARE(row.tone, TransferTexts::Row::Tone::Normal);
     }
 
     // Whatever comes together: one line, never a zero, never "Готово" alone, always why (task 024).
@@ -590,17 +600,20 @@ private slots:
         failure.cause = platform::SystemErrorCause::NoAccess;
         task.failures = {failure, failure};
         TransferTexts::Row row = TransferTexts::row(task);
-        QCOMPARE(row.what, QStringLiteral("248 з 250 з «Маки» у «Мальви» · 2: немає доступу"));
+        QCOMPARE(row.what, QStringLiteral("з «Маки» у «Мальви» · 248 з 250 · 2: немає доступу"));
         QCOMPARE(row.what.right(row.tail), QStringLiteral(" · 2: немає доступу"));
         QCOMPARE(row.tone, TransferTexts::Row::Tone::Bad);
         QVERIFY(row.details);
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Скопійовано 248 з 250 з «Маки» у «Мальви» · 2: немає доступу"));
         failure.cause = platform::SystemErrorCause::InUse;
         task.failures << failure;
         QCOMPARE(TransferTexts::failureSummary(task), QStringLiteral("2: немає доступу, 1: зайнято іншою програмою"));
 
         // It did not start: a name, not a path; the path is the tooltip.
-        task = newTask(TransferKind::Copy, QStringLiteral("D:/Флешка-копія"), QStringLiteral("D:/Флешка-копія/x"));
+        task = newTask(TransferKind::Copy, QStringLiteral("D:/Різне/Флешка-копія"), QStringLiteral("D:/Різне/Флешка-копія/x"));
         task.state = TransferState::Failed;
+        task.folderCount = 1;
         task.problem = TransferProblem();
         task.problem->kind = TransferProblem::Kind::IntoItself;
         task.problem->path = QStringLiteral("D:/Флешка-копія");
@@ -610,11 +623,11 @@ private slots:
         QVERIFY(row.toolTip.contains(QLatin1String("D:")));
         QVERIFY(!row.details);
         task.problem->kind = TransferProblem::Kind::TargetMissing;
-        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("папки «Флешка-копія» вже немає"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Різне» у «x» · 1 папка · папки «Флешка-копія» вже немає"));
         task.problem->kind = TransferProblem::Kind::NotEnoughSpace;
         task.problem->neededBytes = 12 * 1024 * kMB;
         const QString line = TransferTexts::result(task);
-        QVERIFY2(line.startsWith(QStringLiteral("Не скопійовано: не вистачає місця (потрібно ")), qPrintable(line));
+        QVERIFY2(line.startsWith(QStringLiteral("Не скопійовано 1 папку з «Різне» у «x»: не вистачає місця на D: (потрібно ")), qPrintable(line));
         use("en");
         task.problem->kind = TransferProblem::Kind::IntoItself;
         QCOMPARE(TransferTexts::result(task), QStringLiteral("Not copied: the folder “Флешка-копія” cannot be copied into itself"));
@@ -709,7 +722,7 @@ private slots:
         queued.state = TransferState::Queued;
         status = TransferTexts::status({running, queued}, 0);
         QCOMPARE(status.row.kind, QStringLiteral("2 завдання"));
-        QCOMPARE(status.row.what, QStringLiteral("Копіювання з «Відео» у «Архів»; переміщення чекає"));
+        QCOMPARE(status.row.what, QStringLiteral("з «Відео» у «Архів» · копіювання; переміщення чекає"));
         QCOMPARE(status.row.percent, QStringLiteral("47%"));
         QCOMPARE(status.active, 2);
 
@@ -814,13 +827,174 @@ private slots:
         QVERIFY(!panel.isOpen() && !panel.toggleShown());
     }
 
-    void panelKeepsTheLastFinishedTask()
+    static TransferTaskInfo failedAs(quint64 id, quint64 order)
+    {
+        TransferTaskInfo task = newTask(TransferKind::Copy, QStringLiteral("C:/AZ/a"), QStringLiteral("D:/b"));
+        task.id = id;
+        task.finishedOrder = order;
+        task.state = TransferState::Failed;
+        task.problem = TransferProblem();
+        return task;
+    }
+
+    // 024-fix-1: what ended well leaves at once; its line stays in the status bar.
+    void panelHoldsNoSuccess()
+    {
+        use("uk");
+        TransfersPanelState panel;
+        panel.update({working(1)});
+        TransferTaskInfo skipped = finished(TransferKind::Copy, {{ResultGroup::KeptExisting, 2}});
+        skipped.id = 1;
+        skipped.finishedOrder = 1;
+        TransferTaskInfo cancelled = finished(TransferKind::Copy, {{ResultGroup::Cancelled, 2}});
+        cancelled.id = 2;
+        cancelled.finishedOrder = 2;
+        cancelled.state = TransferState::Cancelled;
+        const TransferTaskInfo done = finishedAs(3, 3);
+        for (const TransferTaskInfo &task : {skipped, cancelled, done}) {
+            panel.update({task});
+            QVERIFY(panel.rows().isEmpty() && !panel.toggleShown());
+            const TransferTexts::Status status = TransferTexts::status({task}, task.id);
+            QVERIFY(!status.line.text().isEmpty());
+            QCOMPARE(status.state, TransferTexts::State::Done); // not in the colour of failures
+            QVERIFY(!status.close);
+            QVERIFY(TransferTexts::row(task).tone != TransferTexts::Row::Tone::Bad);
+        }
+    }
+
+    // A failed task stays until the panel was open with it and a later task has finished.
+    void panelKeepsFailuresUntilSeen()
     {
         TransfersPanelState panel;
-        panel.update({finishedAs(1, 3), finishedAs(2, 1), working(3), finishedAs(4, 2), working(5)});
-        QCOMPARE(panel.rows(), (QList<quint64>{3, 5, 1}));
-        panel.update({finishedAs(1, 1), finishedAs(2, 2)});
+        panel.update({failedAs(1, 1)});
+        panel.setResultShown(1);
+        QCOMPARE(panel.rows(), QList<quint64>{1});
+        QVERIFY(!panel.toggleShown()); // the status bar says the same
+        panel.setResultShown(0);
+        panel.update({failedAs(1, 1), working(2)});
+        QCOMPARE(panel.rows(), (QList<quint64>{2, 1}));
+        panel.update({failedAs(1, 1), finishedAs(2, 2)});
+        panel.setResultShown(2);
+        panel.update({failedAs(1, 1), finishedAs(2, 2), finishedAs(3, 3)});
+        QCOMPARE(panel.rows(), QList<quint64>{1});
+        QVERIFY(panel.toggleShown() && !panel.isOpen()); // or it could never be seen
+        panel.toggle();
+        panel.update({failedAs(1, 1), finishedAs(2, 2), finishedAs(3, 3)});
+        QCOMPARE(panel.rows(), QList<quint64>{1}); // it does not leave an open panel
+        QVERIFY(panel.isOpen());
+        panel.toggle();
+        QVERIFY(panel.rows().isEmpty() && !panel.toggleShown());
+
+        // Seen, but nothing has finished since: it waits for that.
+        panel.update({failedAs(5, 5), working(6)});
+        panel.toggle();
+        panel.toggle();
+        QCOMPARE(panel.rows(), (QList<quint64>{6, 5}));
+        panel.update({failedAs(5, 5), finishedAs(6, 6)});
+        QVERIFY(panel.rows().isEmpty());
+
+        // Tried again and failed again: not seen.
+        panel.update({working(5), working(7)});
+        panel.update({failedAs(5, 7), finishedAs(7, 8)});
+        QCOMPARE(panel.rows(), QList<quint64>{5});
+    }
+
+    // "Закрити" takes the task out of the queue.
+    void panelClosedFailure()
+    {
+        TransfersPanelState panel;
+        panel.update({failedAs(1, 1), failedAs(2, 2)});
+        panel.toggle();
+        QVERIFY(panel.isOpen());
+        panel.update({failedAs(2, 2)});
         QCOMPARE(panel.rows(), QList<quint64>{2});
+        panel.update({});
+        QVERIFY(panel.rows().isEmpty() && !panel.isOpen() && !panel.toggleShown());
+    }
+
+    // A failure says what it is about, then why.
+    void failedSaysWhat()
+    {
+        use("uk");
+        TransferTaskInfo task = newTask(TransferKind::Copy, QStringLiteral("C:/AZ/a"), QStringLiteral("C:/03"));
+        task.items << task.items.first();
+        task.id = 1;
+        task.fileCount = 0;
+        task.folderCount = 2;
+        task.state = TransferState::Failed;
+        task.problem = TransferProblem();
+        task.problem->kind = TransferProblem::Kind::NotEnoughSpace;
+        task.problem->neededBytes = qint64(13.4 * 1024 * kMB);
+        task.problem->availableBytes = qint64(10.3 * 1024 * kMB);
+        const QString why = QStringLiteral("не вистачає місця на C: (потрібно %1, вільно %2)")
+                                .arg(TransferTexts::size(task.problem->neededBytes),
+                                     TransferTexts::size(task.problem->availableBytes));
+        const TransferTexts::Row row = TransferTexts::row(task);
+        QCOMPARE(row.kind, QStringLiteral("Не скопійовано"));
+        QCOMPARE(row.what, QStringLiteral("з «AZ» у «03» · 2 папки · ") + why);
+        QCOMPARE(row.tone, TransferTexts::Row::Tone::Bad);
+        const TransferTexts::Status status = TransferTexts::status({task}, 1);
+        QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано 2 папки з «AZ» у «03»: ") + why);
+        QCOMPARE(status.state, TransferTexts::State::Failed);
+        QVERIFY(status.retry && status.close);
+        task.problem->kind = TransferProblem::Kind::TargetMissing;
+        task.problem->path = QStringLiteral("C:/03");
+        QVERIFY(TransferTexts::row(task).what.startsWith(QStringLiteral("з «AZ» у «03» · 2 папки · ")));
+        task.targetFolder = QStringLiteral("/home/03"); // no drive letters
+        task.problem->kind = TransferProblem::Kind::NotEnoughSpace;
+        QVERIFY(TransferTexts::row(task).what.contains(QStringLiteral("не вистачає місця (")));
+    }
+
+    // ---------------------------------------------------------------- no room (text_fit.h)
+
+    void shortNames()
+    {
+        const auto measure = [](const QString &text, qsizetype) { return static_cast<int>(text.size()); };
+        const QString from = QStringLiteral("«Нові знімки з відпустки в 2026»");
+        const QString to = QStringLiteral("«Архів родинних фотографій 2026»");
+        QCOMPARE(shortenedMiddle(QStringLiteral("«DUO-test»"), 0), QStringLiteral("«DUO-test»"));
+        QCOMPARE(shortenedMiddle(from, 0), QStringLiteral("«Нові зні…в 2026»"));
+        QCOMPARE(shortenedMiddle(from, 100), from);
+
+        TextToFit line;
+        line.text = QStringLiteral("з «AZ» у «DUO-test»");
+        line.places = line.text.size();
+        line.text += QStringLiteral(" · 115 папок, 384 файли");
+        line.names = QStringList{QStringLiteral("«AZ»"), QStringLiteral("«DUO-test»")};
+        QCOMPARE(fitText(line, 100, measure).text, line.text);
+        QCOMPARE(fitText(line, 30, measure).text, QStringLiteral("з «AZ» у «DUO-test» · 115 папо…").left(29) + QChar(0x2026));
+        QCOMPARE(fitText(line, 20, measure).text, QStringLiteral("з «AZ» у «DUO-test»…"));
+
+        line.text = QStringLiteral("з %1 у %2").arg(from, to);
+        line.places = line.text.size();
+        line.text += QStringLiteral(" · 1 папка");
+        line.names = QStringList{from, to};
+        // The counts go first, the names are whole as long as they fit.
+        QVERIFY(fitText(line, static_cast<int>(line.places) + 1, measure).text.startsWith(line.text.left(line.places)));
+        for (int width = 40; width <= line.places; ++width) {
+            const QString text = fitText(line, width, measure).text;
+            QVERIFY2(text.size() <= width, qPrintable(text));
+            QVERIFY2(text.startsWith(QStringLiteral("з «Нові зні")) && text.contains(QStringLiteral("в 2026» у «Архів ро"))
+                         && text.contains(QStringLiteral("й 2026»")),
+                     qPrintable(text));
+        }
+
+        // A failed row: the counts go, then the end of the reason; never the places.
+        TextToFit failed;
+        failed.text = QStringLiteral("з «AZ» у «03» · 2 папки · немає місця");
+        failed.places = 13;
+        failed.tail = 14;
+        QCOMPARE(fitText(failed, 30, measure).text, QStringLiteral("з «AZ» у «03»… · немає місця"));
+        QCOMPARE(fitText(failed, 25, measure).text, QStringLiteral("з «AZ» у «03» · немає мі…"));
+
+        // A reason at the end stays whole; the strong part follows its name.
+        TextToFit result;
+        result.text = QStringLiteral("Не скопійовано 2 папки з %1 у «03»: немає місця").arg(from);
+        result.head = result.text.indexOf(QLatin1Char(':')) + 1;
+        result.names = QStringList{from, QStringLiteral("«03»")};
+        const FittedText fitted = fitText(result, static_cast<int>(result.text.size()) - 10, measure);
+        QVERIFY(fitted.text.endsWith(QStringLiteral("у «03»: немає місця")));
+        QCOMPARE(fitted.text.left(fitted.head).back(), QLatin1Char(':'));
     }
 
     // A name that looks like a placeholder stays as it is.
@@ -830,7 +1004,7 @@ private slots:
         TransferTaskInfo task = photographer();
         task.items.first().source = QStringLiteral("C:/%2/x");
         task.targetFolder = QStringLiteral("C:/%1");
-        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("1 папку, 50 файлів з «%2» у «%1»"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «%2» у «%1» · 1 папка, 50 файлів"));
     }
 
     // ---------------------------------------------------------------- delete (task 022)
@@ -881,15 +1055,15 @@ private slots:
         task.doneFiles = 60;
         TransferTexts::Row row = TransferTexts::row(task);
         QCOMPARE(row.kind, QStringLiteral("Видалення"));
-        QCOMPARE(row.what, QStringLiteral("1 папку, 120 файлів з «Маки» у Кошик"));
+        QCOMPARE(row.what, QStringLiteral("з «Маки» у Кошик · 1 папка, 120 файлів"));
         QCOMPARE(row.percent, QStringLiteral("49%"));
         QCOMPARE(TransferTexts::status({task}, 0).row.what, row.what);
         task.forGood = true;
-        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("1 папку, 120 файлів з «Маки» назавжди"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» назавжди · 1 папка, 120 файлів"));
         QVERIFY(TransferTexts::rowKinds().contains(row.kind));
         use("en");
         QCOMPARE(TransferTexts::row(deleting(120, 1)).what,
-                 QStringLiteral("1 folder, 120 files from “Маки” to the Trash"));
+                 QStringLiteral("from “Маки” to the Trash · 1 folder, 120 files"));
     }
 
     void deleteResults()
