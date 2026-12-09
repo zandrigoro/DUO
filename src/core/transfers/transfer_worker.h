@@ -52,6 +52,9 @@ struct TransferShared
     qint64 totalObjects = 0;
     std::array<ResultGroupInfo, kResultGroupCount> groups{};
     QStringList separateFolders;
+    QStringList numberedNames;
+    qint64 folderCount = 0;
+    qint64 fileCount = 0;
     bool finished = false;
     bool dirty = false; // something changed since the queue last looked
 };
@@ -92,6 +95,7 @@ private:
         qint64 files = 0;
         qint64 bytes = 0;
         qint64 emptyFolders = 0; // folders with nothing inside (any depth counts its own)
+        qint64 folders = 0;      // all folders, this one too
     };
     // The objects of the result (design section 7): files, and empty folders (or a folder a
     // move renames whole).
@@ -125,7 +129,8 @@ private:
     struct Keep
     {
         KeepVersions versions;
-        bool newerStays = false; // "Оновити до новіших" kept the existing one: it is newer
+        bool newerStays = false; // "Замінити лише старіші" kept the existing one: it is newer
+        bool older = false;      // "Замінити лише старіші" replaces the existing one: it is older
     };
     // A source folder a move emptied (or should have): removed at the end, deepest first.
     struct Emptied
@@ -143,10 +148,16 @@ private:
     // One object under the two paths (file identity, never path text).
     bool sameObject(const QString &a, const QString &b);
     Volumes volumesOf(const TransferItem &item);
+    // What the card says of the disk and of one file's other name.
+    void describeQuestion(TransferQuestion &question);
     // What a "same object" counts: one object for a rename, its files otherwise.
     Counts selfCounts(const QFileInfo &source, Mode mode);
     Counts countTree(const QFileInfo &info);
     Objects selfObjects(const QFileInfo &source, Mode mode);
+    // What the task row says goes: `counts` of `source`, or itself when it is renamed whole.
+    void addToRow(const QFileInfo &source, Mode mode, const Counts &counts);
+    // The name "(2)" for `name`, noted for the result.
+    QString numbered(const QString &folder, const QString &name, bool isFolder);
     // Files and empty folders under `info` (itself when it is a file or an empty folder).
     Objects objectsIn(const QFileInfo &info);
     // A pipe, socket or device (QFileInfo says neither file, folder nor link; the Platform
@@ -191,6 +202,8 @@ private:
     void recordFile(ResultGroup group, const QString &path) { record(group, path, 1, 0); }
     ResultGroup replacedGroup() const
     {
+        if (m_replacesOlder)
+            return m_volumes.trash ? ResultGroup::ReplacedOlderToTrash : ResultGroup::ReplacedOlderDeleted;
         return m_volumes.trash ? ResultGroup::ReplacedToTrash : ResultGroup::ReplacedDeleted;
     }
     // More (or fewer) objects than the counting saw: a rename became a copy.
@@ -224,6 +237,9 @@ private:
     std::optional<ConflictOutcome> m_decision;
     QHash<QString, KeepVersions> m_rows; // the list's choice per different file (by source)
     ResultGroup m_writeGroup = ResultGroup::Done; // where a written object is counted
+    bool m_replacesOlder = false; // the file being replaced is, by "Замінити лише старіші"
+    qint64 m_rowFolders = 0;
+    qint64 m_rowFiles = 0;
     QStringList m_pending; // waiting folders and files not settled yet (for "Скасовано")
     Objects m_objects;     // the objects counted
     bool m_vanished = false; // a source went away after the counting: totals may differ

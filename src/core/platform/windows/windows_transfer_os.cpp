@@ -329,6 +329,28 @@ bool hasTrash(const QString &folder)
     return GetDriveTypeW(root) == DRIVE_FIXED;
 }
 
+bool isRemovable(const QString &folder)
+{
+    wchar_t root[MAX_PATH + 1] = {};
+    return GetVolumePathNameW(native(folder).c_str(), root, MAX_PATH)
+           && GetDriveTypeW(root) == DRIVE_REMOVABLE;
+}
+
+QList<int> errorCodes(SystemErrorCause cause)
+{
+    switch (cause) {
+    case SystemErrorCause::NoAccess:
+        return {ERROR_ACCESS_DENIED};
+    case SystemErrorCause::InUse:
+        return {ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION};
+    case SystemErrorCause::DiskFull:
+        return {ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL};
+    case SystemErrorCause::Other:
+        break;
+    }
+    return {};
+}
+
 bool isSpecialFile(const QString &)
 {
     return false; // no pipes, sockets or devices among files on Windows

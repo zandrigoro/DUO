@@ -74,6 +74,7 @@ SavedState fullState()
         ClosedTab{Tab(FolderTarget{QStringLiteral("/tmp/closed-2")}), 4});
     state.workspace.right = paneWith({QStringLiteral("/a"), QStringLiteral("/b")}, 1);
     state.layout = LayoutChoices{PaneLayout::Stacked, true, PaneSide::Right, ThemeChoice::Dark};
+    state.layout.windowSizes.insert(QStringLiteral("conflictList"), QSize(930, 500));
     state.window = WindowGeometry{QRect(120, 80, 1300, 900), true, QStringLiteral("DISPLAY2")};
     state.showHidden = true;
     return state;

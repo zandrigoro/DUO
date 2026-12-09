@@ -185,6 +185,29 @@ bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail)
     return false;
 }
 
+bool LocalTransferFileSystem::isRemovable(const QString &folder)
+{
+    return transfer_os::isRemovable(folder);
+}
+
+SystemErrorCause LocalTransferFileSystem::errorCause(const QString &detail)
+{
+    // The calls above hand over the system's text (qt_error_string, in the system language),
+    // so it is compared with the texts of the codes that matter.
+    const QString text = detail.trimmed();
+    if (text.isEmpty())
+        return SystemErrorCause::Other;
+    for (const SystemErrorCause cause :
+         {SystemErrorCause::NoAccess, SystemErrorCause::InUse, SystemErrorCause::DiskFull}) {
+        const QList<int> codes = transfer_os::errorCodes(cause);
+        for (const int code : codes) {
+            if (qt_error_string(code).trimmed() == text)
+                return cause;
+        }
+    }
+    return SystemErrorCause::Other;
+}
+
 bool LocalTransferFileSystem::isSpecialFile(const QString &path)
 {
     return transfer_os::isSpecialFile(path);

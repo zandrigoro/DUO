@@ -43,6 +43,7 @@ WindowLayoutState::WindowLayoutState(Workspace workspace, const LayoutChoices &c
                                      QObject *parent)
     : QObject(parent)
     , m_workspace(std::move(workspace))
+    , m_windowSizes(choices.windowSizes)
     , m_layout(choices.layout)
     , m_onePane(choices.onePane)
     , m_activePane(choices.activePane)
@@ -52,7 +53,15 @@ WindowLayoutState::WindowLayoutState(Workspace workspace, const LayoutChoices &c
 
 LayoutChoices WindowLayoutState::layoutChoices() const
 {
-    return {m_layout, m_onePane, m_activePane, m_theme};
+    return {m_layout, m_onePane, m_activePane, m_theme, m_windowSizes};
+}
+
+void WindowLayoutState::setWindowSize(const QString &key, const QSize &size)
+{
+    if (!size.isValid() || m_windowSizes.value(key) == size)
+        return;
+    m_windowSizes.insert(key, size);
+    emit windowSizesChanged();
 }
 
 const PaneState &WindowLayoutState::pane(PaneSide side) const

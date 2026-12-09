@@ -4,7 +4,7 @@
 
 namespace duo::app {
 
-// What of a transfer task the window must show (020-fix-5).
+// What of a transfer task the window must show (020-fix-5, task 021).
 
 // A question waits for the user.
 inline bool transferNeedsDecision(const core::TransferTaskInfo &task)
@@ -19,15 +19,10 @@ inline bool transferHasProblem(const core::TransferTaskInfo &task)
            || (core::isFinishedTransferState(task.state) && !task.failures.isEmpty());
 }
 
-// Ended well, so the list does not show it (the status bar block shows the result, and its
-// "Подробиці" bring the row back): done without failures (every object skipped too), or
-// cancelled before anything was published.
-inline bool transferLeavesList(const core::TransferTaskInfo &task)
+// The list has a row for it: every task, except one cancelled before anything was done.
+inline bool transferIsListed(const core::TransferTaskInfo &task)
 {
-    if (!task.failures.isEmpty())
-        return false;
-    return task.state == core::TransferState::Done
-           || (task.state == core::TransferState::Cancelled && task.copiedFiles == 0);
+    return task.state != core::TransferState::Cancelled || !task.failures.isEmpty() || task.doneObjects() > 0;
 }
 
 } // namespace duo::app

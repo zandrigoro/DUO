@@ -83,6 +83,17 @@ QString lastParts(const QStringList &parts, qsizetype count)
 
 } // namespace
 
+QString folderName(const QString &path)
+{
+    return lastParts(folderParts(path), 1);
+}
+
+QString driveName(const QString &path)
+{
+    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    return clean.size() >= 2 && clean.at(1) == QLatin1Char(':') ? clean.left(2) : QString();
+}
+
 std::pair<QString, QString> shortFolderNames(const QString &from, const QString &to)
 {
     const QStringList a = folderParts(from);

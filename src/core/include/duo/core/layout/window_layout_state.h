@@ -2,7 +2,9 @@
 
 #include "duo/core/model/workspace.h"
 
+#include <QMap>
 #include <QObject>
+#include <QSize>
 #include <QString>
 
 namespace duo::core {
@@ -39,6 +41,7 @@ struct LayoutChoices
     bool onePane = false;
     PaneSide activePane = PaneSide::Left;
     ThemeChoice theme = ThemeChoice::System;
+    QMap<QString, QSize> windowSizes = {}; // of the small windows (task 021), by their key
 
     bool operator==(const LayoutChoices &) const = default;
 };
@@ -173,13 +176,20 @@ public:
     // Does not emit changed().
     void setTreeState(PaneSide side, const TreeState &tree);
 
+    // The size a small window (the lists of a transfer) had last; invalid when never shown.
+    QSize windowSize(const QString &key) const { return m_windowSizes.value(key); }
+    // Emits windowSizesChanged() once for a real change. Does not emit changed().
+    void setWindowSize(const QString &key, const QSize &size);
+
 signals:
     void changed();
     void tabViewChanged(duo::core::PaneSide side);
     void treeStateChanged(duo::core::PaneSide side);
+    void windowSizesChanged();
 
 private:
     Workspace m_workspace;
+    QMap<QString, QSize> m_windowSizes;
     PaneLayout m_layout = PaneLayout::SideBySide;
     bool m_onePane = false;
     PaneSide m_activePane = PaneSide::Left;

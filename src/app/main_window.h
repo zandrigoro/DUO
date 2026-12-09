@@ -22,7 +22,7 @@ class QPushButton;
 namespace duo::app {
 
 class PaneWidget;
-class TransferStatusButton;
+class StatusMessage;
 class TransfersPanel;
 
 // Main window shell: top bar, action bar, two panes, status bar (SPEC section 5).
@@ -57,7 +57,7 @@ public:
     // folder of the other pane, as a task of the transfer queue. Nothing, with a short message,
     // in one-pane mode or when both panes show the same folder.
     void runTransfer(TransferAction action);
-    TransferStatusButton *transferButton() const { return m_transferButton; }
+    StatusMessage *statusMessage() const { return m_message; }
     TransfersPanel *transfersPanel() const { return m_transfersPanel; }
 
 signals:
@@ -91,9 +91,9 @@ private:
     // The list opens by itself for a new decision and closes by itself, when the program
     // opened it, once nothing in it needs attention (020-fix-5).
     void followTransferAttention();
-    void showTransfersPanel(bool byProgram);
-    // The user hid the list: what it showed has been seen, so finished tasks leave it
-    // (failed, with failed objects, cancelled after publishing; 020-fix-7).
+    // `task`: the row to bring into view.
+    void showTransfersPanel(bool byProgram, quint64 task);
+    // The user hid the list: what it showed has been seen, so finished tasks leave it.
     void transfersPanelHiddenByUser();
     // The exit question while transfers run; true when the window may close.
     bool confirmCloseWithTransfers();
@@ -106,7 +106,6 @@ private:
     core::PaneTree &m_rightTree;
     core::HistoryStore &m_history;
     core::TransferQueue &m_transfers;
-    TransferStatusButton *m_transferButton = nullptr;
     TransfersPanel *m_transfersPanel = nullptr;
     bool m_panelOpenedByProgram = false;
     QString m_decisionOpenedFor; // the decision the list already opened for (or was hidden on)
@@ -121,7 +120,7 @@ private:
     QAction *m_themeDark = nullptr;
     QAction *m_showHidden = nullptr;
     QAction *m_saveHistory = nullptr;
-    QLabel *m_message = nullptr;
+    StatusMessage *m_message = nullptr;
     // The theme last handed to Qt, so Qt is only told about real changes.
     // Not a copy of the choice: that lives in Core.
     std::optional<core::ThemeChoice> m_appliedTheme;

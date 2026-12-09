@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "duo/core/platform/transfer_file_system.h"
+
 #include <array>
 #include <optional>
 #include <utility>
@@ -69,7 +71,12 @@ struct TransferFailure
     TransferItem item;
     TransferErrorKind kind = TransferErrorKind::CannotRead;
     QString detail;
+    platform::SystemErrorCause cause = platform::SystemErrorCause::Other; // what `detail` means
 };
+
+// Trying this object again can help (no access, in use, disk full, a read error); a source
+// that is gone or a file too large for FAT32 stays as it is (task 021).
+bool isRetryableFailure(const TransferFailure &failure);
 
 // One side of a conflict, as the card shows it.
 struct ConflictSide
@@ -102,7 +109,7 @@ struct ConflictFolder
     qint64 newFiles = 0;      // nothing with that name in the target (files, empty folders)
     qint64 existingFiles = 0; // files in the existing folder now (any depth)
     qint64 incomingFiles = 0; // files in the incoming folder (any depth)
-    // Different files whose existing version is newer (or as new): "Оновити до новіших"
+    // Different files whose existing version is newer (or as new): "Замінити лише старіші"
     // keeps them (3.2).
     qint64 existingNewer = 0;
     QStringList newPaths; // the new ones, for the plain list behind their count (3.6)
@@ -121,39 +128,50 @@ struct TransferQuestion
     // The target disk has a Trash: replaced files go there; otherwise they are deleted for
     // good, and the card says so beforehand (3.7, section 8).
     bool trash = true;
+    bool removable = false; // the target disk is a removable one (the card says "на флешці")
+    QString numberedName;   // exactly one file: the name "Зберегти обидва" gives it
 };
 
 // What to do with the different files (design section 3).
 enum class ConflictOutcome {
-    Incoming, // "Замінити" / "Новий": the incoming versions replace the existing ones
-    Existing, // "Залишити наявні": the existing versions stay; a move leaves the incoming ones
-    Newer,    // "Оновити до новіших": per file, the later modification time stays
-    Both,     // "Зберегти обидві": the incoming one is saved as "name (2).ext"
+    Incoming, // "Замінити": the incoming versions replace the existing ones
+    Existing, // "Пропустити": the existing versions stay; a move leaves the incoming ones
+    Newer,    // "Замінити лише старіші": per file, the later modification time stays
+    Both,     // "Зберегти обидва": the incoming one is saved as "name (2).ext"
     Separate, // "Окремою папкою": the whole incoming folder goes in as "name (2)" (merged only)
     PerFile,  // the list (section 4): ConflictAnswer::perFile
 };
 
-// One row of the list: which versions stay. Both: keep both; none: the existing one stays.
+// One row of the list: which versions stay. Only incoming: replace; only existing: skip; both:
+// keep both. None: the row is not marked and follows the outcome of its folder (task 021);
+// with the outcome PerFile the existing one stays.
 struct KeepVersions
 {
     bool incoming = false;
     bool existing = false;
+
+    bool marked() const { return incoming || existing; }
+    bool operator==(const KeepVersions &) const = default;
 };
 
 struct ConflictAnswer
 {
     ConflictOutcome outcome = ConflictOutcome::Existing; // for every folder, unless perFolder
     QList<ConflictOutcome> perFolder; // empty, or one per TransferQuestion::folders (3.4)
-    QList<KeepVersions> perFile;      // PerFile: one per TransferQuestion::files, in that order
+    // Empty, or one per TransferQuestion::files, in that order: the rows marked in the list.
+    // They win over the outcome, except over Separate, which takes the folder as a whole.
+    QList<KeepVersions> perFile;
 
     ConflictOutcome outcomeOf(qsizetype folder) const
     {
         return perFolder.isEmpty() ? outcome : perFolder.value(folder, outcome);
     }
-    static ConflictAnswer all(ConflictOutcome outcome)
+    // `rows`: the rows marked in the list; the others follow `outcome`.
+    static ConflictAnswer all(ConflictOutcome outcome, QList<KeepVersions> rows = {})
     {
         ConflictAnswer answer;
         answer.outcome = outcome;
+        answer.perFile = std::move(rows);
         return answer;
     }
     static ConflictAnswer each(QList<KeepVersions> rows)
@@ -163,7 +181,7 @@ struct ConflictAnswer
         answer.perFile = std::move(rows);
         return answer;
     }
-    // A choice per folder; `rows` (one per file) is read for the folders answered PerFile.
+    // A choice per folder, and the marked rows.
     static ConflictAnswer folders(QList<ConflictOutcome> outcomes, QList<KeepVersions> rows = {})
     {
         ConflictAnswer answer;
@@ -181,16 +199,25 @@ enum class ResultGroup {
     Done,            // copied or moved (a move: also the same file that was there already)
     ReplacedToTrash, // the new version replaced the old one, which is in the Trash
     ReplacedDeleted, // the new version replaced the old one, which is deleted (no Trash)
-    Numbered,        // saved as "name (2)": "Зберегти обидві", or the name was taken by a folder
+    ReplacedOlderToTrash, // the same two, by "Замінити лише старіші"
+    ReplacedOlderDeleted,
+    Numbered,        // saved as "name (2)": "Зберегти обидва", or the name was taken by a folder
+    Separate,        // "Окремою папкою": in the new folder "name (2)"
+    KeptExisting,    // the user skipped it: the existing one stays (a move: this one too)
+    ExistingNewer,   // "Замінити лише старіші", and the existing one was newer
     AlreadyThere,    // a copy: the same file (or the empty folder) was there already
     SamePlace,       // the source and the target are one object
-    KeptExisting,    // the user kept the existing one (a move: this one stays in the source)
-    ExistingNewer,   // "Оновити до новіших", and the existing one was newer
     NotRegular,      // a pipe, socket or device: never opened
     Cancelled,       // not done: the task was cancelled
     Failed,          // TransferTaskInfo::failures says why
 };
 inline constexpr int kResultGroupCount = int(ResultGroup::Failed) + 1;
+
+// The object is in the target now: what the result line counts.
+constexpr bool isDoneGroup(ResultGroup group)
+{
+    return group <= ResultGroup::Separate;
+}
 
 struct ResultGroupInfo
 {
@@ -223,7 +250,12 @@ struct TransferTaskInfo
     TransferState state = TransferState::Queued;
     QString targetFolder; // where the task was sent
     QList<TransferItem> items;
-    bool singleFolder = false; // the task has one item, and it is a folder
+    // What goes: the folders chosen and the folders inside them, and all the files. Before the
+    // counting ends only what was chosen; a folder a move renames whole is not looked into.
+    qint64 folderCount = 0;
+    qint64 fileCount = 0;
+    // Queued, because a started task works in the same folders.
+    bool waitsForFolders = false;
 
     bool counting = true; // totals are not known yet
     // The totals count objects at the top of the move (a move on one volume renames whole
@@ -260,15 +292,20 @@ struct TransferTaskInfo
     std::array<ResultGroupInfo, kResultGroupCount> groups{};
     // The folders written in as "name (2)" by "Окремою папкою" (their names).
     QStringList separateFolders;
+    QStringList numberedNames; // the names the objects of ResultGroup::Numbered got
 
     const ResultGroupInfo &group(ResultGroup which) const { return groups[size_t(which)]; }
     // Copied or moved, replaced, or saved as "(2)": what the line counts as done.
     qint64 doneObjects() const
     {
-        return group(ResultGroup::Done).objects() + group(ResultGroup::ReplacedToTrash).objects()
-               + group(ResultGroup::ReplacedDeleted).objects()
-               + group(ResultGroup::Numbered).objects();
+        qint64 done = 0;
+        for (int g = 0; g < kResultGroupCount; ++g)
+            done += isDoneGroup(static_cast<ResultGroup>(g)) ? groups[size_t(g)].objects() : 0;
+        return done;
     }
+    // "Повторити" is offered: the task did not start for lack of space, or some object failed
+    // in a way another try can fix. Never for "into itself" or a target folder that is gone.
+    bool canRetry() const;
 };
 
 } // namespace duo::core

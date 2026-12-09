@@ -19,12 +19,14 @@
 #include <QStyleHints>
 #include <QToolButton>
 
+#include <algorithm>
+
 #include "duo/core/window_metrics.h"
 #include "menu_check_style.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
+#include "status_message.h"
 #include "transfer_attention.h"
-#include "transfer_status_button.h"
 #include "transfer_texts.h"
 #include "transfers_panel.h"
 #include "duo/core/platform/path_case.h"
@@ -33,7 +35,6 @@ namespace duo::app {
 
 namespace {
 
-constexpr int kStatusBarHeight = 22;
 constexpr int kHistoryOffNoticeMs = 5000;
 
 } // namespace
@@ -63,7 +64,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     layout->addWidget(createActionBar());
     layout->addWidget(createPanes(), 1);
     // The transfers list: flat, in the window, above the status bar; never modal.
-    m_transfersPanel = new TransfersPanel(m_transfers, central);
+    m_transfersPanel = new TransfersPanel(m_transfers, m_state, central);
     m_transfersPanel->hide();
     layout->addWidget(m_transfersPanel);
     setCentralWidget(central);
@@ -220,34 +221,32 @@ void MainWindow::createStatusBar()
 {
     QStatusBar *bar = statusBar();
     bar->setSizeGripEnabled(false);
-    bar->setFixedHeight(kStatusBarHeight);
-    m_message = new QLabel(tr("Ready"), bar);
-    m_message->setContentsMargins(6, 0, 6, 0);
-    bar->addWidget(m_message, 1);
-    // The "Transfers" block: hidden while there is nothing to show; the row stays in place.
-    m_transferButton = new TransferStatusButton(m_transfers, bar);
-    bar->addPermanentWidget(m_transferButton);
-    connect(m_transferButton, &QAbstractButton::clicked, this, [this] {
-        // A result only waits for the next thing the user does; this click is that.
-        if (m_transferButton->showsResult() && !m_transfers.hasActiveTasks()) {
-            // A result with "Подробиці" opens them; any other only goes away.
-            const quint64 id = m_transferButton->resultTask();
-            const std::optional<core::TransferTaskInfo> task = m_transfers.task(id);
-            m_transferButton->clearResult();
-            if (task && TransferTexts::hasDetails(*task)) {
-                m_transfersPanel->showDetails(id); // lists the row again, details open
-                showTransfersPanel(false);
-            }
-            return;
-        }
+    m_message = new StatusMessage(m_transfers, bar);
+    // One height in every state (task 021).
+    bar->setFixedHeight(std::max(StatusMessage::kBarHeight, m_message->button()->height() + 6));
+    bar->addPermanentWidget(m_message, 1);
+    connect(m_message, &StatusMessage::taskWanted, this, [this](quint64 task) {
+        // Opened for a waiting decision: it closes by itself after the answer, as if the
+        // program had opened it. Opened just to look: it stays.
+        showTransfersPanel(m_message->status().tone == TransferTexts::Status::Tone::Waiting, task);
+    });
+    connect(m_message, &StatusMessage::listToggled, this, [this] {
         if (m_transfersPanel->isVisible()) {
             m_transfersPanel->hide();
             transfersPanelHiddenByUser();
             return;
         }
-        // Opened for a waiting decision: it closes by itself after the answer, as if the
-        // program had opened it. Opened just to look: it stays.
-        showTransfersPanel(m_transferButton->needsDecision());
+        showTransfersPanel(m_message->status().tone == TransferTexts::Status::Tone::Waiting,
+                           m_message->status().task);
+    });
+    // The result was read in the status bar: the tasks that ended well need no row any more.
+    connect(m_message, &StatusMessage::resultSeen, this, [this] {
+        if (m_transfersPanel->isVisible())
+            return;
+        for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
+            if (core::isFinishedTransferState(task.state) && !transferHasProblem(task))
+                m_transfers.remove(task.id);
+        }
     });
 }
 
@@ -288,24 +287,21 @@ void MainWindow::runTransfer(TransferAction action)
 void MainWindow::transfersPanelHiddenByUser()
 {
     m_panelOpenedByProgram = false;
-    QList<quint64> seen;
+    m_message->clearResult();
     for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
-        if (core::isFinishedTransferState(task.state) && !transferLeavesList(task))
-            seen << task.id;
+        if (core::isFinishedTransferState(task.state))
+            m_transfers.remove(task.id);
     }
-    for (const quint64 id : std::as_const(seen))
-        m_transfers.remove(id);
 }
 
 void MainWindow::onTransfersChanged()
 {
-    m_transferButton->refreshFromQueue();
-    if (m_transfersPanel->isVisible())
-        m_transfersPanel->refreshFromQueue();
+    m_message->refreshFromQueue();
+    m_transfersPanel->refreshFromQueue();
     followTransferAttention();
 }
 
-void MainWindow::showTransfersPanel(bool byProgram)
+void MainWindow::showTransfersPanel(bool byProgram, quint64 task)
 {
     m_panelOpenedByProgram = byProgram;
     m_transfersPanel->refreshFromQueue();
@@ -313,19 +309,21 @@ void MainWindow::showTransfersPanel(bool byProgram)
         return; // no empty panel (020-fix-7)
     // show() of a widget in the layout does not take the keyboard from the panes.
     m_transfersPanel->show();
-    // The row with the decision or what failed comes into view, reasons open.
-    m_transfersPanel->scrollToAttention();
+    m_transfersPanel->scrollToTask(task);
 }
 
 void MainWindow::followTransferAttention()
 {
     QString decision;
+    quint64 decisionTask = 0;
     bool attention = false;
     for (const core::TransferTaskInfo &task : m_transfers.tasks()) {
         if (transferNeedsDecision(task)) {
             attention = true;
-            if (decision.isEmpty())
+            if (decision.isEmpty()) {
                 decision = QString::number(task.id) + QLatin1Char('|') + task.question->files.first().targetPath;
+                decisionTask = task.id;
+            }
         } else if (transferHasProblem(task)) {
             attention = true;
         }
@@ -335,7 +333,7 @@ void MainWindow::followTransferAttention()
     if (!decision.isEmpty() && decision != m_decisionOpenedFor) {
         m_decisionOpenedFor = decision;
         if (!m_transfersPanel->isVisible())
-            showTransfersPanel(true);
+            showTransfersPanel(true, decisionTask);
         return;
     }
     if (!attention && m_panelOpenedByProgram && m_transfersPanel->isVisible()) {
@@ -349,10 +347,10 @@ void MainWindow::onTransferFinished(quint64 id)
     const std::optional<core::TransferTaskInfo> task = m_transfers.task(id);
     if (!task)
         return;
-    // Ended well: not in the list any more; the block says what was done, calmly.
+    // Ended well: the status bar says what was done, calmly.
     if (task->state == core::TransferState::Done && task->failures.isEmpty()
         && !m_transfers.hasActiveTasks())
-        m_transferButton->showResult(TransferTexts::resultLine(*task), id);
+        m_message->showResult(id);
     if (task->publishedNames.isEmpty())
         return;
     // The pane that shows the target folder selects what arrived.
@@ -386,11 +384,7 @@ bool MainWindow::confirmCloseWithTransfers()
 
 void MainWindow::showNotice(const QString &text, int ms)
 {
-    m_message->setText(text);
-    QTimer::singleShot(ms, m_message, [label = m_message, text] {
-        if (label->text() == text)
-            label->setText(tr("Ready"));
-    });
+    m_message->showNotice(text, ms);
 }
 
 core::WindowGeometry MainWindow::currentGeometry() const

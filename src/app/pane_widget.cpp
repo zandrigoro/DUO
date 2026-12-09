@@ -293,6 +293,8 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_body->addWidget(listColumn);
     m_body->setStretchFactor(0, 0);
     m_body->setStretchFactor(1, 1);
+    // In the smallest window the list gives its room to a transfer that asks (task 021).
+    m_body->setMinimumHeight(1);
     layout->addWidget(m_body, 1);
     connect(m_body, &QSplitter::splitterMoved, this, [this] {
         m_tree.setWidth(m_body->sizes().value(0));

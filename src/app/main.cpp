@@ -117,6 +117,8 @@ int main(int argc, char* argv[])
                      changed);
     QObject::connect(&layoutState, &duo::core::WindowLayoutState::treeStateChanged, &stateStore,
                      changed);
+    QObject::connect(&layoutState, &duo::core::WindowLayoutState::windowSizesChanged, &stateStore,
+                     changed);
     QObject::connect(&listSettings, &duo::core::ListSettings::showHiddenChanged, &stateStore,
                      changed);
     QObject::connect(&window, &duo::app::MainWindow::geometryChanged, &stateStore, changed);

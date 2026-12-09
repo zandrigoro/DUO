@@ -54,6 +54,8 @@ qt_add_executable(duo
     tab_bar.cpp
     tab_list_popup.h
     tab_list_popup.cpp
+    status_message.h
+    status_message.cpp
     startup_probe.h
     startup_probe.cpp
     state_probe.h
@@ -61,10 +63,12 @@ qt_add_executable(duo
     transfer_probe.h
     transfer_probe.cpp
     transfer_attention.h
-    transfer_status_button.h
-    transfer_status_button.cpp
+    transfer_looks.h
+    transfer_looks.cpp
     transfer_texts.h
     transfer_texts.cpp
+    transfer_windows.h
+    transfer_windows.cpp
     transfers_panel.h
     transfers_panel.cpp
     titlebar_fonts.h
