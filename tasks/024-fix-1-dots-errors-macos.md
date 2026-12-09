@@ -27,11 +27,25 @@ CI on macOS is red, and the author answered your two questions and tested the br
    ("ви пропустили", "ви скасували") is **not red**, normal text colour. Red only for real failures.
 7. **A failed row has "Закрити" next to "Повторити"** (author). It takes the row out of the panel and
    clears the line in the status bar; nothing else changes on disk. Same size and look as "Повторити".
+8. **No duplicate when the panel is open** (author's screen: the running copy is shown in the panel and again
+   in the status bar). While the panel is open the status bar does not repeat what the panel shows: it keeps
+   only the toggle (and a message that is not about transfers, if any). The 2 px progress line on the status
+   bar is hidden too. Closing the panel brings the line back.
+9. **"From where and where to" must be readable at 780 px** (author: "не видно звідки й куди"). In rows and in
+   the status bar:
+   - the text starts with the places: "з «AZ» у «DUO-test» · 115 папок, 384 файли", so a cut takes the
+     counts first; the counts show in the tooltip when cut;
+   - a long folder name is shortened in its middle ("«Нові знімки з…2026»"), each name keeps at least
+     its first 8 and last 6 characters; the full path is in the tooltip;
+   - tighter number columns: kind about 96 px, bytes fit "999,9 ГБ з 999,9 ГБ" in the current font, percent
+     fits "100%", time fits "ще ~59 хв", the button fits its text; measure, do not guess;
+   - check at 780 px with the names of the author's screen ("AZ", "DUO-test") and with two 30-character names.
 
 ## Acceptance criteria
 1. Tests: failed row text contains the task's "what" and the reason; a failed task survives a later finished
    task until the panel has been shown; "Закрити" removes it; skip / cancel results are not in the failure colour.
-2. Probe: no dots; columns still aligned (0-1 px) at 780 px and wide; toggle colour orange only while waiting.
+2. Probe: no dots; panel open: the status bar shows no transfer line; at 780 px both names are visible in
+   the running row and the status bar (with short names fully, with 30-character names shortened in the middle); columns still aligned (0-1 px) at 780 px and wide; toggle colour orange only while waiting.
 3. Screenshots updated in `docs/screenshots/024/` for the changed scenes.
 4. CI green on Windows, Linux and macOS: 0 "error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP".
 5. A section "Fix 1" in `reports/024.md`.
