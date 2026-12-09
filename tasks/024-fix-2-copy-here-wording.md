@@ -26,6 +26,11 @@ For F6 nothing changes (it is refused with the reason). For several selected ite
 3. **Dismiss is an icon, not the word "Закрити"** (author agreed 2026-12-10): a small × right after the message text in the status bar, and next to
    "Повторити" in a failed panel row; tooltip "Прибрати повідомлення" / "Прибрати з панелі". Same hover look
    as the panel toggle.
+4. **Fewer colours in the status bar** (author: "забагато кольорів, наляписто"). One colour accent per
+   message at most: only the state word(s) ("Не скопійовано:", "Чекає на вашу відповідь:") are coloured (red /
+   orange) and bold; the rest of the text is the normal text colour of the bar (not a lighter red/orange);
+   links in the bar ("Подробиці", "Повторити") are the normal text colour with an underline, the accent blue
+   only on hover; the × icon is the normal icon colour. Same rule for the panel rows. Light and dark.
 
 ## Acceptance criteria
 1. Tests: 9 sources with one into itself make 8 copies and one group with the reason; all into themselves
