@@ -16,8 +16,21 @@ Should be:
 For F6 nothing changes (it is refused with the reason). For several selected items the box is not shown
 (they get "(2)" without asking), as before.
 
+## Also (author's test of the same night)
+2. **Copy the items that can be copied.** 9 folders selected, one of them is the folder the other pane is
+   inside ("3-Заміна і Кошик" while the right pane shows ".../3-Заміна і Кошик/Куди"). Now the whole task is
+   refused: "Не скопійовано: папку «3-Заміна і Кошик» не можна скопіювати в саму себе", the other 8 are not
+   copied. Should be: the 8 are copied, the one is a result group with its reason:
+   "Скопійовано 8 з 9 · папку «3-Заміна і Кошик» не можна скопіювати в саму себе". The whole task is refused
+   only when no item can be copied. Same for F6.
+3. **Dismiss is an icon, not the word "Закрити"** (pending the author's OK; do it unless the task file says
+   otherwise when you start): a small × right after the message text in the status bar, and next to
+   "Повторити" in a failed panel row; tooltip "Прибрати повідомлення" / "Прибрати з панелі". Same hover look
+   as the panel toggle.
+
 ## Acceptance criteria
-1. The two texts above (English source "Copy into the current folder" / "New name for “%1”:", Ukrainian in
+1. Tests: 9 sources with one into itself make 8 copies and one group with the reason; all into themselves
+   refuse the task. The two texts above (English source "Copy into the current folder" / "New name for “%1”:", Ukrainian in
    `duo_uk.ts`); the probe scene and its screenshots updated.
 2. CI green on Windows, Linux and macOS (0 "error:", 0 "warning:", 0 "not ok").
 3. A short section "Fix 2" in `reports/024.md`.
