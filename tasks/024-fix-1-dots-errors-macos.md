@@ -40,10 +40,15 @@ CI on macOS is red, and the author answered your two questions and tested the br
    - tighter number columns: kind about 96 px, bytes fit "999,9 ГБ з 999,9 ГБ" in the current font, percent
      fits "100%", time fits "ще ~59 хв", the button fits its text; measure, do not guess;
    - check at 780 px with the names of the author's screen ("AZ", "DUO-test") and with two 30-character names.
+10. **Successful tasks do not stay in the panel** (author: "тільки засмічує панель"). This replaces rule 7:
+   the panel holds only tasks that run, wait for an answer, or failed (failed ones until seen or closed). A
+   finished task that is not a failure (all done, or part done because of the user's own choice or same files)
+   leaves the panel at once; its result stays in the status bar line, with "Подробиці" there when needed,
+   until the next task or action.
 
 ## Acceptance criteria
 1. Tests: failed row text contains the task's "what" and the reason; a failed task survives a later finished
-   task until the panel has been shown; "Закрити" removes it; skip / cancel results are not in the failure colour.
+   task until the panel has been shown; "Закрити" removes it; a successful task leaves the panel at once and its line stays in the status bar; skip / cancel results are not in the failure colour.
 2. Probe: no dots; panel open: the status bar shows no transfer line; at 780 px both names are visible in
    the running row and the status bar (with short names fully, with 30-character names shortened in the middle); columns still aligned (0-1 px) at 780 px and wide; toggle colour orange only while waiting.
 3. Screenshots updated in `docs/screenshots/024/` for the changed scenes.
