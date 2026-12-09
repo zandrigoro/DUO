@@ -1,6 +1,6 @@
 # 020-fix-9: data safety (pitfalls A1–A5)
 
-Status: open
+Status: done (PR #55; Windows and Linux green at 0d49548, macOS build in fix-10)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request. Do it after 020-fix-8, in the same session.
 
 ## Why

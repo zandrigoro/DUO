@@ -1,6 +1,6 @@
 # 020-fix-7: the author's second round by hand
 
-Status: open
+Status: done (PR #55; CI was red, fixed in fix-8)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Why

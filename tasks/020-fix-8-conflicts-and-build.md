@@ -1,6 +1,6 @@
 # 020-fix-8: one conflict design, and a red build
 
-Status: open
+Status: done (PR #55; Windows and Linux green at 0d49548, macOS build in fix-10)
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Problem 1: CI is red (head aff65e0)
