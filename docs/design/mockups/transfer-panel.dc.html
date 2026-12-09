@@ -13,8 +13,17 @@ body{margin:0;background:#161616}
 a{color:#7cc0ff}a:hover{color:#a9d5ff}
 .lnk{background:none;border:0;padding:0;color:#7cc0ff;text-decoration:underline;font:inherit;cursor:pointer}
 .lnk:hover{color:#a9d5ff}
-.btn{background:#383838;color:#ececec;border:1px solid #4a4a4a;border-radius:4px;padding:5px 12px;font:inherit;cursor:pointer;white-space:nowrap}
-.btn:hover{background:#444}
+.btn{background:#353535;color:#ececec;border:1px solid #474747;border-bottom-color:#3d3d3d;border-radius:5px;padding:5px 12px;font:inherit;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s}
+.btn:hover{background:#404040;border-color:#555}
+.btn:active{background:#2e2e2e}
+.choice{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:#2f2f2f;border:1px solid #3c3c3c;border-radius:6px;padding:8px 12px;color:#e6e6e6;font:inherit;cursor:pointer;transition:background .12s,border-color .12s}
+.choice:hover{background:#363b42;border-color:#4e7fb8}
+.choice b{flex:0 0 150px;font-weight:600}
+.choice span{color:#b9b9b9}
+.ghost{background:none;border:0;border-radius:5px;width:28px;height:22px;display:flex;align-items:center;justify-content:center;color:#cfcfcf;cursor:pointer}
+.ghost:hover{background:#3a3a3a;color:#fff}
+.num{font-variant-numeric:tabular-nums}
+.dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px}
 .tab{background:none;border:1px solid #3a3a3a;color:#cfcfcf;border-radius:14px;padding:5px 12px;font:inherit;cursor:pointer}
 .t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%}
 .t th,.t td{border-bottom:1px solid #333;padding:5px 8px;text-align:left;font-weight:normal}
@@ -33,29 +42,37 @@ a{color:#7cc0ff}a:hover{color:#a9d5ff}
 <div style="position: relative; width: 100%; max-width: 1240px; border: 1px solid #3a3a3a; border-radius: 6px; background: #202020; overflow: hidden">
 
 <div style="height: 300px; display: flex; gap: 6px; padding: 6px; box-sizing: border-box">
-<div style="flex: 1; border: 1px solid #2f6fb5; background: #262626; padding: 8px 10px; color: #9a9a9a">Ліва панель: {{leftPath}}</div>
+<div style="flex: 1; border: 1px solid #2f6fb5; background: #262626; padding: 8px 10px; color: #9a9a9a; display: flex; flex-direction: column; gap: 10px">Ліва панель: {{leftPath}}
+<sc-if value="{{copyAs}}" hint-placeholder-val="{{false}}"><div style="border: 1px solid #4a4a4a; border-radius: 6px; background: #2c2c2c; padding: 12px 14px; color: #e6e6e6; display: flex; flex-direction: column; gap: 8px; max-width: 420px">
+<div>Обидві панелі показують «DUO-test». Копія ляже поруч. Нова назва:</div>
+<input value="6-Переміщення (2)" style="background: #1c1c1c; border: 1px solid #2f6fb5; color: #e6e6e6; padding: 5px 6px; border-radius: 4px">
+<div style="display: flex; gap: 8px; justify-content: flex-end"><button class="btn" onClick="{{copyAsCancel}}">Скасувати</button><button class="btn" style="background: #2f6fb5; border-color: #2f6fb5" onClick="{{copyAsGo}}">Копіювати</button></div>
+<div style="color: #a8a8a8">Enter копіює, Escape скасовує.</div>
+</div></sc-if>
+</div>
 <div style="flex: 1; border: 1px solid #333; background: #262626; padding: 8px 10px; color: #9a9a9a">Права панель: {{rightPath}}</div>
 </div>
 
-<sc-if value="{{panelOpen}}" hint-placeholder-val="{{true}}"><div style="border-top: 1px solid #3a3a3a; background: #262626; padding: 8px 12px; display: flex; justify-content: space-between; gap: 12px"><div style="display: flex; flex-direction: column; gap: 8px; max-width: 760px; flex: 1">
+<sc-if value="{{panelOpen}}" hint-placeholder-val="{{true}}"><div style="border-top: 1px solid #3a3a3a; background: #242424; padding: 12px 12px; display: flex; justify-content: space-between; gap: 12px"><div style="display: flex; flex-direction: column; gap: 8px; max-width: 860px; flex: 1">
 <sc-for list="{{rows}}" as="r" hint-placeholder-count="1">
 <div style="display: flex; flex-direction: column; gap: 4px">
-<div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 150px 48px 110px; gap: 12px; align-items: center; min-height: 28px">
-<b style="{{r.kindStyle}}">{{r.kind}}</b>
+<div class="num" style="display: grid; grid-template-columns: 124px minmax(0, 1fr) 150px 44px 72px 100px; gap: 12px; align-items: center; min-height: 28px">
+<span style="display: flex; align-items: center; gap: 8px"><span class="dot" style="background: {{r.dot}}"></span><b style="{{r.kindStyle}}">{{r.kind}}</b></span>
 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; {{r.whatStyle}}">{{r.what}}
 <sc-if value="{{r.hasDetails}}" hint-placeholder-val="{{false}}"> · <button class="lnk" onClick="{{openDetails}}">Подробиці</button></sc-if>
 </span>
 <span style="color: #b5b5b5; text-align: right">{{r.bytes}}</span>
 <span style="color: #b5b5b5; text-align: right">{{r.pct}}</span>
+<span style="color: #b5b5b5">{{r.left}}</span>
 <span style="text-align: right"><sc-if value="{{r.cancel}}" hint-placeholder-val="{{true}}"><button class="btn">Скасувати</button></sc-if></span>
 </div>
-<div style="height: 3px; background: #3a3a3a; border-radius: 2px; overflow: hidden"><div style="height: 3px; background: {{r.barColor}}; width: {{r.bar}}"></div></div>
+<div style="height: 3px; background: #333; border-radius: 2px; overflow: hidden"><div style="height: 3px; border-radius: 2px; background: {{r.barColor}}; width: {{r.bar}}"></div></div>
 </div>
 </sc-for>
 
 <sc-if value="{{hasCard}}" hint-placeholder-val="{{true}}">
-<div style="border: 1px solid #4a4a4a; border-radius: 6px; background: #2c2c2c; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px">
-<div style="font-weight: 600">{{card.title}}</div>
+<div style="border: 1px solid #424242; border-radius: 8px; background: #2a2a2a; box-shadow: 0 4px 16px rgba(0,0,0,0.25); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-weight: 600; font-size: 14px; line-height: 20px">{{card.title}}</div>
 <sc-if value="{{card.oneFile}}" hint-placeholder-val="{{false}}">
 <div style="display: grid; grid-template-columns: 150px 90px 140px; gap: 4px 16px">
 <span style="color: #9a9a9a"><br></span><span style="color: #9a9a9a">Розмір</span><span style="color: #9a9a9a">Змінено</span>
@@ -64,27 +81,35 @@ a{color:#7cc0ff}a:hover{color:#a9d5ff}
 </div>
 </sc-if>
 <sc-if value="{{card.hasFacts}}" hint-placeholder-val="{{true}}">
-<div style="display: flex; flex-direction: column; gap: 3px">
+<div style="display: flex; flex-direction: column; gap: 4px; color: #cfcfcf">
 <sc-for list="{{card.facts}}" as="f" hint-placeholder-count="3">
 <div><sc-if value="{{f.link}}" hint-placeholder-val="{{true}}"><button class="lnk" onClick="{{f.open}}">{{f.count}}</button></sc-if><sc-if value="{{f.plain}}" hint-placeholder-val="{{false}}"><b>{{f.count}}</b></sc-if> {{f.text}}</div>
 </sc-for>
 </div>
 </sc-if>
-<div style="font-weight: 600">{{card.question}}</div>
-<div style="display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 12px; align-items: center">
+<div style="font-weight: 600; margin-top: 2px">{{card.question}}</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
 <sc-for list="{{card.buttons}}" as="b" hint-placeholder-count="4">
-<button class="btn" style="text-align: left" onClick="{{b.go}}">{{b.label}}</button>
-<span>{{b.desc}}<b style="color: #ff9a6b">{{b.warn}}</b>{{b.desc2}}</span>
+<button class="choice" onClick="{{b.go}}"><b>{{b.label}}</b><span>{{b.desc}}<strong style="color: #ff9a6b">{{b.warn}}</strong>{{b.desc2}}</span></button>
 </sc-for>
 </div>
-<div style="color: #a8a8a8">{{card.note}}</div>
+<div style="color: #8f8f8f; font-size: 12px">{{card.note}}</div>
 </div>
 </sc-if>
-</div><button class="btn" style="align-self: flex-start" aria-label="Сховати панель" onClick="{{hidePanel}}">⌄</button></div></sc-if>
+</div></div></sc-if>
 
-<div style="border-top: 1px solid #3a3a3a; height: 26px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: #b5b5b5; font-size: 12px; overflow: hidden">
-<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; {{statusStyle}}">{{statusText}}</span>
-<sc-if value="{{statusBtn}}" hint-placeholder-val="{{true}}"><button class="btn" style="height: 20px; padding: 0 10px; font-size: 12px; line-height: 18px" onClick="{{showPanel}}">{{statusBtn}}</button></sc-if>
+<div class="num" style="border-top: 1px solid #333; background: #1d1d1d; height: 32px; box-sizing: border-box; position: relative; padding: 0 6px 0 12px; display: flex; align-items: center; gap: 10px; color: #a8a8a8; font-size: 12px; overflow: hidden">
+<div style="position: absolute; left: 0; top: -1px; height: 2px; border-radius: 0 2px 2px 0; background: #4ea1ff; width: {{statusBar}}"></div>
+<sc-if value="{{statusGrid}}" hint-placeholder-val="{{false}}"><div style="display: grid; grid-template-columns: 124px minmax(0, 1fr) 150px 44px 72px 100px; gap: 12px; align-items: center; flex: 1; max-width: 860px; min-width: 0">
+<span style="display: flex; align-items: center; gap: 8px"><span class="dot" style="background: {{statusDot}}"></span><b style="color: #ececec">{{sg.kind}}</b></span>
+<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfcfcf">{{sg.what}}</span>
+<span style="text-align: right">{{sg.bytes}}</span><span style="text-align: right">{{sg.pct}}</span><span>{{sg.left}}</span>
+<span style="text-align: right"><button class="btn" style="height: 22px; padding: 0 10px; font-size: 12px; line-height: 20px">Скасувати</button></span>
+</div></sc-if>
+<sc-if value="{{statusLine}}" hint-placeholder-val="{{true}}"><span class="dot" style="background: {{statusDot}}"></span>
+<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span style="color: #ececec; font-weight: 600; {{statusStyle}}">{{statusHead}}</span><span style="{{statusRestStyle}}">{{statusRest}}</span><sc-if value="{{statusDetails}}" hint-placeholder-val="{{false}}"><span style="color: #666">  ·  </span><button class="lnk" onClick="{{openDetails}}">Подробиці</button></sc-if></span></sc-if>
+<span style="flex: 1"></span>
+<sc-if value="{{toggleShow}}" hint-placeholder-val="{{true}}"><button class="ghost" title="{{toggleTip}}" aria-label="{{toggleTip}}" onClick="{{togglePanel}}"><svg width="12" height="12" viewBox="0 0 12 12" style="transform: rotate({{toggleRot}})"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></sc-if>
 </div>
 
 <sc-if value="{{win}}" hint-placeholder-val="{{false}}">
@@ -150,20 +175,20 @@ a{color:#7cc0ff}a:hover{color:#a9d5ff}
 </sc-if>
 </div>
 
-<div style="color: #9a9a9a; max-width: 1240px">Клікайте: кнопки на картці завершують завдання, «Подробиці» і підкреслені числа відкривають вікна. Інші сценарії вгорі.</div>
+<div style="color: #9a9a9a; max-width: 1240px">Клікайте: кнопки на картці завершують завдання, «Подробиці» і підкреслені числа відкривають вікна, значок ⌃ / ⌄ у правому куті рядка стану розгортає і згортає панель. Панель відкривається сама лише тоді, коли DUO чекає на відповідь.</div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { sc: 'maky', done: null, win: null, filter: '', open: {}, rowAct: {} }; }
+  constructor(p) { super(p); this.state = { sc: 'maky', done: null, win: null, filter: '', open: {}, rowAct: {}, panel: null }; }
   set(o) { this.setState(o); }
   renderVals() {
     const st = this.state;
-    const pick = (k) => () => this.set({ sc: k, done: null, win: null, open: {}, rowAct: {}, filter: '', custom: false });
-    const scen = [['maky','Маки в Мальви'],['backup','Резервна копія'],['usb','Флешка без Кошика'],['one','Один файл'],['many','Кілька завдань і підсумки']];
+    const pick = (k) => () => this.set({ sc: k, done: null, win: null, open: {}, rowAct: {}, filter: '', custom: false, panel: null });
+    const scen = [['maky','Маки в Мальви'],['backup','Резервна копія'],['usb','Флешка без Кошика'],['one','Один файл'],['same','Папка, все те саме'],['big','Велике копіювання'],['many','Кілька завдань'],['del','Видалення'],['movesame','Переміщення, файл уже є'],['self','Папка в саму себе'],['samefolder','F5 у ту саму папку']];
     const scenarios = scen.map(([k,l]) => ({ label: l, pick: pick(k), style: st.sc === k ? 'background:#2f6fb5;border-color:#2f6fb5;color:#fff' : '' }));
     const openW = (w) => () => this.set({ win: w });
-    const finish = (d) => () => this.set({ done: d, win: null });
+    const finish = (d) => () => this.set({ done: d, win: null, panel: null });
     const sc = st.sc;
     let leftPath = 'C: › Фото › Квіти › Маки', rightPath = 'C: › Фото › Квіти › Мальви';
     let row = { kind: 'Копіювання', what: '1 папку, 50 файлів з «Маки» у «Мальви»', bytes: '0 Б з 15,0 МБ', pct: '0%', bar: '0%' };
@@ -179,8 +204,8 @@ class Component extends DCLogic {
       buttons: [
         { label: 'Пропустити', desc: '20 файлів з однаковими іменами не будуть копіюватися. Скопіюються лише 30.', go: finish('skip') },
         { label: 'Замінити', desc: '20 файлів з однаковими іменами будуть замінені. Старі ', warn: usb ? 'буде видалено назавжди' : '', desc2: usb ? ' (на флешці немає Кошика).' : 'підуть у Кошик.', go: finish('replace') },
-        { label: 'Зберегти обидва', desc: '20 файлів з однаковими іменами збережуться як «назва (2)». Наявні лишаться.', go: finish('rename') },
-        { label: 'Окремою папкою', desc: 'Усі 50 файлів підуть у нову папку «9.12.2026 (2)». Наявна папка не зміниться.', go: finish('separate') }
+        { label: 'Зберегти обидва', desc: '20 файлів з однаковими іменами скопіюються як «назва (2)». Наявні лишаться без змін.', go: finish('rename') },
+        { label: 'Окремою папкою', desc: 'Усі 50 файлів скопіюються в нову папку «9.12.2026 (2)». Наявна папка не зміниться.', go: finish('separate') }
       ],
       note: 'Поки ви не вирішите, у цю папку нічого не копіюється. Escape або «Скасувати» нічого не змінюють.'
     });
@@ -199,7 +224,7 @@ class Component extends DCLogic {
           { label: 'Пропустити', desc: '12 файлів з однаковими іменами не будуть копіюватися.', go: finish('skip') },
           { label: 'Замінити', desc: '12 файлів з однаковими іменами будуть замінені, навіть 3, що там новіші. Старі підуть у Кошик.', go: finish('replace') },
           { label: 'Замінити лише старіші', desc: 'Будуть замінені 9, що там старіші. 3 новіші лишаться.', go: finish('newer') },
-          { label: 'Зберегти обидва', desc: '12 файлів з однаковими іменами збережуться як «назва (2)».', go: finish('rename') }
+          { label: 'Зберегти обидва', desc: '12 файлів з однаковими іменами скопіюються як «назва (2)». Наявні лишаться без змін.', go: finish('rename') }
         ],
         note: 'Поки ви не вирішите, у «Фото» нічого не копіюється.' };
     }
@@ -211,15 +236,25 @@ class Component extends DCLogic {
         buttons: [
           { label: 'Пропустити', desc: 'Файл не буде копіюватися. Наявний лишиться.', go: finish('one-skip') },
           { label: 'Замінити', desc: 'Наявний файл буде замінено. Старий піде в Кошик.', go: finish('one-replace') },
-          { label: 'Зберегти обидва', desc: 'Новий збережеться як «звіт (2).pdf».', go: finish('one-rename') }
+          { label: 'Зберегти обидва', desc: 'Новий скопіюється як «звіт (2).pdf».', go: finish('one-rename') }
         ], note: 'Жирним виділено більше значення: новий файл більший і пізніший.' };
+    }
+    if (sc === 'same') {
+      leftPath = 'C: › Users › AZ'; rightPath = 'C: › Users › AZ › 7777';
+      row = { kind: 'Копіювання', what: '1 папку, 396 файлів з «AZ» у «7777»', bytes: '0 Б з 6,7 ГБ', pct: '0%', bar: '0%' };
+      card = { title: 'Папка «03» вже є в «7777», і все в ній точно таке саме (396 файлів: назва, розмір і дата).', hasFacts: false, facts: [],
+        question: 'Що зробити?',
+        buttons: [
+          { label: 'Окремою папкою', desc: 'Скопіюється друга копія як нова папка «03 (2)». Наявна не зміниться.', go: finish('same-sep') },
+          { label: 'Пропустити', desc: 'Нічого не копіюватиметься: усе вже є.', go: finish('same-skip') }
+        ], note: 'Якщо в папці є хоч щось нове чи інше, буде звичайна картка.' };
     }
     const acts = Object.values(st.rowAct);
     const cR = acts.filter((a) => a === 'replace').length, cS = acts.filter((a) => a === 'skip').length, cB = acts.filter((a) => a === 'rename').length;
     const nConf = sc === 'backup' ? 12 : 20, nNew = sc === 'backup' ? 40 : 30;
     const undone = nConf - cR - cS - cB;
     const chosen = cR + cS + cB;
-    if (card && st.custom && sc !== 'one' && chosen > 0) {
+    if (card && st.custom && ['maky','usb','backup'].includes(sc) && chosen > 0) {
       const parts = [];
       if (cR) parts.push(cR + ' замінити'); if (cS) parts.push(cS + ' пропустити'); if (cB) parts.push(cB + ' зберегти обидва');
       const rest = undone > 0 ? ', решта ' + undone + ' — за кнопкою нижче.' : '. Натисніть «Продовжити».';
@@ -230,68 +265,107 @@ class Component extends DCLogic {
         card.buttons = card.buttons.map((bt) => {
           if (bt.label === 'Пропустити') return Object.assign({}, bt, { desc: undone + ' файлів з однаковими іменами не будуть копіюватися.' + tail });
           if (bt.label === 'Замінити') return Object.assign({}, bt, { desc: undone + ' файлів з однаковими іменами будуть замінені. Старі ', warn: usb ? 'буде видалено назавжди' : '', desc2: (usb ? '.' : 'підуть у Кошик.') + tail });
-          if (bt.label === 'Зберегти обидва') return Object.assign({}, bt, { desc: undone + ' файлів з однаковими іменами збережуться як «назва (2)».' + tail });
+          if (bt.label === 'Зберегти обидва') return Object.assign({}, bt, { desc: undone + ' файлів з однаковими іменами скопіюються як «назва (2)».' + tail });
           if (bt.label === 'Замінити лише старіші') return Object.assign({}, bt, { desc: 'З ' + undone + ' файлів будуть замінені ті, що там старіші.' + tail });
-          if (bt.label === 'Замінити') return bt;
           return Object.assign({}, bt, { desc: bt.desc + ' Ваш окремий вибір тут не діє.' });
         });
         card.question = 'Що зробити з рештою ' + undone + '?';
       } else {
         const d = [];
-        if (cR) d.push(cR + ' буде замінено (старі в Кошик)'); if (cS) d.push(cS + ' не копіюватимуться'); if (cB) d.push(cB + ' збережуться як «назва (2)»');
+        if (cR) d.push(cR + ' буде замінено (старі в Кошик)'); if (cS) d.push(cS + ' не копіюватимуться'); if (cB) d.push(cB + ' скопіюються як «назва (2)»');
         card.buttons = [{ label: 'Продовжити', desc: 'Як ви вибрали: ' + d.join(', ') + '. Також скопіюються ' + nNew + ' з новими назвами.', go: finish('custom') }];
         card.question = 'Ви вирішили для всіх.';
       }
     }
     if (card) { card.buttons = card.buttons.map((b) => Object.assign({ warn: '', desc2: '' }, b)); card.facts = (card.facts || []).map((x) => Object.assign({ link: false, plain: false, text: '' }, x)); card.oneFile = !!card.oneFile; }
+    const trash = sc === 'usb' ? 'старі видалено назавжди' : 'старі в Кошику';
+    // result: [status text, has details window, groups, red]
     const res = {
-      separate: ['Скопійовано 50 у «9.12.2026 (2)»', false, [['Скопійовано в нову папку «9.12.2026 (2)»', 50]]],
-      replace: ['Скопійовано 50 з 50', true, [['Скопійовано як нові', 30], [sc === 'usb' ? 'Скопійовано із заміною (старі видалено назавжди)' : 'Скопійовано із заміною (старі в Кошику)', 20]]],
-      skip: ['Скопійовано 30 з 50', true, [['Скопійовано як нові', 30], ['Не скопійовано: ви пропустили', 20]]],
-      rename: ['Скопійовано 50 з 50', true, [['Скопійовано як нові', 30], ['Збережено обидва: нові як «назва (2)»', 20]]],
-      newer: ['Скопійовано 49 з 5052', true, [['Скопійовано як нові', 40], ['Скопійовано із заміною старіших (старі в Кошику)', 9], ['Не скопійовано: наявні новіші', 3], ['Не скопійовано: точно такі самі вже були', 5000]]],
-      custom: ['Скопійовано ' + (nNew + cR + cB) + ' з ' + (nNew + nConf), true, [['Скопійовано як нові', nNew]].concat(cR ? [['Скопійовано із заміною (старі в Кошику)', cR]] : []).concat(cB ? [['Збережено обидва: нові як «назва (2)»', cB]] : []).concat(cS ? [['Не скопійовано: ви пропустили', cS]] : [])],
-      'one-replace': ['Скопійовано 1', true, [['Скопійовано із заміною (старий у Кошику)', 1]]],
-      'one-skip': ['Скопійовано 0 з 1', true, [['Не скопійовано: ви пропустили', 1]]],
-      'one-rename': ['Скопійовано 1', true, [['Збережено обидва: новий як «звіт (2).pdf»', 1]]]
+      separate: ['Скопійовано 50 файлів у нову папку «9.12.2026 (2)»', false, []],
+      replace: ['Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, ' + trash, false, []],
+      skip: ['Скопійовано 30 з 50 · 20 ви пропустили', false, []],
+      rename: ['Скопійовано 50 файлів з «Маки» у «Мальви» · 20 як «назва (2)»', false, []],
+      newer: ['Скопійовано 49 з 5052 · 5000 уже були такі самі, 3 там новіші', true, [['Скопійовано як нові', 40], ['Скопійовано із заміною старіших (старі в Кошику)', 9], ['Не скопійовано: наявні новіші', 3], ['Не скопійовано: точно такі самі вже були', 5000]]],
+      'one-replace': ['Скопійовано «звіт.pdf» у «Documents» · старий у Кошику', false, []],
+      'one-skip': ['Не скопійовано «звіт.pdf»: ви пропустили', false, []],
+      'one-rename': ['Скопійовано «звіт.pdf» як «звіт (2).pdf»', false, []],
+      'same-sep': ['Скопійовано 396 файлів у нову папку «03 (2)»', false, []],
+      'same-skip': ['Не скопійовано: «03» уже є в «7777», усе точно таке саме', false, []],
+      'copyas': ['Скопійовано «6-Переміщення» як «6-Переміщення (2)» у «DUO-test»', false, []]
     };
-    if (st.custom && chosen > 0 && ['replace','skip','rename','newer'].includes(st.done)) {
+    if (sc === 'backup') {
+      res.skip = ['Скопійовано 40 з 5052 · 5000 уже були такі самі, 12 ви пропустили', true, [['Скопійовано як нові', 40], ['Не скопійовано: ви пропустили', 12], ['Не скопійовано: точно такі самі вже були', 5000]]];
+      res.replace = ['Скопійовано 52 з 5052 · 12 замінено (старі в Кошику), 5000 уже були такі самі', true, [['Скопійовано як нові', 40], ['Скопійовано із заміною (старі в Кошику)', 12], ['Не скопійовано: точно такі самі вже були', 5000]]];
+      res.rename = ['Скопійовано 52 з 5052 · 12 як «назва (2)», 5000 уже були такі самі', true, [['Скопійовано як нові', 40], ['Збережено обидва: нові як «назва (2)»', 12], ['Не скопійовано: точно такі самі вже були', 5000]]];
+    }
+    if (st.custom && chosen > 0 && ['replace','skip','rename','newer','custom'].includes(st.done)) {
       const u = undone, a = st.done;
       const R = cR + (a === 'replace' ? u : a === 'newer' ? Math.round(u * 0.75) : 0);
       const S = cS + (a === 'skip' ? u : 0), B = cB + (a === 'rename' ? u : 0), Nw = a === 'newer' ? u - Math.round(u * 0.75) : 0;
       const g = [['Скопійовано як нові', nNew]];
-      if (R) g.push([sc === 'usb' ? 'Скопійовано із заміною (старі видалено назавжди)' : 'Скопійовано із заміною (старі в Кошику)', R]);
+      if (R) g.push(['Скопійовано із заміною (' + trash + ')', R]);
       if (B) g.push(['Збережено обидва: нові як «назва (2)»', B]);
       if (S) g.push(['Не скопійовано: ви пропустили', S]);
       if (Nw) g.push(['Не скопійовано: наявні новіші', Nw]);
-      res[a] = ['Скопійовано ' + (nNew + R + B) + ' з ' + (nNew + nConf), true, g];
+      const ex = [];
+      if (R) ex.push(R + ' замінено'); if (B) ex.push(B + ' як «назва (2)»'); if (S) ex.push(S + ' ви пропустили'); if (Nw) ex.push(Nw + ' там новіші');
+      const tot = nNew + nConf, ok = nNew + R + B;
+      res[a] = ['Скопійовано ' + (ok === tot ? ok + ' файлів' : ok + ' з ' + tot) + ' · ' + ex.join(', '), ex.length > 2, g];
     }
     let rows = [];
     let groupsSrc = [];
-    const mk = (r) => Object.assign({ kindStyle: '', whatStyle: '', hasDetails: false, cancel: true, barColor: '#4ea1ff' }, r);
+    const mk = (r) => Object.assign({ kindStyle: '', whatStyle: '', hasDetails: false, cancel: true, barColor: '#4ea1ff', left: '', dot: r.cancel === false ? (r.barColor === '#d25b5b' ? '#e5534b' : '#57ab5a') : (r.bar === '0%' ? '#e8954a' : '#4ea1ff') }, r);
+    let sg = null;
+    let statusText = '', statusStyle = '', statusDetails = false, statusCancel = false, statusBar = '0%', toggleShow = false;
+    const red = 'color: #ff8a8a';
     if (sc === 'many') {
       card = null;
       rows = [
-        mk({ kind: 'Копіювання', what: '3 папки, 812 файлів з «Відео» у «Архів»', bytes: '1,9 ГБ з 4,1 ГБ', pct: '47%', bar: '47%' }),
+        mk({ kind: 'Копіювання', what: '3 папки, 812 файлів з «Відео» у «Архів»', bytes: '1,9 ГБ з 4,1 ГБ', pct: '47%', bar: '47%', left: 'ще ~3 хв' }),
         mk({ kind: 'Переміщення', what: '1 папку, 67 файлів з «Telegram Desktop» у «AZ» · чекає: ці папки вже в роботі', bytes: '0 Б з 220 МБ', pct: '0%', bar: '0%', whatStyle: 'color:#b5b5b5' }),
-        mk({ kind: 'Скопійовано', what: '137 з 250 з «Нові знімки» у «Тюльпани»', bytes: '310 МБ', pct: '', bar: '100%', hasDetails: true, cancel: false, barColor: '#5a8f5a' }),
-        mk({ kind: 'Скопійовано', what: '248 з 250 з «Робота» у «Флешка» · 2: немає доступу', bytes: '1,2 ГБ', pct: '', bar: '100%', hasDetails: true, cancel: false, kindStyle: 'color:#ff8a8a', whatStyle: 'color:#ff8a8a', barColor: '#d25b5b' }),
-        mk({ kind: 'Не скопійовано', what: '«Флешка-копія» не можна скопіювати саму в себе', bytes: '', pct: '', bar: '0%', cancel: false, kindStyle: 'color:#ff8a8a', whatStyle: 'color:#ff8a8a', barColor: '#d25b5b' })
+        mk({ kind: 'Скопійовано', what: '248 з 250 з «Робота» у «Флешка» · 2: немає доступу', bytes: '1,2 ГБ', pct: '', bar: '100%', hasDetails: true, cancel: false, kindStyle: 'color:#ff8a8a', whatStyle: 'color:#ff8a8a', barColor: '#d25b5b' })
       ];
-      groupsSrc = [['Скопійовано як нові', 120], ['Скопійовано із заміною (старі в Кошику)', 17], ['Не скопійовано: точно такі самі вже були', 104], ['Не скопійовано: ви пропустили', 9]];
+      groupsSrc = [['Скопійовано як нові', 248], ['Не скопійовано: немає доступу', 2]];
+      statusText = 'x'; sg = { kind: '2 завдання', what: 'Копіювання з «Відео» у «Архів»; переміщення чекає', bytes: '1,9 ГБ з 4,3 ГБ', pct: '44%', left: 'ще ~3 хв' }; statusBar = '44%'; toggleShow = true;
+    } else if (sc === 'big') {
+      leftPath = 'C: › Users › AZ'; rightPath = 'C: › Users › AZ › 7777 › DUO-test';
+      rows = [mk({ kind: 'Копіювання', what: '115 папок, 384 файли з «AZ» у «DUO-test»', bytes: '3,4 ГБ з 6,7 ГБ', pct: '51%', bar: '51%', left: 'ще ~2 хв' })];
+      statusText = 'x'; sg = rows[0]; statusBar = '51%';
+    } else if (sc === 'del') {
+      leftPath = 'C: › Users › AZ › DUO-test'; rightPath = 'C: › Users › AZ › DUO-test';
+      statusText = 'Видалено в Кошик: «ПРОЧИТАЙ МЕНЕ.txt»';
+    } else if (sc === 'movesame') {
+      leftPath = 'C: › DUO-test › 6-Переміщення › Осінь'; rightPath = 'C: › DUO-test › 6-Переміщення › Літо';
+      statusText = 'Переміщено «Фото 4.jpg» · такий самий файл уже був у «Літо», зайву копію прибрано';
+    } else if (sc === 'self') {
+      leftPath = 'C: › Users › AZ › Big catalog'; rightPath = 'C: › Users › AZ › Big catalog › Image';
+      statusText = 'Не скопійовано: папку «Image» не можна скопіювати в саму себе'; statusStyle = red;
+    } else if (sc === 'samefolder') {
+      leftPath = 'C: › Users › AZ › DUO-test'; rightPath = 'C: › Users › AZ › DUO-test';
+      if (st.done === 'copyas') statusText = res.copyas[0];
+      else if (st.done === 'copyas-cancel') statusText = 'Не скопійовано: ви скасували';
     } else if (st.done) {
       const d = res[st.done];
-      rows = [mk({ kind: 'Скопійовано', what: d[0].replace('Скопійовано ', '') + (sc === 'backup' ? ' з «Фото» у «Резерв»' : sc === 'one' ? ' з «Завантаження» у «Documents»' : ' з «Маки» у «Мальви»'), bytes: row.bytes.split(' з ').pop(), pct: '', bar: '100%', hasDetails: d[1], cancel: false, barColor: '#5a8f5a' })];
-      groupsSrc = d[2];
+      statusText = d[0]; statusDetails = d[1]; groupsSrc = d[2];
+      if (d[0].startsWith('Не ')) statusStyle = red;
       card = null;
     } else {
       rows = [mk(row)];
     }
-    const names = (n, base) => Array.from({ length: Math.min(n, 12) }, (_, i) => base + (i + 1) + '.png').join(', ') + (n > 12 ? ' … ще ' + (n - 12) : '');
+    const hasCard = !!card && !st.done;
+    if (hasCard) { statusText = 'Чекає на вашу відповідь: ' + (sc === 'one' ? 'копіювання «звіт.pdf», файл з такою назвою вже є' : 'копіювання з «' + (sc === 'backup' ? 'Фото' : sc === 'same' ? 'AZ' : 'Маки') + '», ' + (sc === 'same' ? 'папка вже є' : 'файли з однаковими іменами')); statusStyle = 'color: #f0a050'; toggleShow = true; }
+    const panelOpen = st.panel === null ? hasCard : st.panel;
+    let cut = -1; const m = statusText.match(/ · |: /); if (m) cut = m.index + (m[0] === ': ' ? 1 : 0);
+    const statusHead = cut < 0 ? statusText : statusText.slice(0, cut);
+    const statusRest = cut < 0 ? '' : statusText.slice(cut).replace(/ · /g, '  ·  ');
+    const isErr = statusStyle.indexOf('ff8a8a') >= 0, isWait = statusStyle.indexOf('f0a050') >= 0, isRun = statusBar !== '0%';
+    const statusDot = !statusText ? '' : isErr ? '#e5534b' : isWait ? '#e8954a' : isRun ? '#4ea1ff' : '#57ab5a';
+    const statusRestStyle = isErr ? 'color: #e39a95' : isWait ? 'color: #d9a878' : '';
+    const names = (n) => Array.from({ length: Math.min(n, 12) }, (_, i) => (i + 1) + '.png').join(', ') + (n > 12 ? ' … ще ' + (n - 12) : '');
     const groups = groupsSrc.map(([label, count], i) => ({
       label, count, arrow: st.open[i] ? '▾' : '▸', open: !!st.open[i],
       color: label.startsWith('Не') ? '#e0b070' : '#e6e6e6',
-      names: names(count, label.startsWith('Не') ? '' : ''),
+      names: names(count),
       toggle: () => this.set({ open: Object.assign({}, st.open, { [i]: !st.open[i] }) })
     }));
     const nList = sc === 'backup' ? 12 : 20;
@@ -300,8 +374,6 @@ class Component extends DCLogic {
       const inNewer = sc !== 'backup' || i >= 3;
       const inBig = i % 3 !== 0;
       const act = st.rowAct[n] || 'none';
-      const on = 'background:#2f6fb5;border-color:#2f6fb5;color:#fff;padding:2px 8px';
-      const off = 'padding:2px 8px';
       const setA = (a) => () => this.set({ rowAct: Object.assign({}, st.rowAct, { [n]: act === a ? 'none' : a }) });
       return { name: n, inSize: inBig ? '3,4 МБ' : '2,9 МБ', exSize: inBig ? '3,1 МБ' : '3,3 МБ',
         inDate: inNewer ? '09.12 14:2' + (i % 10) : '01.12 10:0' + i, exDate: inNewer ? '09.12 11:1' + (i % 10) : '05.12 18:3' + i,
@@ -315,13 +387,12 @@ class Component extends DCLogic {
     const setAll = (a) => () => { const m = {}; const off = isAll(a); all.forEach((x) => { m[x.name] = off ? 'none' : a; }); this.set({ rowAct: m }); };
     const newNames = Array.from({ length: sc === 'backup' ? 40 : 30 }, (_, i) => sc === 'backup' ? 'IMG_' + (3001 + i) + '.jpg' : (21 + i) + '.png');
     const win = st.win;
-    let statusText = 'Готово', statusStyle = '';
-    let statusBtn = '';
-    if (card && !st.done) { statusText = 'Копіювання з «' + (sc === 'backup' ? 'Фото' : sc === 'one' ? 'Завантаження' : 'Маки') + '» чекає: файли з однаковими іменами'; statusStyle = 'color: #f0a050'; statusBtn = 'Вирішити'; }
-    else if (sc === 'many') { statusText = 'Не скопійовано: «Флешка-копія» не можна скопіювати саму в себе'; statusStyle = 'color: #ff8a8a'; statusBtn = 'Переглянути'; }
-    else if (st.done) { statusText = res[st.done][0]; statusBtn = res[st.done][1] ? 'Переглянути' : ''; }
     return {
-      scenarios, statusText, statusStyle, statusBtn, panelOpen: st.panel !== false, hidePanel: () => this.set({ panel: false }), showPanel: () => this.set({ panel: true }), leftPath, rightPath, rows, hasCard: !!card && !st.done, card: card || { buttons: [], facts: [] },
+      scenarios, statusGrid: !!sg, statusLine: !sg && !!statusText, sg: sg || {}, statusHead, statusRest, statusRestStyle, statusDot, statusStyle, statusDetails, statusCancel, statusBar,
+      toggleShow, toggleRot: panelOpen ? '180deg' : '0deg', toggleTip: panelOpen ? 'Згорнути панель' : 'Розгорнути панель', togglePanel: () => this.set({ panel: !panelOpen }),
+      panelOpen: panelOpen && (rows.length > 0 || hasCard),
+      copyAs: sc === 'samefolder' && !st.done, copyAsGo: () => this.set({ done: 'copyas' }), copyAsCancel: () => this.set({ done: 'copyas-cancel' }),
+      leftPath, rightPath, rows, hasCard, card: card || { buttons: [], facts: [] },
       win: !!win, winList: win === 'list', winNames: win === 'names', winDetails: win === 'details',
       winTitle: win === 'list' ? (nList + ' файлів з такими самими назвами: що зробити з кожним') : win === 'names' ? ('Файли з назвами, яких там ще немає (' + newNames.length + ')') : 'Подробиці',
       closeWin: () => this.set({ win: null }), openDetails: () => this.set({ win: 'details' }),
