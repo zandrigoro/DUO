@@ -85,6 +85,7 @@ This is the Windows 8 detailed view, inside the panel. It is a scrolling list, n
 
 ## 7. Result line (status-bar block and finished row)
 Only the parts that apply, for example:
-- "Скопійовано 231 · 300 вже були"
-- "Переміщено 60 · 7 залишилось у джерелі"
-- "Скопійовано 12 · 3 збережено як «(2)»"
+- "Скопійовано 231 файл · 300 вже були"
+- "Переміщено 60 файлів · 7 залишилось у джерелі"
+- "Скопійовано 12 файлів і 2 папки · 3 збережено як «(2)»"
+- "Скопійовано 1 папку" (an empty folder; the line never says "0", 020-fix-11)
