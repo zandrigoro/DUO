@@ -4,7 +4,7 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="688"/>
+        <location filename="../src/app/pane_widget.cpp" line="690"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Reading... %n object</numerusform>
@@ -12,7 +12,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="691"/>
+        <location filename="../src/app/pane_widget.cpp" line="693"/>
         <source>%n object(s)</source>
         <translation>
             <numerusform>%n object</numerusform>
@@ -20,7 +20,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="694"/>
+        <location filename="../src/app/pane_widget.cpp" line="696"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n hidden</numerusform>
@@ -29,30 +29,9 @@
     </message>
 </context>
 <context>
-    <name>duo::app::QuestionCard</name>
-    <message numerus="yes">
-        <location filename="../src/app/transfers_panel.cpp" line="209"/>
-        <location filename="../src/app/transfers_panel.cpp" line="210"/>
-        <source>%n file(s)</source>
-        <comment>a link on the card</comment>
-        <translation>
-            <numerusform>%n file</numerusform>
-            <numerusform>%n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfers_panel.cpp" line="214"/>
-        <source>%n folder(s) have files with the same names but other content:</source>
-        <translation>
-            <numerusform>%n folder has files with the same names but other content:</numerusform>
-            <numerusform>%n folders have files with the same names but other content:</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
     <name>duo::app::TransferTexts</name>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="29"/>
+        <location filename="../src/app/transfer_texts.cpp" line="66"/>
         <source>%n s left</source>
         <translation>
             <numerusform>%n s left</numerusform>
@@ -60,7 +39,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="31"/>
+        <location filename="../src/app/transfer_texts.cpp" line="68"/>
         <source>%n min left</source>
         <translation>
             <numerusform>%n min left</numerusform>
@@ -68,286 +47,215 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="76"/>
-        <source>Copying · %n file(s)</source>
-        <translation>
-            <numerusform>Copying · %n file</numerusform>
-            <numerusform>Copying · %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="77"/>
-        <source>Moving · %n file(s)</source>
-        <translation>
-            <numerusform>Moving · %n file</numerusform>
-            <numerusform>Moving · %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="80"/>
-        <source>Copying · %n object(s)</source>
-        <translation>
-            <numerusform>Copying · %n object</numerusform>
-            <numerusform>Copying · %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="81"/>
-        <source>Moving · %n object(s)</source>
-        <translation>
-            <numerusform>Moving · %n object</numerusform>
-            <numerusform>Moving · %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="84"/>
-        <source>Copying · %n folder(s)</source>
-        <translation>
-            <numerusform>Copying · %n folder</numerusform>
-            <numerusform>Copying · %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="85"/>
-        <source>Moving · %n folder(s)</source>
-        <translation>
-            <numerusform>Moving · %n folder</numerusform>
-            <numerusform>Moving · %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="130"/>
-        <source>Done: %n file(s)</source>
-        <translation>
-            <numerusform>Done: %n file</numerusform>
-            <numerusform>Done: %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="132"/>
-        <source>Done: %n object(s)</source>
-        <translation>
-            <numerusform>Done: %n object</numerusform>
-            <numerusform>Done: %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="134"/>
-        <source>Done: %n folder(s)</source>
-        <translation>
-            <numerusform>Done: %n folder</numerusform>
-            <numerusform>Done: %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="141"/>
-        <source>Cancelled: %1 of %n file(s)</source>
-        <translation>
-            <numerusform>Cancelled: %1 of %n file</numerusform>
-            <numerusform>Cancelled: %1 of %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="143"/>
-        <source>Cancelled: %1 of %n object(s)</source>
-        <translation>
-            <numerusform>Cancelled: %1 of %n object</numerusform>
-            <numerusform>Cancelled: %1 of %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="145"/>
-        <source>Cancelled: %1 of %n folder(s)</source>
-        <translation>
-            <numerusform>Cancelled: %1 of %n folder</numerusform>
-            <numerusform>Cancelled: %1 of %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="156"/>
-        <source>%1 of %n file(s)</source>
-        <translation>
-            <numerusform>%1 of %n file</numerusform>
-            <numerusform>%1 of %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="159"/>
-        <source>%1 of %n object(s)</source>
-        <translation>
-            <numerusform>%1 of %n object</numerusform>
-            <numerusform>%1 of %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="162"/>
-        <source>%1 of %n folder(s)</source>
-        <translation>
-            <numerusform>%1 of %n folder</numerusform>
-            <numerusform>%1 of %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="199"/>
-        <source>Copying · %1 of %n file(s)</source>
-        <translation>
-            <numerusform>Copying · %1 of %n file</numerusform>
-            <numerusform>Copying · %1 of %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="200"/>
-        <source>Moving · %1 of %n file(s)</source>
-        <translation>
-            <numerusform>Moving · %1 of %n file</numerusform>
-            <numerusform>Moving · %1 of %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="202"/>
-        <source>Copying · %1 of %n object(s)</source>
-        <translation>
-            <numerusform>Copying · %1 of %n object</numerusform>
-            <numerusform>Copying · %1 of %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="203"/>
-        <source>Moving · %1 of %n object(s)</source>
-        <translation>
-            <numerusform>Moving · %1 of %n object</numerusform>
-            <numerusform>Moving · %1 of %n objects</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="205"/>
-        <source>Copying · %1 of %n folder(s)</source>
-        <translation>
-            <numerusform>Copying · %1 of %n folder</numerusform>
-            <numerusform>Copying · %1 of %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="206"/>
-        <source>Moving · %1 of %n folder(s)</source>
-        <translation>
-            <numerusform>Moving · %1 of %n folder</numerusform>
-            <numerusform>Moving · %1 of %n folders</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="336"/>
-        <source>%n file(s)</source>
-        <comment>a count in Details</comment>
-        <translation>
-            <numerusform>%n file</numerusform>
-            <numerusform>%n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="337"/>
+        <location filename="../src/app/transfer_texts.cpp" line="87"/>
         <source>%n folder(s)</source>
-        <comment>a count in Details</comment>
+        <comment>what is copied</comment>
         <translation>
             <numerusform>%n folder</numerusform>
             <numerusform>%n folders</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="350"/>
-        <source>Failed: %n object(s)</source>
+        <location filename="../src/app/transfer_texts.cpp" line="88"/>
+        <source>%n file(s)</source>
+        <comment>what is copied</comment>
         <translation>
-            <numerusform>Failed: %n object</numerusform>
-            <numerusform>Failed: %n objects</numerusform>
+            <numerusform>%n file</numerusform>
+            <numerusform>%n files</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="351"/>
-        <source>Failed: %n file(s)</source>
+        <location filename="../src/app/transfer_texts.cpp" line="488"/>
+        <source>%n folder(s) already have files with the same names:</source>
         <translation>
-            <numerusform>Failed: %n file</numerusform>
-            <numerusform>Failed: %n files</numerusform>
+            <numerusform>%n folder already has files with the same names:</numerusform>
+            <numerusform>%n folders already have files with the same names:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="441"/>
-        <source>%n older version(s) will be deleted %1</source>
+        <location filename="../src/app/transfer_texts.cpp" line="522"/>
+        <source>%n file(s)</source>
+        <comment>a count on the card</comment>
         <translation>
-            <numerusform>%n older version will be deleted %1</numerusform>
-            <numerusform>%n older versions will be deleted %1</numerusform>
+            <numerusform>%n file</numerusform>
+            <numerusform>%n files</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="442"/>
-        <source>%n existing will be deleted %1</source>
+        <location filename="../src/app/transfer_texts.cpp" line="544"/>
+        <source>%n newer here</source>
         <translation>
-            <numerusform>%n existing one will be deleted %1</numerusform>
-            <numerusform>%n existing ones will be deleted %1</numerusform>
+            <numerusform>%n newer here</numerusform>
+            <numerusform>%n newer here</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="443"/>
-        <source>%n older version(s) go to the Trash</source>
+        <location filename="../src/app/transfer_texts.cpp" line="546"/>
+        <source>%n newer there</source>
         <translation>
-            <numerusform>%n older version goes to the Trash</numerusform>
-            <numerusform>%n older versions go to the Trash</numerusform>
+            <numerusform>%n newer there</numerusform>
+            <numerusform>%n newer there</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="444"/>
-        <source>%n existing go to the Trash</source>
+        <location filename="../src/app/transfer_texts.cpp" line="555"/>
+        <source>exactly the same (name, size and date): I do not copy them</source>
         <translation>
-            <numerusform>%n existing one goes to the Trash</numerusform>
-            <numerusform>%n existing ones go to the Trash</numerusform>
+            <numerusform>exactly the same (name, size and date): I do not copy it</numerusform>
+            <numerusform>exactly the same (name, size and date): I do not copy them</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="452"/>
-        <source>the folder will have %n new</source>
+        <location filename="../src/app/transfer_texts.cpp" line="556"/>
+        <source>exactly the same (name, size and date): already there, so they only go from here</source>
         <translation>
-            <numerusform>the folder will have %n new one</numerusform>
-            <numerusform>the folder will have %n new ones</numerusform>
+            <numerusform>exactly the same (name, size and date): already there, so it only goes from here</numerusform>
+            <numerusform>exactly the same (name, size and date): already there, so they only go from here</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="460"/>
-        <source>%n existing are newer and stay</source>
+        <location filename="../src/app/transfer_texts.cpp" line="560"/>
+        <source>have names that are not there yet</source>
+        <comment>after the count of files</comment>
         <translation>
-            <numerusform>%n existing one is newer and stays</numerusform>
-            <numerusform>%n existing ones are newer and stay</numerusform>
+            <numerusform>has a name that is not there yet</numerusform>
+            <numerusform>have names that are not there yet</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="464"/>
-        <source>%n existing stay</source>
+        <location filename="../src/app/transfer_texts.cpp" line="615"/>
+        <source>%n file(s) with the same names will not be copied.</source>
         <translation>
-            <numerusform>%n existing one stays</numerusform>
-            <numerusform>%n existing ones stay</numerusform>
+            <numerusform>%n file with the same name will not be copied.</numerusform>
+            <numerusform>%n files with the same names will not be copied.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="466"/>
-        <source>%n new are added</source>
+        <location filename="../src/app/transfer_texts.cpp" line="616"/>
+        <source>%n file(s) with the same names will not be moved.</source>
         <translation>
-            <numerusform>%n new one is added</numerusform>
-            <numerusform>%n new ones are added</numerusform>
+            <numerusform>%n file with the same name will not be moved.</numerusform>
+            <numerusform>%n files with the same names will not be moved.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="470"/>
-        <source>%n new are saved as “name (2)”</source>
+        <location filename="../src/app/transfer_texts.cpp" line="618"/>
+        <source>Only %n will be copied.</source>
         <translation>
-            <numerusform>%n new one is saved as “name (2)”</numerusform>
-            <numerusform>%n new ones are saved as “name (2)”</numerusform>
+            <numerusform>Only %n will be copied.</numerusform>
+            <numerusform>Only %n will be copied.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="473"/>
-        <source>%n in all</source>
-        <comment>files in the folder</comment>
+        <location filename="../src/app/transfer_texts.cpp" line="619"/>
+        <source>Only %n will be moved.</source>
         <translation>
-            <numerusform>%n in all</numerusform>
-            <numerusform>%n in all</numerusform>
+            <numerusform>Only %n will be moved.</numerusform>
+            <numerusform>Only %n will be moved.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="623"/>
+        <source>%n file(s) with the same names will be replaced, %1.</source>
+        <translation>
+            <numerusform>%n file with the same name will be replaced, %1.</numerusform>
+            <numerusform>%n files with the same names will be replaced, %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="624"/>
+        <source>even %n newer there</source>
+        <translation>
+            <numerusform>even %n newer there</numerusform>
+            <numerusform>even %n newer there</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="626"/>
+        <source>%n file(s) with the same names will be replaced.</source>
+        <translation>
+            <numerusform>%n file with the same name will be replaced.</numerusform>
+            <numerusform>%n files with the same names will be replaced.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="630"/>
+        <source>%n file(s) with the same names will be saved as “name (2)”.</source>
+        <translation>
+            <numerusform>%n file with the same name will be saved as “name (2)”.</numerusform>
+            <numerusform>%n files with the same names will be saved as “name (2)”.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="636"/>
+        <source>Of %n file(s), those that are older there will be replaced.</source>
+        <translation>
+            <numerusform>%n file will be replaced if it is older there.</numerusform>
+            <numerusform>Of %n files, those that are older there will be replaced.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="639"/>
+        <source>%n older there will be replaced.</source>
+        <translation>
+            <numerusform>%n older there will be replaced.</numerusform>
+            <numerusform>%n older there will be replaced.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="641"/>
+        <source>%n newer stay.</source>
+        <translation>
+            <numerusform>%n newer stays.</numerusform>
+            <numerusform>%n newer stay.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="648"/>
+        <source>All %n file(s) go to the new folder “%1”. The existing folder does not change.</source>
+        <translation>
+            <numerusform>%n file goes to the new folder “%1”. The existing folder does not change.</numerusform>
+            <numerusform>All %n files go to the new folder “%1”. The existing folder does not change.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="652"/>
+        <source>All %n file(s) go to new folders next to the existing ones, which do not change.</source>
+        <translation>
+            <numerusform>%n file goes to a new folder next to the existing one, which does not change.</numerusform>
+            <numerusform>All %n files go to new folders next to the existing ones, which do not change.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="661"/>
+        <source>The other %n — as you chose separately.</source>
+        <translation>
+            <numerusform>The other %n — as you chose separately.</numerusform>
+            <numerusform>The other %n — as you chose separately.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="697"/>
+        <source>%n with new names will be copied too.</source>
+        <translation>
+            <numerusform>%n with a new name will be copied too.</numerusform>
+            <numerusform>%n with new names will be copied too.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="698"/>
+        <source>%n with new names will be moved too.</source>
+        <translation>
+            <numerusform>%n with a new name will be moved too.</numerusform>
+            <numerusform>%n with new names will be moved too.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/transfer_texts.cpp" line="740"/>
+        <source>%n file(s) with the same names: what to do with each</source>
+        <translation>
+            <numerusform>%n file with the same name: what to do with it</numerusform>
+            <numerusform>%n files with the same names: what to do with each</numerusform>
         </translation>
     </message>
 </context>

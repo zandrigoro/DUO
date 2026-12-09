@@ -21,25 +21,17 @@ class MainWindow;
 // quits (DUO_TRANSFER_PROBE_KEEP=1: stays open, for resize-probe during a copy;
 // DUO_TRANSFER_PROBE_NO_LIST=1: the list stays closed, only the status bar block shows).
 //
-// DUO_TRANSFER_SHOTS=<folder>: builds its own data under DUO_TRANSFER_SHOTS_DATA, runs fixed
-// scenes (a copy in the status bar, two tasks in the list, a conflict, failed files, not
-// enough space, a conflict below other tasks in the smallest window, a click on "something
-// failed") and saves a screenshot of the window for each; DUO_TRANSFER_SHOTS_THEME=light
-// |dark picks the theme. Scenes 8-10 (020-fix-5) repeat the author's case (a folder copied,
-// then copied back) and check in the real app that the list opens and closes by itself, that
-// a task that ended well leaves the list and its result waits in the block for the next click
-// or key, and that a failed task stays until the list is hidden; they are taken in the smallest and in a
-// wide window. Scenes 11-13 (020-fix-6) check one line per task: two active tasks with one
-// paused and "Cancel all", a long route shortened in the middle in the smallest window, ⌄ and
-// Escape hiding the panel, and the author's move of 67 objects waiting for a decision at
-// 785x597. Scenes 14-16 (020-fix-7): a waiting card in view below two other tasks, F5 pressed
-// eight times, a failed row without "Remove", and hiding the list as "seen". Scenes 18-21
-// (020-fix-8, docs/design/transfer-conflicts.md): one question for 140 different files with
-// its four answers, one different file with its size and date, the list "Вирішити для
-// кожного…" with its check boxes, and a result line with only the parts that apply.
-// DUO_TRANSFER_SHOTS_LOG=<file> records each check as PASS or FAIL, and whether the
-// row that needs attention is wholly in view. The scenes use a slow file system with fake
-// failures and fake free space (transferProbeFileSystem), so they look the same on every run.
+// DUO_TRANSFER_SHOTS=<folder>: builds its own data under DUO_TRANSFER_SHOTS_DATA (an empty
+// folder), runs the scenes of task 021 (the cards of 3.1, 3.2, 3.7 and of one file, the list
+// windows, the card with marked rows, "Подробиці", five rows, every state of the status bar),
+// clicks through them, and saves pictures of the windows in the smallest and in a wide window;
+// DUO_TRANSFER_SHOTS_THEME=light|dark picks the theme. DUO_TRANSFER_SHOTS_LOG=<file> records
+// each check as PASS or FAIL: one status bar height, a panel as high as its rows whatever
+// window is open, bars of one length, what each click did. The scenes use a slow file system
+// with fake failures (transferProbeFileSystem), so they look the same on every run.
+//
+// DUO_TRANSFER_LIST_PROBE=<log file>: the conflict list with 100,000 files, scrolled for five
+// seconds by the wheel's step and for five from end to end; writes the frame times.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
                           core::WindowLayoutState &state);
 

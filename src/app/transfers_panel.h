@@ -3,34 +3,30 @@
 #include <QAbstractButton>
 #include <QFrame>
 #include <QHash>
-#include <QSet>
+#include <QPointer>
 
+#include "duo/core/layout/window_layout_state.h"
 #include "duo/core/transfers/transfer_queue.h"
+#include "transfer_texts.h"
 
-class QCheckBox;
-class QComboBox;
-class QHBoxLayout;
-class QTreeWidget;
 class QLabel;
-class QPlainTextEdit;
-class QProgressBar;
 class QPushButton;
 class QScrollArea;
 class QVBoxLayout;
 
 namespace duo::app {
 
-// The one question of a task (docs/design/transfer-conflicts.md, sections 3 and 4), in one
-// light frame. Many different files: a sentence with the counts as links ("[20 файлів] мають
-// ті самі назви, але інший вміст. Ще [30 файлів] нові."), then one button per choice with what
-// it does written next to it, in numbers (3.1 Окремою папкою / Замінити N / Залишити наявні N
-// / Зберегти обидві; 3.2 Оновити до новіших / Залишити наявні / Зберегти обидві). Without a
-// Trash on the target disk the outcome says "назавжди" in bold (3.7). One file: the file, its
-// two versions (size and date, the larger and the newer in bold) and Новий / Наявний / Обидва.
-// The count of different files opens the list (section 4): one check box per version, grouped
-// by folder with a choice per folder when there are several, "Готово" only when every row (or
-// folder) has a choice. The count of new files opens a plain list of their names. No button
-// is the default: Enter does nothing; Escape cancels the task.
+class ConflictListWindow;
+class DetailsWindow;
+class ElidedLabel;
+class NewNamesWindow;
+
+// The one question of a task (docs/design/transfer-conflicts.md sections 3 and 4; the look and
+// the texts: the mockup of task 021), in one light frame: the title, the facts with their
+// counts as links, the question, then one button per choice with what it does next to it, in
+// numbers. One file: its two versions instead of the facts. The links open windows; the rows
+// marked there change the facts and the outcomes here. No button is the default: Enter does
+// nothing; Escape cancels the task.
 class QuestionCard : public QFrame
 {
     Q_OBJECT
@@ -38,27 +34,19 @@ class QuestionCard : public QFrame
 public:
     explicit QuestionCard(QWidget *parent = nullptr);
 
-    // `targetFolder`: the task's target, named in the question.
-    void build(const core::TransferQuestion &question, const QString &targetFolder);
-    void showList();     // the count of different files: the list of section 4
-    void showNewNames(); // the count of new files: their names
-    void showCard();     // back from either list
-    bool showsList() const { return m_listShown; }
-    // The list's check boxes and "Готово" (the probe ticks them).
-    const QList<QCheckBox *> &incomingBoxes() const { return m_keepIncoming; }
-    const QList<QCheckBox *> &existingBoxes() const { return m_keepExisting; }
-    QCheckBox *allIncomingBox() const { return m_allIncoming; }
-    QPushButton *doneButton() const { return m_done; }
-    // The choice of each folder in the list (several folders, 3.4).
-    const QList<QComboBox *> &folderChoices() const { return m_folderChoice; }
-    // The list's height for the room the panel has: `spare` pixels more (or fewer, when
-    // negative) than now, at least three rows, at most all of them up to nine.
-    void fitList(int spare);
+    // Shows the question of `task`; another question forgets the marks.
+    void setTask(const core::TransferTaskInfo &task, bool newQuestion);
+    const QList<core::KeepVersions> &marks() const { return m_marks; }
+    void setMarks(const QList<core::KeepVersions> &marks);
+    const TransferTexts::Card &shown() const { return m_card; }
+    QPushButton *button(core::ConflictOutcome outcome) const { return m_buttons.value(int(outcome)); }
 
 signals:
     void answered(const core::ConflictAnswer &answer);
     void cancelTask();
-    void heightChanged(); // built anew or turned into a list
+    void conflictsWanted();
+    void newNamesWanted();
+    void heightChanged(); // built anew
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
@@ -66,97 +54,80 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    void keepTicksVisible();
-    void clear();
-    QVBoxLayout *newLayout();
-    void buildMany();
-    void buildOne();
-    QPushButton *addOutcome(QLayout *layout, const QString &text, core::ConflictOutcome outcome);
-    QLabel *outcomeLabel(const QString &text);
-    void addScrolling(QVBoxLayout *layout, QWidget *rows, int rowCount);
-    void addBack(QHBoxLayout *layout);
-    void updateDone();
+    void build();
+    void addVersions(QVBoxLayout *layout);
+    QLabel *textLabel(const QString &html, bool bold = false);
 
-    core::TransferQuestion m_question;
-    QString m_targetFolder;
-    QWidget *m_list = nullptr;
-    int m_listLeast = 0;
-    int m_listMost = 0;
-    bool m_listShown = false;
-    QList<QCheckBox *> m_keepIncoming; // the list: one per file
-    QList<QCheckBox *> m_keepExisting;
-    QList<int> m_fileFolder;            // the folder of each file
-    QList<QComboBox *> m_folderChoice;  // the list: one per folder (several folders)
-    QCheckBox *m_allIncoming = nullptr;
-    QCheckBox *m_allExisting = nullptr;
-    QPushButton *m_done = nullptr;
+    core::TransferTaskInfo m_task;
+    QList<core::KeepVersions> m_marks; // empty, or one per file of the question
+    TransferTexts::Card m_card;
+    QHash<int, QPushButton *> m_buttons; // by ConflictOutcome
 };
 
-// One task in the transfers list (020-fix-6): one line "Переміщення · 6 з 67 об'єктів ·
-// Telegram Desktop → AZ" followed by the task's own buttons (Pause / Resume, Cancel, Up,
-// Retry, Show); under it the thin bar with sizes, speed and time left in small grey text;
-// "Failed: N objects" with "Retry failed" and the reasons, always shown (020-fix-7); a
-// question as a QuestionCard. Everything stays
-// within kRowWidth, so nothing is far from the rest on a wide window. When the line does not
-// fit, its route is shortened in the middle; the buttons never wrap or hide. The current file
-// and the full folders are the line's tooltip.
-class TransferRow : public QFrame
+// The 3 px line under a task: how far it is, blue at work, green done, red failed.
+class TransferBar : public QWidget
+{
+public:
+    explicit TransferBar(QWidget *parent = nullptr);
+    void set(int percent, core::TransferState state, bool failures);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    int m_percent = 0;
+    core::TransferState m_state = core::TransferState::Queued;
+    bool m_failures = false;
+};
+
+// One task: what | which objects, from where to where | bytes | percent | a button, in columns
+// that have the same widths in every row; the bar; the card while the task asks. The other
+// actions (pause, up, show the folder) are in the row's context menu.
+class TransferRow : public QWidget
 {
     Q_OBJECT
 
 public:
-    static constexpr int kRowWidth = 720;
-
     TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent = nullptr);
 
     quint64 id() const { return m_id; }
     void setInfo(const core::TransferTaskInfo &info);
     const core::TransferTaskInfo &info() const { return m_info; }
-    // A decision waits here, or the task did not start, or some of its objects failed.
     bool needsDecision() const;
-    bool hasProblem() const;
     QuestionCard *card() const { return m_card; }
-    QString lineText() const; // the task line as shown
-    // "Подробиці" (design section 7): the groups of a finished task, each opening to its names.
-    void showDetails(bool shown);
-    bool showsDetails() const;
-    QTreeWidget *detailsTree() const { return m_detailsTree; }
+    TransferBar *bar() const { return m_bar; }
+    QPushButton *button() const { return m_action; } // "Скасувати" or "Повторити"; else hidden
+    QLabel *detailsLink() const { return m_details; }
+    ElidedLabel *what() const { return m_what; }
 
 signals:
-    // "Show": open this folder in the active pane.
     void showFolder(const QString &folder);
-    void heightChanged(); // the question card changed its height
+    void detailsWanted();
+    void heightChanged(); // the card was built, or went away
 
 protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
-    QPushButton *addButton(QLayout *layout, const QString &text);
-    void updateLine();
-    void fillDetails();
+    void showInfo();
 
     core::TransferQueue &m_queue;
     quint64 m_id;
     core::TransferTaskInfo m_info;
-    QLabel *m_line = nullptr;
-    QString m_headline;
-    QString m_route;
-    QWidget *m_barRow = nullptr;
-    QProgressBar *m_bar = nullptr;
-    QLabel *m_details = nullptr;
-    QPushButton *m_pause = nullptr;
-    QPushButton *m_cancel = nullptr;
-    QPushButton *m_up = nullptr;
-    QPushButton *m_retry = nullptr;
-    QPushButton *m_show = nullptr;
-    QWidget *m_failedRow = nullptr;
-    QLabel *m_failed = nullptr;
-    QPlainTextEdit *m_reasons = nullptr;
+    ElidedLabel *m_kind = nullptr;
+    ElidedLabel *m_what = nullptr;
+    QLabel *m_details = nullptr; // " · Подробиці"
+    QWidget *m_bytesCell = nullptr;
+    QWidget *m_percentCell = nullptr;
+    QWidget *m_actionCell = nullptr;
+    ElidedLabel *m_bytes = nullptr;
+    ElidedLabel *m_percent = nullptr;
+    QPushButton *m_action = nullptr;
+    TransferBar *m_bar = nullptr;
     QuestionCard *m_card = nullptr;
-    QString m_questionKey; // the question shown, so a new one rebuilds the card
-    QPushButton *m_detailsLink = nullptr; // "Подробиці"
-    QTreeWidget *m_detailsTree = nullptr;
-    bool m_detailsFilled = false;
+    QString m_questionKey;   // the question shown, so a new one rebuilds the card
+    bool m_answered = false; // a button was pressed; the queue has not taken the question away yet
 };
 
 // A small painted ⌄ (no font glyph): "hide the panel". A chevron, not ×, so it is not read
@@ -173,28 +144,37 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 };
 
-// The flat, non-modal list of transfers above the window status bar (task 020): one
-// TransferRow per task that needs to be seen, no title line; at the right edge, on the first
-// task's line, "Cancel all" (two or more active tasks) and ⌄ to hide it (020-fix-6). Escape
-// with the focus in it hides it too. A task that ended well is not listed: the status bar
-// block shows its result (020-fix-5). It never takes the keyboard from the panes unless clicked.
-// When nothing is left to list, it hides itself (020-fix-7).
+// The flat, non-modal list of transfers above the window status bar (tasks 020, 021): one
+// TransferRow per task in one column of at most kColumnWidth, and ⌄ at the right to hide it.
+// Escape with the focus in it hides it too. It is exactly as high as its rows, up to the room
+// the window has; past that it scrolls. Lists open in windows of their own (transfer_windows.h),
+// so opening one never changes its height. It never takes the keyboard from the panes unless
+// clicked. When nothing is left to list, it hides itself (020-fix-7).
 class TransfersPanel : public QFrame
 {
     Q_OBJECT
 
 public:
-    explicit TransfersPanel(core::TransferQueue &queue, QWidget *parent = nullptr);
+    static constexpr int kColumnWidth = 760;
+
+    TransfersPanel(core::TransferQueue &queue, core::WindowLayoutState &state, QWidget *parent = nullptr);
 
     // Reads the queue again (on its changed()).
     void refreshFromQueue();
     TransferRow *row(quint64 id) const { return m_rows.value(id); }
+    QList<TransferRow *> rows() const; // from the top
     bool isEmpty() const { return m_rows.isEmpty(); }
-    // Scrolls to the first row that waits for a decision, else to the first with a problem.
-    void scrollToAttention();
-    // Opens "Подробиці" of the task's row and brings it into view; a task that ended well is
-    // listed again for this.
-    void showDetails(quint64 id);
+    void scrollToTask(quint64 id);
+    // The height its rows need, without anything below them.
+    int contentHeight() const;
+
+    // The windows of a task (one of each kind per task; nullptr when not open).
+    void openConflictList(quint64 id);
+    void openNewNames(quint64 id);
+    void openDetails(quint64 id);
+    ConflictListWindow *conflictList(quint64 id) const;
+    NewNamesWindow *newNames(quint64 id) const;
+    DetailsWindow *details(quint64 id) const;
 
 signals:
     void showFolder(const QString &folder);
@@ -206,22 +186,26 @@ signals:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
-    // The panel grows to show its rows, up to a share of the window, but always enough to show
-    // a whole row that waits for a decision; past that, it scrolls.
+    int columnWidth() const;
     void fitHeight();
-    TransferRow *firstRow(bool (TransferRow::*test)() const) const;
+    TransferRow *addRow(quint64 id);
+    TransferRow *decisionRow() const; // the first one
+    void closeAnsweredWindows();
 
     core::TransferQueue &m_queue;
+    core::WindowLayoutState &m_state;
     QString m_decisionShown; // the decision last scrolled to, so the user can scroll away
-    QPushButton *m_cancelAll = nullptr;
-    QWidget *m_corner = nullptr; // "Cancel all" and ⌄
+    HideChevron *m_hide = nullptr;
     QScrollArea *m_scroll = nullptr;
     QVBoxLayout *m_rowsLayout = nullptr;
     QHash<quint64, TransferRow *> m_rows;
-    QSet<quint64> m_detailsWanted; // ended well, but the user asked for "Подробиці"
+    QHash<quint64, QPointer<ConflictListWindow>> m_conflictLists;
+    QHash<quint64, QPointer<NewNamesWindow>> m_newNames;
+    QHash<quint64, QPointer<DetailsWindow>> m_detailWindows;
 };
 
 } // namespace duo::app
