@@ -168,4 +168,26 @@ bool LocalTransferFileSystem::removeFolder(const QString &path, QString *detail)
     return transfer_os::removeFolder(path, detail);
 }
 
+bool LocalTransferFileSystem::hasTrash(const QString &folder)
+{
+    return transfer_os::hasTrash(folder);
+}
+
+bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail)
+{
+    // Qt's call is the system's own: the shell's recycle operation on Windows, NSFileManager
+    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux.
+    QFile file(path);
+    if (file.moveToTrash())
+        return true;
+    if (detail)
+        *detail = file.errorString();
+    return false;
+}
+
+bool LocalTransferFileSystem::isSpecialFile(const QString &path)
+{
+    return transfer_os::isSpecialFile(path);
+}
+
 } // namespace duo::core::platform

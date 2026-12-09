@@ -28,8 +28,10 @@ struct TransferTask;
 // Before anything is written the task classifies every object against the target
 // (docs/design/transfer-conflicts.md): new ones are written, the same file is left alone (a
 // move removes its source), folders on folders are merged, a file meeting a folder is saved
-// as "name (2)". Only files whose name is taken by a different file wait, for one question
-// per task; everything else goes on meanwhile.
+// as "name (2)". Only files whose name is taken by a different file are asked about, in one
+// question per task; a chosen folder with such a file inside waits as a whole, so nothing goes
+// into it before the answer; everything else goes on meanwhile. Replaced files go to the
+// Trash where the target disk has one (design section 8).
 //
 // Files are written safely: into "<name>.duo-<random>.tmp" in the target folder, the size
 // checked, then renamed to the final name (Replace swaps it in only when it is complete).
@@ -91,7 +93,9 @@ public:
     // Nothing happens while it is active.
     void remove(quint64 id);
     // The answer to the task's question (design section 3). False (nothing changes) when no
-    // question waits, or a PerFile answer does not have one row per different file.
+    // question waits, a per-folder answer does not have one choice per folder, "Окремою
+    // папкою" is given for files chosen directly, or a PerFile answer does not have one row
+    // per different file.
     bool answer(quint64 id, const ConflictAnswer &answer);
 
     // changed() notifications so far (for tests and probes).

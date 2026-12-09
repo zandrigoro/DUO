@@ -79,6 +79,15 @@ bool pull(TransferTask &task)
     info.question = shared.question;
     info.problem = shared.problem;
     info.publishedNames = shared.publishedNames;
+    info.totalObjects = shared.totalObjects;
+    info.separateFolders = shared.separateFolders;
+    // The names behind "Подробиці" only once the task is over; until then the counts.
+    for (size_t g = 0; g < info.groups.size(); ++g) {
+        info.groups[g].files = shared.groups[g].files;
+        info.groups[g].folders = shared.groups[g].folders;
+        if (shared.finished)
+            info.groups[g].paths = shared.groups[g].paths;
+    }
     return true;
 }
 
@@ -137,6 +146,9 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.question.reset();
     info.problem.reset();
     info.publishedNames.clear();
+    info.totalObjects = 0;
+    info.groups = {};
+    info.separateFolders.clear();
     task.shared.reset();
     task.lastBytes = 0;
     task.runningMs = 0;
@@ -399,8 +411,19 @@ bool TransferQueue::answer(quint64 id, const ConflictAnswer &answer)
         TransferShared &shared = *task->shared;
         if (!shared.question || shared.answer.has_value())
             return false;
-        if (answer.outcome == ConflictOutcome::PerFile
-            && answer.perFile.size() != shared.question->files.size())
+        // One choice per folder, if any; "Окремою папкою" only for a folder that merges; the
+        // list needs one row per file.
+        const TransferQuestion &question = *shared.question;
+        if (!answer.perFolder.isEmpty() && answer.perFolder.size() != question.folders.size())
+            return false;
+        bool perFile = false;
+        for (qsizetype f = 0; f < question.folders.size(); ++f) {
+            const ConflictOutcome outcome = answer.outcomeOf(f);
+            if (outcome == ConflictOutcome::Separate && !question.folders[f].merged())
+                return false;
+            perFile = perFile || outcome == ConflictOutcome::PerFile;
+        }
+        if (perFile && answer.perFile.size() != question.files.size())
             return false;
         shared.answer = answer;
         shared.question.reset(); // answered: the card goes at once, the task goes on

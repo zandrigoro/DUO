@@ -42,4 +42,12 @@ bool removeFile(const QString &path, QString *detail);
 // folder still cannot go).
 bool removeFolder(const QString &path, QString *detail);
 
+// The disk of the existing folder `folder` has a Trash that QFile::moveToTrash can use
+// (Windows: a fixed disk, not a removable or network one; macOS: a local volume; Linux: the
+// home Trash on that device, or a top-level ".Trash-<uid>" that can be made).
+bool hasTrash(const QString &folder);
+// `path` is a pipe, socket or device (lstat: not a regular file, folder or link), which is
+// never opened. Windows: always false.
+bool isSpecialFile(const QString &path);
+
 } // namespace duo::core::platform::transfer_os

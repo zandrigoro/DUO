@@ -319,4 +319,19 @@ bool removeFolder(const QString &path, QString *detail)
     return false;
 }
 
+bool hasTrash(const QString &folder)
+{
+    // The Recycle Bin is on fixed disks; removable disks and network shares have none, and the
+    // shell would delete the file for good there.
+    wchar_t root[MAX_PATH + 1] = {};
+    if (!GetVolumePathNameW(native(folder).c_str(), root, MAX_PATH))
+        return false;
+    return GetDriveTypeW(root) == DRIVE_FIXED;
+}
+
+bool isSpecialFile(const QString &)
+{
+    return false; // no pipes, sockets or devices among files on Windows
+}
+
 } // namespace duo::core::platform::transfer_os

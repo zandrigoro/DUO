@@ -10,6 +10,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <sys/mount.h>
+#include <sys/param.h>
+#endif
+
 namespace duo::core::platform::transfer_os {
 
 namespace {
@@ -115,6 +120,53 @@ bool removeFolder(const QString &path, QString *detail)
         return true;
     setDetail(detail);
     return false;
+}
+
+bool hasTrash(const QString &folder)
+{
+#if defined(__APPLE__)
+    // Local volumes have a Trash (the home one, or ".Trashes" on the volume); network
+    // volumes have none.
+    struct statfs info{};
+    if (::statfs(QFile::encodeName(folder).constData(), &info) != 0)
+        return false;
+    return (info.f_flags & MNT_LOCAL) != 0;
+#else
+    // The freedesktop.org Trash, as QFile::moveToTrash uses it: the home Trash for the home
+    // device; elsewhere "$topdir/.Trash/$uid" or "$topdir/.Trash-$uid", made when the top
+    // folder of the mount can be written.
+    struct stat target{};
+    if (::stat(QFile::encodeName(folder).constData(), &target) != 0)
+        return false;
+    struct stat home{};
+    if (::stat(QFile::encodeName(QDir::homePath()).constData(), &home) == 0
+        && home.st_dev == target.st_dev)
+        return true;
+    QString top = QDir::cleanPath(QFileInfo(folder).absoluteFilePath());
+    for (;;) {
+        const QString parent = QFileInfo(top).absolutePath();
+        struct stat up{};
+        if (parent == top || ::stat(QFile::encodeName(parent).constData(), &up) != 0
+            || up.st_dev != target.st_dev)
+            break;
+        top = parent;
+    }
+    const QString own = top + QStringLiteral("/.Trash-") + QString::number(::getuid());
+    if (QFileInfo(own).isDir())
+        return ::access(QFile::encodeName(own).constData(), W_OK) == 0;
+    const QString shared = top + QStringLiteral("/.Trash/") + QString::number(::getuid());
+    if (QFileInfo(shared).isDir())
+        return ::access(QFile::encodeName(shared).constData(), W_OK) == 0;
+    return ::access(QFile::encodeName(top).constData(), W_OK) == 0;
+#endif
+}
+
+bool isSpecialFile(const QString &path)
+{
+    struct stat info{};
+    if (::lstat(QFile::encodeName(path).constData(), &info) != 0)
+        return false;
+    return !S_ISREG(info.st_mode) && !S_ISDIR(info.st_mode) && !S_ISLNK(info.st_mode);
 }
 
 } // namespace duo::core::platform::transfer_os

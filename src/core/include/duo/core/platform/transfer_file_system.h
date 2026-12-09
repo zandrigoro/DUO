@@ -82,6 +82,13 @@ public:
     virtual bool removeFile(const QString &path, QString *detail) = 0;
     // Removes an empty folder.
     virtual bool removeFolder(const QString &path, QString *detail) = 0;
+    // The disk of the existing folder `folder` has a Trash (Recycle Bin), so a replaced file
+    // can go there (design section 8). False: a replaced file is deleted for good.
+    virtual bool hasTrash(const QString &folder) = 0;
+    // Moves the file or link `path` to the Trash of its disk.
+    virtual bool moveToTrash(const QString &path, QString *detail) = 0;
+    // `path` is a pipe, socket or device: never opened, never copied (020-fix-12).
+    virtual bool isSpecialFile(const QString &path) = 0;
 };
 
 // The local disks of this OS. Virtual, so tests can put a fake volume boundary or a fake free
@@ -107,6 +114,9 @@ public:
     bool replace(const QString &from, const QString &to, QString *detail) override;
     bool removeFile(const QString &path, QString *detail) override;
     bool removeFolder(const QString &path, QString *detail) override;
+    bool hasTrash(const QString &folder) override;
+    bool moveToTrash(const QString &path, QString *detail) override;
+    bool isSpecialFile(const QString &path) override;
 
 private:
     qint64 m_blockBytes;
