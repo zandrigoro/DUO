@@ -85,7 +85,12 @@ This is the Windows 8 detailed view, inside the panel. It is a scrolling list, n
 
 ## 7. Result line (status-bar block and finished row)
 Only the parts that apply, for example:
-- "Скопійовано 231 файл · 300 вже були"
+- "Скопійовано 231 файл · 300 файлів уже були"
 - "Переміщено 60 файлів · 7 залишилось у джерелі"
 - "Скопійовано 12 файлів і 2 папки · 3 збережено як «(2)»"
 - "Скопійовано 1 папку" (an empty folder; the line never says "0", 020-fix-11)
+- "1 папка вже була" (the same empty folder again)
+
+Every object the user chose is explained by some part of the line. The line never says only
+"nothing changed": when the program does not do what was asked, it says why (author, 2026-12-09).
+A folder that already existed is mentioned only if nothing new went into it (020-fix-12).
