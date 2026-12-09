@@ -1,6 +1,6 @@
 # 020-fix-10: macOS does not build
 
-Status: open
+Status: done
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Problem
