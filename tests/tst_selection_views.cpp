@@ -266,6 +266,29 @@ private slots:
         }
     }
 
+    // PgDn goes page by page to the end, PgUp back, and Shift takes all the way.
+    void pages_data() { bothViews(); }
+    void pages()
+    {
+        SHOW(s);
+        int presses = 0;
+        for (int before = -1; s.current() != before; ++presses) {
+            before = s.current();
+            s.key(Qt::Key_PageDown, kShift);
+            QVERIFY(s.view()->viewport()->rect().intersects(s.view()->visualRect(s.view()->currentIndex())));
+        }
+        // In the icons Qt stops at the first tile of the last line; End goes to the last tile.
+        QCOMPARE(s.centre(s.current()).y(), s.centre(kFiles - 1).y());
+        QCOMPARE(s.rows(), range(0, s.current()));
+        QVERIFY2(presses > 2 && presses < 12, qPrintable(QString::number(presses)));
+        for (int before = -1; s.current() != before;) {
+            before = s.current();
+            s.key(Qt::Key_PageUp);
+        }
+        QCOMPARE(s.current(), 0);
+        QCOMPARE(s.rows(), QStringLiteral("0"));
+    }
+
     void commands_data() { bothViews(); }
     void commands()
     {
