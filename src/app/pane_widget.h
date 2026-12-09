@@ -99,6 +99,7 @@ public:
     void openFolder(const QString &path) { openPath(path, OpenIn::CurrentTab); }
     // The folder shown in this pane (empty when it shows no folder that is ready).
     QString shownFolder() const;
+    QLabel *statusLabel() const { return m_status; }
     // The full names of the selected items, or of the focused one when nothing is selected
     // (task 020). Empty when the list is not ready.
     QStringList selectedNames() const;
@@ -129,6 +130,9 @@ protected:
 private:
     void refreshList();
     void selectWaitingNames();
+    void refreshStatus();
+    // At most ten times a second, however fast the selection changes (a rubber band).
+    void refreshStatusSoon();
     void startRenameAt(const QModelIndex &index);
     // The new name was given with Enter, or the edit was left (`leaving`).
     void renameTo(const QString &name, bool leaving);
@@ -207,6 +211,8 @@ private:
     IconListView *m_iconView = nullptr;
     QLabel *m_listMessage = nullptr;
     QLabel *m_status = nullptr;
+    QTimer m_statusPause; // since the last update for a changed selection
+    bool m_statusOutdated = false;
     RefreshButton *m_refreshButton = nullptr;
     ViewModeButton *m_viewModeButton = nullptr;
     QWidget *m_noticeBar = nullptr;

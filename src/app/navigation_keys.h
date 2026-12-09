@@ -22,11 +22,14 @@ enum class NavigationAction {
 // A key on the keyboard by its position, as each OS reports it with a key event, so a
 // shortcut works in every keyboard layout (Ctrl+L where that key types "д"). 0 = not used.
 // Windows: the virtual key code (the same for a letter position in Latin and Cyrillic
-// layouts); macOS: the kVK_ key code; Linux (xcb, Wayland): the XKB key code (evdev + 8).
+// layouts); macOS: the kVK_ key code (there 0 is the A key, so another value means "not used");
+// Linux (xcb, Wayland): the XKB key code (evdev + 8).
 struct PhysicalKey
 {
+    static constexpr quint32 kNoMacKey = 0xFFFF;
+
     quint32 windowsVirtualKey = 0;
-    quint32 macKeyCode = 0;
+    quint32 macKeyCode = kNoMacKey;
     quint32 xkbKeyCode = 0;
 };
 
@@ -125,5 +128,24 @@ const QList<FileKeyBinding> &fileKeyBindings();
 std::optional<FileAction> fileActionFor(const QKeyEvent &event);
 // The name of the command, translated ("Видалити назавжди").
 QString fileActionName(FileAction action);
+
+// The selection (task 023), in the list that has the keyboard.
+enum class SelectionAction {
+    Toggle, // Space: the focused item, then one row down
+    All,    // Ctrl+A
+    Invert, // Ctrl+Shift+A
+    Clear,  // Esc
+};
+
+struct SelectionKeyBinding
+{
+    SelectionAction action;
+    Qt::KeyboardModifiers modifiers;
+    Qt::Key key;
+    PhysicalKey physical;
+};
+
+const QList<SelectionKeyBinding> &selectionKeyBindings();
+std::optional<SelectionAction> selectionActionFor(const QKeyEvent &event);
 
 } // namespace duo::app

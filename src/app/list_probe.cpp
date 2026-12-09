@@ -4,8 +4,10 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFile>
 #include <QHeaderView>
+#include <QLabel>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -108,7 +110,9 @@ protected:
                 QTimer::singleShot(1000, this, [this] {
                     log("memory_point");
                     log("accessibility_active", QString::number(QAccessible::isActive()));
-                    if (m_tabsRun)
+                    if (qEnvironmentVariableIsSet("DUO_LIST_PROBE_SELECT"))
+                        QTimer::singleShot(1000, this, [this] { runSelection(); });
+                    else if (m_tabsRun)
                         QTimer::singleShot(1000, this, [this] { runTabSwitches(0); });
                     else if (m_refreshRun)
                         QTimer::singleShot(1000, this, [this] { runRefresh(); });
@@ -210,6 +214,70 @@ private:
                                   .arg(totalMs - m_tabClickMs, 0, 'f', 2)
                                   .arg(m_list.model()->rowCount()));
         QTimer::singleShot(700, this, [this] { runTabSwitches(m_tabStep + 1); });
+    }
+
+    // Task 023. A step: the key (or sort) and the repaint of the list and the status line.
+    void timeSelection(const char *label, const std::function<void()> &step)
+    {
+        QElapsedTimer pause;
+        pause.start();
+        while (pause.elapsed() < 400) // the status line is free to update at once
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        QElapsedTimer timer;
+        timer.start();
+        step();
+        const double stepMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        view()->viewport()->repaint();
+        m_pane->statusLabel()->repaint();
+        const double totalMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        log("select", QStringLiteral("%1 %2 total %3 step %4 paint %5 line %6")
+                          .arg(m_list.viewMode() == core::ViewMode::Icons ? QStringLiteral("icons")
+                                                                          : QStringLiteral("table"),
+                               QString::fromLatin1(label))
+                          .arg(totalMs, 0, 'f', 2)
+                          .arg(stepMs, 0, 'f', 2)
+                          .arg(totalMs - stepMs, 0, 'f', 2)
+                          .arg(m_pane->statusLabel()->text()));
+    }
+
+    void runSelection()
+    {
+        const auto key = [this](int code, Qt::KeyboardModifiers modifiers) {
+            return [this, code, modifiers] {
+                QKeyEvent press(QEvent::KeyPress, code, modifiers);
+                QCoreApplication::sendEvent(view(), &press);
+            };
+        };
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+        core::FileListModel *model = m_list.model();
+        for (int round = 0; round < 2; ++round) {
+            view()->setFocus();
+            timeSelection("ctrl-a", key(Qt::Key_A, Qt::ControlModifier));
+            timeSelection("invert-all", key(Qt::Key_A, ctrlShift));
+            timeSelection("space", key(Qt::Key_Space, Qt::NoModifier));
+            timeSelection("invert-one", key(Qt::Key_A, ctrlShift));
+            timeSelection("esc", key(Qt::Key_Escape, Qt::NoModifier));
+            QList<core::FileListModel::RowRun> everySecond;
+            for (int row = 0; row < model->rowCount(); row += 2)
+                everySecond.append({row, row});
+            timeSelection("every-second", [&] {
+                model->beginBand(false);
+                model->setBandRows(everySecond);
+                model->endBand();
+            });
+            timeSelection("invert-scattered", key(Qt::Key_A, ctrlShift));
+            timeSelection("sort-scattered", [this] { m_list.sortBy(core::FileListColumn::Name); });
+            timeSelection("page-down-scattered", key(Qt::Key_PageDown, Qt::ControlModifier));
+            m_pane->viewModeButton()->click();
+        }
+        if (qEnvironmentVariable("DUO_LIST_PROBE_SELECT") == QLatin1String("copy")) {
+            timeSelection("ctrl-a", key(Qt::Key_A, Qt::ControlModifier));
+            timeSelection("f5", key(Qt::Key_F5, Qt::NoModifier));
+            timeSelection("f5-again", key(Qt::Key_F5, Qt::NoModifier));
+        }
+        log("done");
+        // exit(), not quit(): quit() would ask about the running copy.
+        QTimer::singleShot(200, qApp, [] { QCoreApplication::exit(0); });
     }
 
     void runRefresh()

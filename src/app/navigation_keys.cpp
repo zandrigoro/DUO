@@ -32,7 +32,12 @@ bool samePhysicalKey(const PhysicalKey &physical, const QKeyEvent &event)
         return physical.windowsVirtualKey != 0
                && event.nativeVirtualKey() == physical.windowsVirtualKey;
     case PlatformOs::MacOS:
-        return physical.macKeyCode != 0 && event.nativeVirtualKey() == physical.macKeyCode;
+        // The A key has the code 0, which an event without native codes has too: for it the
+        // letter must be one of another alphabet (a Latin letter is found by its Qt key).
+        if (physical.macKeyCode == 0 && (event.key() <= 0xFF || event.key() >= Qt::Key_Escape))
+            return false;
+        return physical.macKeyCode != PhysicalKey::kNoMacKey
+               && event.nativeVirtualKey() == physical.macKeyCode;
     case PlatformOs::Linux:
         return physical.xkbKeyCode != 0 && event.nativeScanCode() == physical.xkbKeyCode;
     }
@@ -159,6 +164,30 @@ std::optional<FileAction> fileActionFor(const QKeyEvent &event)
 {
     const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
     for (const FileKeyBinding &binding : fileKeyBindings()) {
+        if (modifiers != binding.modifiers)
+            continue;
+        if (event.key() == binding.key || samePhysicalKey(binding.physical, event))
+            return binding.action;
+    }
+    return std::nullopt;
+}
+
+const QList<SelectionKeyBinding> &selectionKeyBindings()
+{
+    // A: Windows VK_A 0x41, macOS kVK_ANSI_A 0x00, XKB 38 (evdev KEY_A 30 + 8).
+    static const QList<SelectionKeyBinding> bindings{
+        {SelectionAction::Toggle, Qt::NoModifier, Qt::Key_Space, {}},
+        {SelectionAction::All, Qt::ControlModifier, Qt::Key_A, {0x41, 0x00, 38}},
+        {SelectionAction::Invert, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_A, {0x41, 0x00, 38}},
+        {SelectionAction::Clear, Qt::NoModifier, Qt::Key_Escape, {}},
+    };
+    return bindings;
+}
+
+std::optional<SelectionAction> selectionActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    for (const SelectionKeyBinding &binding : selectionKeyBindings()) {
         if (modifiers != binding.modifiers)
             continue;
         if (event.key() == binding.key || samePhysicalKey(binding.physical, event))

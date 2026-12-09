@@ -1,4 +1,5 @@
-// Task 022: the keys of delete, rename and new folder, also in the Ukrainian layout.
+// Tasks 022, 023: the keys of delete, rename, new folder and the selection, also in the
+// Ukrainian layout.
 
 #include <QKeyEvent>
 #include <QTest>
@@ -23,6 +24,8 @@ QKeyEvent press(int key, Qt::KeyboardModifiers modifiers, const PhysicalKey &at 
 
 constexpr int kCyrillicTe = 0x0422; // "Т": what the N key types in the Ukrainian layout
 const PhysicalKey kN{0x4E, 0x2D, 57};
+constexpr int kCyrillicEf = 0x0424; // "Ф": the A key
+const PhysicalKey kA{0x41, 0x00, 38};
 
 } // namespace
 
@@ -58,6 +61,31 @@ private slots:
         QVERIFY(!fileActionFor(press(kCyrillicTe, Qt::NoModifier, kN, QStringLiteral("т"))));
         // Another key with Ctrl+Shift (T reopens a tab) is not a new folder.
         QVERIFY(!fileActionFor(press(0x0415, ctrlShift, {0x54, 0x11, 28})));
+    }
+
+    void selectionKeys()
+    {
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+        QCOMPARE(selectionActionFor(press(Qt::Key_Space, Qt::NoModifier)), SelectionAction::Toggle);
+        QCOMPARE(selectionActionFor(press(Qt::Key_Escape, Qt::NoModifier)), SelectionAction::Clear);
+        QCOMPARE(selectionActionFor(press(Qt::Key_A, Qt::ControlModifier, kA)), SelectionAction::All);
+        QCOMPARE(selectionActionFor(press(Qt::Key_A, ctrlShift, kA)), SelectionAction::Invert);
+        QCOMPARE(selectionActionFor(press(kCyrillicEf, Qt::ControlModifier, kA)), SelectionAction::All);
+        QCOMPARE(selectionActionFor(press(kCyrillicEf, ctrlShift, kA)), SelectionAction::Invert);
+        // Typed as text, and other keys (on macOS the A key has the code 0, as no code has).
+        QVERIFY(!selectionActionFor(press(Qt::Key_A, Qt::NoModifier, kA, QStringLiteral("a"))));
+        QVERIFY(!selectionActionFor(press(kCyrillicEf, Qt::NoModifier, kA, QStringLiteral("ф"))));
+        QVERIFY(!selectionActionFor(press(kCyrillicTe, ctrlShift, kN)));
+        QVERIFY(!selectionActionFor(QKeyEvent(QEvent::KeyPress, Qt::Key_Down, Qt::ControlModifier)));
+        QVERIFY(!selectionActionFor(QKeyEvent(QEvent::KeyPress, Qt::Key_B, Qt::ControlModifier)));
+        for (const SelectionKeyBinding &binding : selectionKeyBindings()) {
+            const QKeyEvent event = press(binding.key, binding.modifiers, binding.physical);
+            QCOMPARE(selectionActionFor(event), binding.action);
+            QVERIFY(!tabActionFor(event));
+            QVERIFY(!transferActionFor(event));
+            QVERIFY(!navigationActionFor(event));
+            QVERIFY(!fileActionFor(event));
+        }
     }
 
     // One catalog: every command has a key and a name; no key belongs to two commands.

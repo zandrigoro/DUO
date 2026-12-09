@@ -37,10 +37,13 @@
 #include "duo/core/window_metrics.h"
 #include "file_action_texts.h"
 #include "file_list_view.h"
+#include "icon_list_view.h"
 #include "main_window.h"
 #include "pane_widget.h"
 #include "rename_editor.h"
+#include "selection_texts.h"
 #include "status_message.h"
+#include "tab_bar.h"
 #include "transfer_texts.h"
 #include "transfer_windows.h"
 #include "transfers_panel.h"
@@ -256,6 +259,12 @@ private:
             renameScenes();
             newFolderScenes();
             deleteScenes();
+            m_queue.cancelAllAndWait();
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
+        if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("selection")) {
+            selectionScenes();
             m_queue.cancelAllAndWait();
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
             return;
@@ -870,6 +879,160 @@ private:
         wait(200);
     }
 
+    // ---- Task 023
+
+    core::FileListModel *rows() const { return static_cast<core::FileListModel *>(left()->listView()->model()); }
+    QString statusLine() const { return left()->statusLabel()->text(); }
+    // The line as it must be for what is selected now.
+    void checkStatusLine(const QString &what, int items, int folders)
+    {
+        wait(150); // ten updates a second
+        const core::FileListModel::Selection &selection = rows()->selection();
+        check(what, selection.items == items && selection.folders == folders
+                        && statusLine() == SelectionTexts::status(selection, rows()->rowCount())
+                        && left()->statusLabel()->toolTip() == SelectionTexts::toolTip(selection),
+              statusLine() + QStringLiteral(" | ") + left()->statusLabel()->toolTip());
+    }
+    void clickRow(int row, Qt::KeyboardModifiers modifiers = Qt::NoModifier, Qt::MouseButton button = Qt::LeftButton)
+    {
+        QWidget *to = left()->currentView()->viewport();
+        sendClick(to, left()->currentView()->visualRect(rows()->index(row, 0)).center(), modifiers, button);
+    }
+    void sendMouse(QEvent::Type type, const QPoint &at, Qt::MouseButtons buttons)
+    {
+        QWidget *to = left()->currentView()->viewport();
+        QMouseEvent event(type, at, to->mapToGlobal(QPointF(at)),
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(to, &event);
+    }
+
+    void selectionScenes()
+    {
+        const QString folder = path("Відпустка");
+        for (const char *name : {"Архів", "Море", "Гори"})
+            QDir().mkpath(QDir(folder).filePath(QString::fromUtf8(name)));
+        for (int i = 1; i <= 37; ++i)
+            writeTimed(QStringLiteral("%1/Знімок %2.jpg").arg(folder).arg(i), 300 * 1024 + i * 7000, newer());
+        writeTimed(QDir(folder).filePath(QStringLiteral("Море/хвиля.jpg")), 5000, newer());
+        m_state.setActivePane(core::PaneSide::Left);
+        left()->openFolder(folder);
+        left()->currentView()->setFocus();
+        waitFor([this] { return rows()->rowCount() == 40; });
+        const QString plain = statusLine();
+        check(QStringLiteral("opened: nothing selected, the line as before"),
+              rows()->selection().items == 0 && plain == PaneWidget::tr("%n object(s)", nullptr, 40), plain);
+        shoot(QStringLiteral("01-opened"));
+
+        // The mouse.
+        const int tabs = static_cast<int>(m_state.tabs(core::PaneSide::Left).size());
+        clickRow(2);
+        for (const int row : {1, 4, 5, 7})
+            clickRow(row, Qt::ControlModifier);
+        checkStatusLine(QStringLiteral("Ctrl+click: five, two of them folders"), 5, 2);
+        check(QStringLiteral("Ctrl+click on a folder opens no tab"),
+              static_cast<int>(m_state.tabs(core::PaneSide::Left).size()) == tabs);
+        shoot(QStringLiteral("02-table"));
+        clickRow(0, Qt::NoModifier, Qt::MiddleButton);
+        check(QStringLiteral("the middle button on a folder: a tab behind, the selection stays"),
+              static_cast<int>(m_state.tabs(core::PaneSide::Left).size()) == tabs + 1 && rows()->selection().items == 5);
+
+        // The icons show the same selection.
+        m_state.setActiveTabViewMode(core::PaneSide::Left, core::ViewMode::Icons);
+        wait(400);
+        checkStatusLine(QStringLiteral("icons: the same five"), 5, 2);
+        left()->currentView()->scrollToTop(); // all five in the picture
+        shoot(QStringLiteral("03-icons"));
+
+        // A rubber band from right of the tiles, for a second.
+        QWidget *viewport = left()->currentView()->viewport();
+        const QPoint from(viewport->width() - 3, 4);
+        check(QStringLiteral("icons: an empty place right of the tiles"), !left()->currentView()->indexAt(from).isValid());
+        sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton);
+        int updates = 0;
+        QString seen = statusLine();
+        QElapsedTimer clock;
+        clock.start();
+        for (int i = 0; clock.elapsed() < 1000; ++i) {
+            const double part = i % 2 ? 0.3 : 0.9;
+            sendMouse(QEvent::MouseMove, QPoint(int(from.x() * (1 - part)), int(viewport->height() * part)), Qt::LeftButton);
+            QCoreApplication::processEvents();
+            if (statusLine() != seen)
+                ++updates;
+            seen = statusLine();
+            QThread::msleep(7);
+        }
+        check(QStringLiteral("band: at most ten updates of the line in a second"), updates > 0 && updates <= 11,
+              QString::number(updates));
+        sendMouse(QEvent::MouseMove, QPoint(from.x() / 4, viewport->height() * 3 / 4), Qt::LeftButton);
+        wait(200);
+        save(QStringLiteral("04-band-780"), &m_window);
+        const int banded = rows()->selection().items;
+        sendMouse(QEvent::MouseButtonRelease, QPoint(from.x() / 4, viewport->height() * 3 / 4), Qt::NoButton);
+        checkStatusLine(QStringLiteral("band: what it took stays selected"), banded, rows()->selection().folders);
+        sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton);
+        sendMouse(QEvent::MouseButtonRelease, from, Qt::NoButton);
+        wait(150);
+        check(QStringLiteral("a click on an empty place clears"), rows()->selection().items == 0 && statusLine() == plain,
+              statusLine());
+        m_state.setActiveTabViewMode(core::PaneSide::Left, core::ViewMode::Table);
+        wait(300);
+
+        // The keys.
+        QWidget *list = left()->currentView();
+        sendKey(list, Qt::Key_A, Qt::ControlModifier);
+        checkStatusLine(QStringLiteral("Ctrl+A"), 40, 3);
+        shoot(QStringLiteral("05-all"));
+        sendKey(list, Qt::Key_Escape);
+        wait(150);
+        check(QStringLiteral("Esc clears"), rows()->selection().items == 0 && statusLine() == plain);
+
+        // F5: the three files and the folder are one task.
+        QDir().mkpath(path("Копія"));
+        m_window.pane(core::PaneSide::Right)->openFolder(path("Копія"));
+        wait(400);
+        clickRow(2); // "Море"
+        for (const int row : {3, 4, 5})
+            clickRow(row, Qt::ControlModifier);
+        sendKey(list, Qt::Key_F5);
+        check(QStringLiteral("F5: one task with four sources"),
+              m_queue.tasks().size() == 1 && m_queue.tasks().first().items.size() == 4);
+        waitFor([this] { return !m_queue.hasActiveTasks(); });
+        wait(600);
+        const auto *copied = static_cast<core::FileListModel *>(
+            m_window.pane(core::PaneSide::Right)->listView()->model());
+        check(QStringLiteral("F5: all four arrived and are selected there"),
+              copied->rowCount() == 4 && copied->selection().items == 4);
+        reset();
+
+        // F2 with several selected: the focused one; Esc belongs to the editor.
+        check(QStringLiteral("still four selected"), rows()->selection().items == 4);
+        sendKey(list, Qt::Key_F2);
+        wait(100);
+        check(QStringLiteral("F2: the focused one"),
+              left()->renameEditor() && left()->renameEditor()->originalName() == rows()->itemAt(5).name);
+        if (left()->renameEditor())
+            sendKey(left()->renameEditor(), Qt::Key_Escape);
+        wait(200);
+        check(QStringLiteral("Esc in the editor keeps the selection"), !left()->renameEditor() && rows()->selection().items == 4);
+
+        // Space on five rows, then Delete.
+        sendKey(list, Qt::Key_Escape);
+        for (int i = 0; i < 2; ++i)
+            sendKey(list, Qt::Key_Down, Qt::ControlModifier);
+        for (int i = 0; i < 5; ++i)
+            sendKey(list, Qt::Key_Space);
+        checkStatusLine(QStringLiteral("Space five times"), 5, 0);
+        shoot(QStringLiteral("06-space"));
+        sendKey(list, Qt::Key_Delete);
+        check(QStringLiteral("Delete: one task with five objects"),
+              m_queue.tasks().size() == 1 && m_queue.tasks().first().items.size() == 5);
+        waitFor([this] { return rows()->rowCount() == 35; });
+        wait(200);
+        check(QStringLiteral("Delete: five are gone, nothing is selected"),
+              rows()->rowCount() == 35 && rows()->selection().items == 0 && rows()->focusedRow() >= 0, statusLine());
+        reset();
+    }
+
     // ---- The steps
 
     // 50 photos into a folder that has 20 others with the same names.
@@ -943,12 +1106,13 @@ private:
     }
 
     void sendClick(QWidget *to) { sendClick(to, to->rect().center()); }
-    void sendClick(QWidget *to, const QPoint &at)
+    void sendClick(QWidget *to, const QPoint &at, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+                   Qt::MouseButton button = Qt::LeftButton)
     {
         const QPointF global = to->mapToGlobal(QPointF(at));
-        QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent press(QEvent::MouseButtonPress, at, global, button, button, modifiers);
         QCoreApplication::sendEvent(to, &press);
-        QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, global, button, Qt::NoButton, modifiers);
         QCoreApplication::sendEvent(to, &release);
     }
 

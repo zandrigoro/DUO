@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QSet>
 #include <QThread>
 
 namespace duo::core {
@@ -62,13 +63,15 @@ DeleteRequest FileActions::prepareDelete(const QString &folder, const QStringLis
     DeleteRequest request;
     if (folder.isEmpty())
         return request;
+    QSet<QString> seen;
     for (const QString &name : names) {
         if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")
             || name.contains(QLatin1Char('/')) || name.contains(QDir::separator()))
             continue;
         const QString path = QDir(folder).filePath(name);
-        if (request.paths.contains(path))
+        if (seen.contains(path))
             continue;
+        seen.insert(path);
         request.paths.append(path);
         ++(isRealFolder(QFileInfo(path)) ? request.folders : request.files);
     }

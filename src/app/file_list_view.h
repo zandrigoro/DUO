@@ -3,6 +3,7 @@
 #include <QTreeView>
 
 #include "duo/core/list/pane_list.h"
+#include "selecting_view.h"
 
 namespace duo::app {
 
@@ -10,7 +11,7 @@ class CellPixmapCache;
 class ColumnMenu;
 
 // The table view of one pane's list over the Core FileListModel. A flat QTreeView: uniform
-// row heights, no per-row widgets, no word wrap, single selection of whole rows. It shows the
+// row heights, no per-row widgets, no word wrap, whole rows selected (SelectingView). It shows the
 // columns of the active tab (which, in which order, how wide) from Core; a header click sorts
 // through Core; resizing and moving columns and the column menu go to Core.
 //
@@ -18,7 +19,7 @@ class ColumnMenu;
 // instead of 17 ms, scroll frames 6 ms instead of 7 ms, both far under the limits), but the
 // windows11 style draws a QTableView selection cell by cell, and QTableView moves by cells.
 // See reports/008.md.
-class FileListView : public QTreeView
+class FileListView : public SelectingView<QTreeView>
 {
     Q_OBJECT
 
@@ -38,26 +39,27 @@ public:
     // What a click on a column header does: sort by it, or reverse it (through Core).
     void sortByHeaderSection(int section);
 
-    // Puts the selection on the model's focused row and keeps it in view. Does nothing while
+    // Shows the model's selection and focused row and keeps that row in view. Does nothing while
     // the view is hidden (the icon view is shown): the pane calls it when it shows the table.
     void restoreFocus();
     // The place of the drawn name of row `index` in the viewport (task 022).
     QRect nameTextRect(const QModelIndex &index) const;
-    // After a refresh by difference: the current row follows the model's focused row, without
+    // After a refresh by difference: the selection and the current row follow the model, without
     // scrolling (the rows above may have changed; the view keeps its place).
     void followRefresh();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &option,
+                 const QModelIndex &index) const override;
+    QList<core::FileListModel::RowRun> rowsIn(const QRect &area) const override;
 
 private:
     void applyView();
     void updateMinimumWidths();
 
-    core::PaneList &m_list;
     CellPixmapCache *m_cellCache = nullptr; // see CellPixmapCache
     bool m_applyingView = false;
-    bool m_restoringFocus = false;
 };
 
 } // namespace duo::app

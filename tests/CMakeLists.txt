@@ -30,6 +30,22 @@ duo_add_test(tst_state)
 duo_add_test(tst_history)
 duo_add_test(tst_transfers)
 duo_add_test(tst_file_actions)
+duo_add_test(tst_selection)
+
+# The mouse and the keys of the selection in the two real views (task 023). The only test with
+# widgets; it needs no screen (Qt's "offscreen" platform).
+duo_add_test(tst_selection_views)
+target_sources(tst_selection_views PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/app/cell_pixmap_cache.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/column_menu.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/file_list_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/icon_list_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/list_icons.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/menu_check_style.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/navigation_keys.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/selection_look.cpp)
+target_include_directories(tst_selection_views PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_selection_views PRIVATE Qt6::Widgets)
 
 # The keys (task 022): App code that needs Qt Gui (key events) but no widgets.
 duo_add_test(tst_file_keys)
@@ -43,6 +59,7 @@ target_link_libraries(tst_file_keys PRIVATE Qt6::Gui)
 duo_add_test(tst_transfer_texts)
 target_sources(tst_transfer_texts PRIVATE
     ${PROJECT_SOURCE_DIR}/src/app/file_action_texts.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/selection_texts.cpp
     ${PROJECT_SOURCE_DIR}/src/app/transfer_texts.cpp)
 target_include_directories(tst_transfer_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 qt_add_lrelease(

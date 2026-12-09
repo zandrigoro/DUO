@@ -23,7 +23,9 @@
 #include "cell_pixmap_cache.h"
 #include "column_menu.h"
 #include "duo/core/list/file_list_columns.h"
+#include "duo/core/platform/platform_os.h"
 #include "list_icons.h"
+#include "selection_look.h"
 
 namespace duo::app {
 
@@ -210,8 +212,7 @@ private:
 } // namespace
 
 FileListView::FileListView(core::PaneList &list, QWidget *parent)
-    : QTreeView(parent)
-    , m_list(list)
+    : SelectingView(list, core::ViewMode::Table, 0, parent)
 {
     FileListModel *model = m_list.model();
     model->setTexts({{tr("Name"), tr("Ext", "column: file name extension"), tr("Size"),
@@ -232,7 +233,6 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     setWordWrap(false);
     setTextElideMode(Qt::ElideRight);
     setSelectionBehavior(QAbstractItemView::SelectRows);
-    setSelectionMode(QAbstractItemView::SingleSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     listIcons(); // see listIcons()
     m_cellCache = new CellPixmapCache(*this);
@@ -271,11 +271,7 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
                 applyView();
             });
         });
-    connect(selectionModel(), &QItemSelectionModel::currentRowChanged, this,
-            [this](const QModelIndex &current) {
-                if (!m_restoringFocus)
-                    m_list.model()->setFocusedRow(current.isValid() ? current.row() : -1);
-            });
+    connectSelection();
     connect(model, &QAbstractItemModel::modelReset, this, &FileListView::restoreFocus);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
         if (m_list.viewMode() == core::ViewMode::Table)
@@ -397,6 +393,34 @@ void FileListView::resizeEvent(QResizeEvent *event)
     m_cellCache->viewResized();
 }
 
+void FileListView::drawRow(QPainter *painter, const QStyleOptionViewItem &option,
+                           const QModelIndex &index) const
+{
+    QStyleOptionViewItem row = option;
+    const bool selected = m_list.model()->isRowSelected(index.row());
+    row.state.setFlag(QStyle::State_Selected, selected);
+    const QRect cells(-horizontalOffset(), option.rect.top(), header()->length(), option.rect.height());
+    if (selected)
+        paintSelectedBack(painter, cells, palette());
+    QTreeView::drawRow(painter, row, index);
+    if (core::platform::currentOs() == core::platform::PlatformOs::MacOS && hasFocus()
+        && index.row() == currentIndex().row())
+        paintFocusFrame(painter, cells, palette());
+}
+
+QList<FileListModel::RowRun> FileListView::rowsIn(const QRect &area) const
+{
+    const int rows = m_list.model()->rowCount();
+    const int height = rows > 0 ? rowHeight(model()->index(0, 0)) : 0;
+    if (height <= 0 || area.left() >= header()->length() || area.right() < 0 || area.bottom() < 0)
+        return {};
+    const int first = std::max(area.top(), 0) / height;
+    const int last = std::min(area.bottom() / height, rows - 1);
+    if (first > last)
+        return {};
+    return {{first, last}};
+}
+
 void FileListView::sortByHeaderSection(int section)
 {
     m_list.sortBy(static_cast<FileListColumn>(section));
@@ -459,19 +483,7 @@ void FileListView::followRefresh()
 {
     if (m_list.viewMode() != core::ViewMode::Table)
         return;
-    const int row = m_list.model()->focusedRow();
-    if (row == currentIndex().row() && (row < 0 || selectionModel()->isRowSelected(row)))
-        return;
-    m_restoringFocus = true;
-    const bool scroll = hasAutoScroll();
-    setAutoScroll(false); // a new current row would scroll to it
-    if (row < 0)
-        selectionModel()->clearCurrentIndex();
-    else
-        selectionModel()->setCurrentIndex(model()->index(row, 0), QItemSelectionModel::ClearAndSelect
-                                                                       | QItemSelectionModel::Rows);
-    setAutoScroll(scroll);
-    m_restoringFocus = false;
+    withoutScrolling([this] { followSelection(); });
 }
 
 void FileListView::restoreFocus()
@@ -481,13 +493,9 @@ void FileListView::restoreFocus()
     if (m_list.viewMode() != core::ViewMode::Table)
         return;
     const int row = m_list.model()->focusedRow();
-    m_restoringFocus = true;
-    if (row < 0) {
-        selectionModel()->clearCurrentIndex();
-    } else {
+    followSelection();
+    if (row >= 0) {
         const QModelIndex index = model()->index(row, 0);
-        selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect
-                                                     | QItemSelectionModel::Rows);
         // Back on a tab: its own scroll position (once the rows are laid out).
         if (const std::optional<int> offset = m_list.takeScrollToRestore()) {
             executeDelayedItemsLayout();
@@ -497,7 +505,6 @@ void FileListView::restoreFocus()
                                      : QAbstractItemView::EnsureVisible);
         }
     }
-    m_restoringFocus = false;
 }
 
 } // namespace duo::app
