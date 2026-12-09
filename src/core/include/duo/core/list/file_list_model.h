@@ -101,6 +101,8 @@ QString formatAttributes(const ItemAttributes &attributes);
 // what the user did. Only shown items can be selected. It stays through a sort and a re-read of
 // the folder (items that are gone or hidden now drop out); another listing starts with nothing
 // selected. The list has no ".." row, so a parent folder can never be part of it.
+// An item that a plain click or an arrow came to is selected but not marked: Space marks it
+// and keeps it. Every other way the user selects marks, and Space takes a marked item off.
 class FileListModel : public QAbstractTableModel
 {
     Q_OBJECT
@@ -183,13 +185,15 @@ public:
     // The row gets the focus too. The anchor of the ranges is the last row of Only or Toggle,
     // at first the focused row.
     void selectRow(int row, SelectMode mode);
-    // Space: adds or removes the focused row and moves the focus one row down.
+    // Space: marks the focused row, or takes it off when it was marked already, and moves the
+    // focus one row down.
     void toggleFocusedRow();
     void selectAllRows();
     void invertSelection();
     void clearSelection();
     // Selects the shown items with these names (NFC, with the given case rule) and no others,
-    // the first one focused. Returns how many there are; with none nothing changes.
+    // the first one focused. Returns how many there are; with none nothing changes. DUO does
+    // this, not the user: they are not marked.
     int selectNames(const QStringList &names, Qt::CaseSensitivity nameCase);
     // The rubber band: while it is drawn, the rows it touches are selected, with
     // `keepSelection` together with what was selected before.
@@ -236,6 +240,10 @@ private:
     SortState m_sort;
     bool m_showHidden = false;
     int m_focusedItem = -1; // item index, not row
+    // The flags of m_selected; everything but kNotSelected is selected.
+    static constexpr char kNotSelected = 0;
+    static constexpr char kCursorOnly = 1; // a plain click or an arrow came to it
+    static constexpr char kMarked = 2;     // by the user: Space, Ctrl, Shift, all, invert, band
     std::vector<char> m_selected; // one flag per item of m_listing
     Selection m_selection;
     int m_anchorItem = -1;

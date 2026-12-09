@@ -202,6 +202,75 @@ private slots:
         QCOMPARE(selected(model), QStringLiteral("Dabcd"));
     }
 
+    // A plain click, an arrow or DUO itself only comes to an item: Space marks it and keeps it.
+    void spaceKeepsWhatWasNotMarked()
+    {
+        FileListModel model;
+        show(model, items());
+        model.selectRow(1, Mode::Only);
+        for (int i = 0; i < 5; ++i)
+            model.toggleFocusedRow();
+        QCOMPARE(selected(model), QStringLiteral("abcde"));
+        QCOMPARE(model.selection().items, 5);
+
+        // Not marked by a Ctrl+click on another item, nor by a sort or a refresh.
+        model.selectRow(1, Mode::Only);
+        model.selectRow(3, Mode::Toggle);
+        model.setSort({fileListColumnId(FileListColumn::Size), SortDirection::Ascending});
+        model.setSort({fileListColumnId(FileListColumn::Name), SortDirection::Ascending});
+        refresh(model, items());
+        model.setFocusedRow(1);
+        model.toggleFocusedRow();
+        QCOMPARE(selected(model), QStringLiteral("ac"));
+        // Now it is marked, and stays so.
+        model.setSort({fileListColumnId(FileListColumn::Size), SortDirection::Ascending});
+        model.setSort({fileListColumnId(FileListColumn::Name), SortDirection::Ascending});
+        refresh(model, items());
+        model.setFocusedRow(1);
+        model.toggleFocusedRow();
+        QCOMPARE(selected(model), QStringLiteral("c"));
+
+        QCOMPARE(model.selectNames({QStringLiteral("b.txt"), QStringLiteral("c.txt")}, Qt::CaseSensitive), 2);
+        model.toggleFocusedRow();
+        QCOMPARE(selected(model), QStringLiteral("bc"));
+    }
+
+    void spaceTakesOffWhatWasMarked()
+    {
+        FileListModel model;
+        show(model, items());
+        const auto spaceOn = [&model](int row) {
+            model.setFocusedRow(row);
+            model.toggleFocusedRow();
+            return selected(model);
+        };
+        // Each time the item was clicked first: the mark that comes later counts.
+        model.selectRow(1, Mode::Only);
+        model.selectRow(3, Mode::Range);
+        QCOMPARE(spaceOn(1), QStringLiteral("bc"));
+        model.selectRow(1, Mode::Only);
+        model.selectRow(3, Mode::AddRange);
+        QCOMPARE(spaceOn(1), QStringLiteral("bc"));
+        model.selectRow(1, Mode::Only);
+        model.selectAllRows();
+        QCOMPARE(spaceOn(1), QStringLiteral("Dbcdef"));
+        model.selectRow(1, Mode::Only);
+        model.invertSelection();
+        QCOMPARE(spaceOn(2), QStringLiteral("Dcdef"));
+        model.selectRow(1, Mode::Only);
+        model.beginBand(true);
+        model.setBandRows({{1, 2}});
+        model.endBand();
+        QCOMPARE(spaceOn(1), QStringLiteral("b"));
+        // The band went over the clicked item and back: it is not marked.
+        model.selectRow(1, Mode::Only);
+        model.beginBand(true);
+        model.setBandRows({{1, 2}});
+        model.setBandRows({});
+        model.endBand();
+        QCOMPARE(spaceOn(1), QStringLiteral("a"));
+    }
+
     void allInvertClear()
     {
         FileListModel model;
