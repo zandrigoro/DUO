@@ -317,6 +317,61 @@ private slots:
         QCOMPARE(s.list.model()->selection().items, 1);
     }
 
+    // 023-fix-1: a plain click or an arrow puts the cursor on an item; it does not mark it.
+    void spaceAfterClick_data() { bothViews(); }
+    void spaceAfterClick()
+    {
+        SHOW(s);
+        s.click(2);
+        for (int i = 0; i < 5; ++i)
+            s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), range(2, 6));
+        QCOMPARE(s.current(), 7);
+
+        const int arrow = mode == ViewMode::Icons ? Qt::Key_Right : Qt::Key_Down;
+        s.click(2);
+        s.key(arrow);
+        QCOMPARE(s.current(), 3);
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), QStringLiteral("3"));
+        QCOMPARE(s.current(), 4);
+
+        // Marked by Space: Ctrl+arrow goes back to it, Space takes it off.
+        s.key(mode == ViewMode::Icons ? Qt::Key_Left : Qt::Key_Up, kCtrl);
+        QCOMPARE(s.current(), 3);
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), QString());
+        // By Ctrl+click.
+        s.click(1);
+        s.click(3, kCtrl);
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), QStringLiteral("1"));
+        // By Shift+click.
+        s.click(1);
+        s.click(3, kShift);
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), QStringLiteral("1 2"));
+        // By Ctrl+A and by inverting, also the clicked one.
+        s.click(0);
+        s.key(Qt::Key_A, kCtrl);
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), range(1, kFiles - 1));
+        s.key(Qt::Key_Escape);
+        s.key(Qt::Key_A, kCtrl | kShift);
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.rows(), QStringLiteral("0 ") + range(2, kFiles - 1));
+        // By the band: the cursor is on the first item it took.
+        QWidget *viewport = s.view()->viewport();
+        const QPoint start(viewport->width() - 2, s.centre(0).y());
+        QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+        s.move(s.centre(0));
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, s.centre(0));
+        const int first = s.current();
+        QVERIFY(s.list.model()->isRowSelected(first));
+        s.key(Qt::Key_Space);
+        QVERIFY(!s.list.model()->isRowSelected(first));
+    }
+
     // The band starts on an empty place: in the table right of the columns, in the icons right of
     // the tiles.
     void rubberBand_data() { bothViews(); }

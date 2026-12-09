@@ -24,22 +24,22 @@ void FileListModel::selectRow(int row, SelectMode mode)
     m_focusedItem = item;
     switch (mode) {
     case SelectMode::Only:
-        std::fill(m_selected.begin(), m_selected.end(), char(0));
-        m_selected[flag] = 1;
+        std::fill(m_selected.begin(), m_selected.end(), kNotSelected);
+        m_selected[flag] = kCursorOnly;
         m_anchorItem = item;
         break;
     case SelectMode::Toggle:
-        m_selected[flag] = !m_selected[flag];
+        m_selected[flag] = m_selected[flag] ? kNotSelected : kMarked;
         m_anchorItem = item;
         break;
     case SelectMode::Range:
     case SelectMode::AddRange: {
         if (mode == SelectMode::Range)
-            std::fill(m_selected.begin(), m_selected.end(), char(0));
+            std::fill(m_selected.begin(), m_selected.end(), kNotSelected);
         const int anchor = rowOfItem(m_anchorItem);
         const auto [first, last] = std::minmax(anchor < 0 ? row : anchor, row);
         for (int r = first; r <= last; ++r)
-            m_selected[static_cast<std::size_t>(itemOfRow(r))] = 1;
+            m_selected[static_cast<std::size_t>(itemOfRow(r))] = kMarked;
         break;
     }
     }
@@ -53,7 +53,7 @@ void FileListModel::toggleFocusedRow()
     if (row < 0)
         return;
     const auto flag = static_cast<std::size_t>(itemOfRow(row));
-    m_selected[flag] = !m_selected[flag];
+    m_selected[flag] = m_selected[flag] == kMarked ? kNotSelected : kMarked;
     m_anchorItem = itemOfRow(row);
     m_focusedItem = itemOfRow(std::min(row + 1, rowCount() - 1));
     countSelection();
@@ -63,7 +63,7 @@ void FileListModel::toggleFocusedRow()
 void FileListModel::selectAllRows()
 {
     for (const int item : m_rows)
-        m_selected[static_cast<std::size_t>(item)] = 1;
+        m_selected[static_cast<std::size_t>(item)] = kMarked;
     countSelection();
     emit selectionChanged();
 }
@@ -72,7 +72,7 @@ void FileListModel::invertSelection()
 {
     for (const int item : m_rows) {
         char &flag = m_selected[static_cast<std::size_t>(item)];
-        flag = !flag;
+        flag = flag ? kNotSelected : kMarked;
     }
     countSelection();
     emit selectionChanged();
@@ -82,7 +82,7 @@ void FileListModel::clearSelection()
 {
     if (m_selection.items == 0)
         return;
-    std::fill(m_selected.begin(), m_selected.end(), char(0));
+    std::fill(m_selected.begin(), m_selected.end(), kNotSelected);
     countSelection();
     emit selectionChanged();
 }
@@ -104,9 +104,9 @@ int FileListModel::selectNames(const QStringList &names, Qt::CaseSensitivity nam
     }
     if (found.empty())
         return 0;
-    std::fill(m_selected.begin(), m_selected.end(), char(0));
+    std::fill(m_selected.begin(), m_selected.end(), kNotSelected);
     for (const int item : found)
-        m_selected[static_cast<std::size_t>(item)] = 1;
+        m_selected[static_cast<std::size_t>(item)] = kCursorOnly;
     m_focusedItem = m_anchorItem = found.front();
     countSelection();
     emit selectionChanged();
@@ -130,7 +130,7 @@ void FileListModel::setBandRows(const QList<RowRun> &runs)
     m_selected = m_bandBase;
     for (const RowRun &run : runs) {
         for (int row = std::max(run.first, 0); row <= std::min(run.second, rowCount() - 1); ++row)
-            m_selected[static_cast<std::size_t>(itemOfRow(row))] = 1;
+            m_selected[static_cast<std::size_t>(itemOfRow(row))] = kMarked;
     }
     countSelection();
     emit selectionChanged();
@@ -195,8 +195,10 @@ void FileListModel::keepShownSelected()
     std::vector<char> shown(static_cast<std::size_t>(m_listing.items.size()), 0);
     for (const int item : m_rows)
         shown[static_cast<std::size_t>(item)] = 1;
-    for (std::size_t i = 0; i < m_selected.size(); ++i)
-        m_selected[i] = m_selected[i] && shown[i];
+    for (std::size_t i = 0; i < m_selected.size(); ++i) {
+        if (!shown[i])
+            m_selected[i] = kNotSelected;
+    }
     if (m_anchorItem < 0 || !shown[static_cast<std::size_t>(m_anchorItem)])
         m_anchorItem = m_focusedItem;
     countSelection();
