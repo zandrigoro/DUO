@@ -25,10 +25,12 @@ CI on macOS is red, and the author answered your two questions and tested the br
    Same in the status bar line. Author: "не зрозуміло що не скопійовано, до чого це стосувалося?"
 6. Your question 2 (red for "ви пропустили"): with no dots it is the text colour only; the user's own choice
    ("ви пропустили", "ви скасували") is **not red**, normal text colour. Red only for real failures.
+7. **A failed row has "Закрити" next to "Повторити"** (author). It takes the row out of the panel and
+   clears the line in the status bar; nothing else changes on disk. Same size and look as "Повторити".
 
 ## Acceptance criteria
 1. Tests: failed row text contains the task's "what" and the reason; a failed task survives a later finished
-   task until the panel has been shown; skip / cancel results are not in the failure colour.
+   task until the panel has been shown; "Закрити" removes it; skip / cancel results are not in the failure colour.
 2. Probe: no dots; columns still aligned (0-1 px) at 780 px and wide; toggle colour orange only while waiting.
 3. Screenshots updated in `docs/screenshots/024/` for the changed scenes.
 4. CI green on Windows, Linux and macOS: 0 "error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP".
