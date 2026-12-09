@@ -35,6 +35,7 @@ struct TransferShared
     qint64 doneFiles = 0;
     qint64 doneBytes = 0;
     qint64 copiedFiles = 0;
+    qint64 copiedFolders = 0;
     qint64 alreadyThere = 0;
     qint64 savedAsNumbered = 0;
     qint64 keptExisting = 0;

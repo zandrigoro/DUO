@@ -1151,6 +1151,79 @@ private slots:
         QCOMPARE(QDir(m_source).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 2);
     }
 
+    // ---------------------------------------------------------------- folders in the result (020-fix-11)
+
+    // An empty folder is one folder, never "0": copied, moved across volumes, renamed on one.
+    void emptyFolderCountsAsOneFolder_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<bool>("otherVolume");
+        QTest::newRow("copy") << int(TransferKind::Copy) << false;
+        QTest::newRow("move on one volume") << int(TransferKind::Move) << false;
+        QTest::newRow("move across volumes") << int(TransferKind::Move) << true;
+    }
+    void emptyFolderCountsAsOneFolder()
+    {
+        QFETCH(int, kind);
+        QFETCH(bool, otherVolume);
+        if (otherVolume)
+            m_fs->otherVolume = QDir::cleanPath(m_target);
+        QVERIFY(QDir().mkpath(src(QStringLiteral("empty"))));
+        const quint64 id = m_queue->add(TransferKind(kind), {src(QStringLiteral("empty"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.copiedFiles, 0);
+        QCOMPARE(info.copiedFolders, 1);
+        QVERIFY(QFileInfo(dst(QStringLiteral("empty"))).isDir());
+        QCOMPARE(QFileInfo::exists(src(QStringLiteral("empty"))), kind == int(TransferKind::Copy));
+    }
+
+    // A tree of 3 folders and 5 files into an empty target: 5 files, 3 folders. A move on one
+    // volume renames the top folder only: 1 folder, its files not counted.
+    void treeCountsFilesAndNewFolders_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<bool>("otherVolume");
+        QTest::addColumn<int>("files");
+        QTest::addColumn<int>("folders");
+        QTest::newRow("copy") << int(TransferKind::Copy) << false << 5 << 3;
+        QTest::newRow("move across volumes") << int(TransferKind::Move) << true << 5 << 3;
+        QTest::newRow("move on one volume") << int(TransferKind::Move) << false << 0 << 1;
+    }
+    void treeCountsFilesAndNewFolders()
+    {
+        QFETCH(int, kind);
+        QFETCH(bool, otherVolume);
+        QFETCH(int, files);
+        QFETCH(int, folders);
+        if (otherVolume)
+            m_fs->otherVolume = QDir::cleanPath(m_target);
+        for (const char *name : {"tree/a.txt", "tree/b.txt", "tree/x/c.txt", "tree/x/y/d.txt", "tree/x/y/e.txt"})
+            QVERIFY(writeFile(src(QLatin1String(name)), name));
+        const quint64 id = m_queue->add(TransferKind(kind), {src(QStringLiteral("tree"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.copiedFiles, files);
+        QCOMPARE(info.copiedFolders, folders);
+        QCOMPARE(readFile(dst(QStringLiteral("tree/x/y/e.txt"))), QByteArray("tree/x/y/e.txt"));
+    }
+
+    // Into a target where the folders exist: they are merged, not new; the files count.
+    void mergedFoldersAreNotNew()
+    {
+        for (const char *name : {"tree/a.txt", "tree/x/c.txt", "tree/x/y/d.txt", "tree/x/z/f.txt"})
+            QVERIFY(writeFile(src(QLatin1String(name)), name));
+        QVERIFY(QDir().mkpath(dst(QStringLiteral("tree/x/y"))));
+        const quint64 id = m_queue->add(TransferKind::Copy, {src(QStringLiteral("tree"))}, m_target);
+        QCOMPARE(answerUntilDone(id, ConflictAnswer::all(ConflictOutcome::Incoming)), 0);
+        const TransferTaskInfo info = *m_queue->task(id);
+        QVERIFY(info.failures.isEmpty());
+        QCOMPARE(info.copiedFiles, 4);
+        QCOMPARE(info.copiedFolders, 1); // only "z" is new
+    }
+
     // ---------------------------------------------------------------- data safety (020-fix-9)
 
     // A1: the folder the files are in, reached under another path (a junction on Windows, a
@@ -1533,7 +1606,8 @@ private slots:
         QCOMPARE(m_fs->takeLog(), QStringList{QStringLiteral("publish:dir")});
         QCOMPARE(m_fs->copyCalls.load(), 0);
         QCOMPARE(m_queue->task(id)->totalFiles, 1);
-        QCOMPARE(m_queue->task(id)->copiedFiles, 1);
+        QCOMPARE(m_queue->task(id)->copiedFiles, 0);
+        QCOMPARE(m_queue->task(id)->copiedFolders, 1); // one folder renamed (020-fix-11)
         QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir"))));
     }
 
@@ -1584,7 +1658,9 @@ private slots:
         QVERIFY(info.failures.isEmpty());
         QCOMPARE(info.leftInSource, 2);
         QCOMPARE(info.keptExisting, 0);
-        QCOMPARE(info.copiedFiles, 2); // c.txt, and other/ (one rename) or other/d.txt
+        // c.txt, and other/: one renamed folder, or a new folder with other/d.txt (020-fix-11).
+        QCOMPARE(info.copiedFiles, acrossVolumes ? 2 : 1);
+        QCOMPARE(info.copiedFolders, 1);
         QCOMPARE(readFile(src(QStringLiteral("dir/a.txt"))), QByteArray("in-a"));
         QCOMPARE(readFile(src(QStringLiteral("dir/sub/b.txt"))), QByteArray("in-b"));
         QVERIFY(!QFileInfo::exists(src(QStringLiteral("dir/sub/c.txt"))));
@@ -1889,7 +1965,8 @@ private slots:
         QVERIFY(info.singleFolder);
         QVERIFY(info.countsObjects);
         QCOMPARE(info.totalFiles, 1);
-        QCOMPARE(info.copiedFiles, 1);
+        QCOMPARE(info.copiedFiles, 0);
+        QCOMPARE(info.copiedFolders, 1); // the folder, renamed (020-fix-11)
 
         // Two files moved: objects, not one folder.
         const quint64 files = m_queue->add(TransferKind::Move,

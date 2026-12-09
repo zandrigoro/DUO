@@ -473,8 +473,11 @@ void TransferWorker::renameNew(const QFileInfo &source, const QString &targetFol
 {
     setCurrent(source.absoluteFilePath());
     QString detail;
+    // A whole folder renamed counts as one folder; its files are not counted (020-fix-11).
+    // Asked before the rename: afterwards the source path is gone.
+    const bool folder = isRealFolder(source);
     if (m_fs->rename(source.absoluteFilePath(), QDir(targetFolder).filePath(name), &detail)) {
-        bump(&TransferShared::copiedFiles);
+        bump(folder ? &TransferShared::copiedFolders : &TransferShared::copiedFiles);
         published(name, depth);
         addDone(1, 0);
         return;
@@ -535,6 +538,7 @@ void TransferWorker::copyFolder(const QFileInfo &source, const QString &targetFo
         addDone(skipped.files, skipped.bytes);
         return;
     }
+    bump(&TransferShared::copiedFolders);
     if (depth == 0)
         published(name, depth);
     const Index empty; // a new folder: everything inside is new

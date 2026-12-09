@@ -163,6 +163,9 @@ struct TransferTaskInfo
     qint64 doneFiles = 0;   // handled: copied, skipped or failed
     qint64 doneBytes = 0;
     qint64 copiedFiles = 0; // published in the target (a move: moved)
+    // Folders made in the target (a copy, a move across volumes), or whole folders renamed
+    // (a move on one volume). A folder merged into an existing one is not counted (020-fix-11).
+    qint64 copiedFolders = 0;
     // The result line (design section 7).
     qint64 alreadyThere = 0;   // a copy: the same file was there already
     qint64 savedAsNumbered = 0; // saved as "name (2)": a type clash, or "Both"

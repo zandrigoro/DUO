@@ -68,6 +68,7 @@ bool pull(TransferTask &task)
     info.doneFiles = shared.doneFiles;
     info.doneBytes = shared.doneBytes;
     info.copiedFiles = shared.copiedFiles;
+    info.copiedFolders = shared.copiedFolders;
     info.alreadyThere = shared.alreadyThere;
     info.savedAsNumbered = shared.savedAsNumbered;
     info.keptExisting = shared.keptExisting;
@@ -128,7 +129,7 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.countsObjects = false;
     info.totalFiles = info.totalBytes = info.doneFiles = info.doneBytes = info.copiedFiles = 0;
     info.alreadyThere = info.savedAsNumbered = info.keptExisting = info.leftInSource = 0;
-    info.sameObject = 0;
+    info.sameObject = info.copiedFolders = 0;
     info.bytesPerSecond = 0;
     info.secondsLeft.reset();
     info.currentFile.clear();

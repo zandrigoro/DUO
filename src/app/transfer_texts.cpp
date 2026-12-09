@@ -43,6 +43,17 @@ int TransferTexts::percent(const core::TransferTaskInfo &task)
     return 100;
 }
 
+namespace {
+
+// What "done" and "cancelled" count: files; in a move on one volume objects, where a renamed
+// folder is one object (020-fix-11 counts it apart, as a folder).
+qint64 copiedObjects(const core::TransferTaskInfo &task)
+{
+    return task.copiedFiles + (task.countsObjects ? task.copiedFolders : 0);
+}
+
+} // namespace
+
 TransferTexts::Unit TransferTexts::unit(const core::TransferTaskInfo &task, qint64 count)
 {
     // While counting, and in a move on one volume, the number is of the objects chosen (or
@@ -113,7 +124,7 @@ QString TransferTexts::progress(const core::TransferTaskInfo &task)
         return task.problem ? problem(*task.problem) : QString();
     case TransferState::Done:
     {
-        const int copied = static_cast<int>(task.copiedFiles);
+        const int copied = static_cast<int>(copiedObjects(task));
         switch (unit(task, copied)) {
         case Unit::Files:
             return tr("Done: %n file(s)", nullptr, copied);
@@ -127,11 +138,11 @@ QString TransferTexts::progress(const core::TransferTaskInfo &task)
     case TransferState::Cancelled:
         switch (counted) {
         case Unit::Files:
-            return tr("Cancelled: %1 of %n file(s)", nullptr, total).arg(task.copiedFiles);
+            return tr("Cancelled: %1 of %n file(s)", nullptr, total).arg(copiedObjects(task));
         case Unit::Objects:
-            return tr("Cancelled: %1 of %n object(s)", nullptr, total).arg(task.copiedFiles);
+            return tr("Cancelled: %1 of %n object(s)", nullptr, total).arg(copiedObjects(task));
         case Unit::Folder:
-            return tr("Cancelled: %1 of %n folder(s)", nullptr, total).arg(task.copiedFiles);
+            return tr("Cancelled: %1 of %n folder(s)", nullptr, total).arg(copiedObjects(task));
         }
         return {};
     default:
@@ -246,11 +257,20 @@ QString TransferTexts::details(const core::TransferTaskInfo &task)
 
 QString TransferTexts::result(const core::TransferTaskInfo &task)
 {
-    // Only the parts that apply (design section 7): "Скопійовано 231 · 300 вже були".
+    // Only the parts that apply (design section 7): "Скопійовано 12 файлів і 2 папки · 300 вже
+    // були". Never "0" (020-fix-11).
     const bool copy = task.kind == core::TransferKind::Copy;
     QStringList parts;
+    QStringList what;
     if (task.copiedFiles > 0)
-        parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(task.copiedFiles);
+        what << tr("%n file(s)", "copied or moved: the result line", static_cast<int>(task.copiedFiles));
+    if (task.copiedFolders > 0)
+        what << tr("%n folder(s)", "copied or moved: the result line", static_cast<int>(task.copiedFolders));
+    if (!what.isEmpty()) {
+        const QString done = what.size() == 1 ? what.first()
+                                              : tr("%1 and %2", "files and folders").arg(what[0], what[1]);
+        parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(done);
+    }
     if (task.alreadyThere > 0)
         parts << tr("%n already there", nullptr, static_cast<int>(task.alreadyThere));
     if (task.savedAsNumbered > 0)
@@ -263,8 +283,8 @@ QString TransferTexts::result(const core::TransferTaskInfo &task)
                     static_cast<int>(task.leftInSource));
     if (task.sameObject > 0) // the source and the target are one object (020-fix-9)
         parts << tr("%n — the same file(s), nothing changed", nullptr, static_cast<int>(task.sameObject));
-    if (parts.isEmpty())
-        parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(0);
+    if (parts.isEmpty()) // nothing went: the failures say why, or nothing changed at all
+        return task.failures.isEmpty() ? tr("Nothing changed") : failedCount(task);
     return parts.join(QStringLiteral(" · "));
 }
 
