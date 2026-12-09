@@ -37,6 +37,23 @@ QSize tileSize(const QFontMetrics &metrics)
     return {width, height};
 }
 
+void setUpTile(QStyleOptionViewItem &tile, const QModelIndex &index)
+{
+    const bool folder = index.data(FileListModel::IsFolderRole).toBool();
+    tile.icon = folder ? listIcons().folder : listIcons().file;
+    tile.features |= QStyleOptionViewItem::HasDisplay | QStyleOptionViewItem::HasDecoration
+                     | QStyleOptionViewItem::WrapText;
+    tile.decorationSize = QSize(kIconSize, kIconSize);
+    tile.decorationPosition = QStyleOptionViewItem::Top;
+    tile.decorationAlignment = Qt::AlignHCenter | Qt::AlignTop;
+    tile.displayAlignment = Qt::AlignHCenter | Qt::AlignTop;
+    tile.textElideMode = Qt::ElideNone; // tileText() has elided already
+    tile.viewItemPosition = QStyleOptionViewItem::OnlyOne;
+    // A tile has no Ext column: the whole name with its extension.
+    tile.text = tileText(index.data(FileListModel::FullNameRole).toString(), tile.font,
+                         tileTextWidth(tile.fontMetrics));
+}
+
 // Draws a tile through the style, as the table draws its rows (selection and hover look the
 // same in both views, in Light and Dark): the icon on top, the two-line name under it.
 // Through the cell picture cache (a window resize repaints all tiles in every frame).
@@ -60,18 +77,7 @@ public:
         m_cache.paint(painter, option, index, [&](QPainter *target) {
             QStyleOptionViewItem tile = option;
             initStyleOption(&tile, index);
-            const bool folder = index.data(FileListModel::IsFolderRole).toBool();
-            tile.icon = folder ? listIcons().folder : listIcons().file;
-            tile.features |= QStyleOptionViewItem::HasDecoration | QStyleOptionViewItem::WrapText;
-            tile.decorationSize = QSize(kIconSize, kIconSize);
-            tile.decorationPosition = QStyleOptionViewItem::Top;
-            tile.decorationAlignment = Qt::AlignHCenter | Qt::AlignTop;
-            tile.displayAlignment = Qt::AlignHCenter | Qt::AlignTop;
-            tile.textElideMode = Qt::ElideNone; // tileText() has elided already
-            tile.viewItemPosition = QStyleOptionViewItem::OnlyOne;
-            // A tile has no Ext column: the whole name with its extension.
-            tile.text = tileText(index.data(FileListModel::FullNameRole).toString(), tile.font,
-                                 tileTextWidth(tile.fontMetrics));
+            setUpTile(tile, index);
             const QWidget *widget = option.widget;
             QStyle *style = widget ? widget->style() : QApplication::style();
             style->drawControl(QStyle::CE_ItemViewItem, &tile, target, widget);
@@ -155,9 +161,17 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
 
 QRect IconListView::nameTextRect(const QModelIndex &index) const
 {
-    const QRect tile = visualRect(index);
-    const int top = tile.top() + kTilePadding + kIconSize + kTilePadding;
-    return {tile.left() + kTilePadding, top, tile.width() - 2 * kTilePadding, fontMetrics().lineSpacing() + 2};
+    QStyleOptionViewItem tile;
+    tile.initFrom(this);
+    tile.widget = this;
+    tile.font = font();
+    tile.fontMetrics = fontMetrics();
+    tile.rect = visualRect(index);
+    setUpTile(tile, index);
+    const QRect text = style()->subElementRect(QStyle::SE_ItemViewItemText, &tile, this);
+    const int lines = static_cast<int>(tile.text.count(QLatin1Char('\n'))) + 1;
+    return {tile.rect.left() + kTilePadding, text.top() - 1, tile.rect.width() - 2 * kTilePadding,
+            lines * fontMetrics().lineSpacing() + 2};
 }
 
 void IconListView::followRefresh()

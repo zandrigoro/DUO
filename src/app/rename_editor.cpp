@@ -9,6 +9,8 @@
 #include <QLabel>
 #include <QPainter>
 #include <QScrollBar>
+#include <QStyle>
+#include <QStyleOptionFrame>
 #include <QTreeView>
 
 #include <algorithm>
@@ -20,7 +22,6 @@ namespace duo::app {
 
 namespace {
 
-constexpr int kTextMargin = 3; // between the border and the text
 constexpr int kLineEditMargin = 2; // QLineEdit's own, before the text
 constexpr int kMinimumWidth = 120;
 
@@ -40,7 +41,6 @@ RenameEditor::RenameEditor(QAbstractItemView *view, const QModelIndex &index, co
     setFrame(false); // our own thin one: the style's needs more height than a row has
     setAutoFillBackground(true);
     setBackgroundRole(QPalette::Base);
-    setTextMargins(kTextMargin, 0, kTextMargin, 0);
     setFont(view->font());
     setText(name);
 
@@ -48,6 +48,7 @@ RenameEditor::RenameEditor(QAbstractItemView *view, const QModelIndex &index, co
     m_error->setObjectName(QStringLiteral("renameError"));
     m_error->setAutoFillBackground(true);
     m_error->setBackgroundRole(QPalette::Base);
+    m_error->setForegroundRole(QPalette::WindowText); // not the one that goes with Base
     m_error->setFrameShape(QFrame::StyledPanel);
     m_error->setMargin(2);
     m_error->setTextFormat(Qt::PlainText);
@@ -112,11 +113,17 @@ void RenameEditor::place()
     const QRect area = m_view->viewport()->rect();
     const QRect name = m_nameRect(m_index);
     const QFontMetrics metrics = fontMetrics();
-    const int text = metrics.horizontalAdvance(this->text()) + 2 * (kTextMargin + kLineEditMargin) + 4;
+    // Where the style and QLineEdit start the text: over the first letter of the drawn name.
+    QStyleOptionFrame option;
+    initStyleOption(&option);
+    option.rect = QRect(0, 0, kMinimumWidth, std::max(name.height(), metrics.height() + 2));
+    const int before =
+        std::max(0, style()->subElementRect(QStyle::SE_LineEditContents, &option, this).left()) + kLineEditMargin;
+    const int text = metrics.horizontalAdvance(this->text()) + 2 * before + 4;
     const int width = std::min(std::max({kMinimumWidth, name.width(), text}),
                                std::max(kMinimumWidth, area.width() - 4));
-    const int height = std::max(name.height(), metrics.height() + 2);
-    int x = m_centred ? name.center().x() - width / 2 : name.left() - kTextMargin - kLineEditMargin;
+    const int height = option.rect.height();
+    int x = m_centred ? name.center().x() - width / 2 : name.left() - before;
     x = std::clamp(x, 0, std::max(0, area.width() - width));
     setGeometry(x, name.top(), width, height);
 
@@ -171,7 +178,8 @@ bool RenameEditor::eventFilter(QObject *watched, QEvent *event)
 void RenameEditor::keyPressEvent(QKeyEvent *event)
 {
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-        if (error().isEmpty())
+        // Asked again: what the system refused a moment ago may work now.
+        if (text() == m_name || m_check(text()).isEmpty())
             emit submitted(text());
     } else if (event->key() == Qt::Key_Escape) {
         finish();

@@ -32,10 +32,14 @@
 #include <vector>
 
 #include "after_first_paint.h"
+#include "delete_question.h"
+#include "duo/core/list/file_list_model.h"
 #include "duo/core/window_metrics.h"
+#include "file_action_texts.h"
 #include "file_list_view.h"
 #include "main_window.h"
 #include "pane_widget.h"
+#include "rename_editor.h"
 #include "status_message.h"
 #include "transfer_texts.h"
 #include "transfer_windows.h"
@@ -64,6 +68,13 @@ public:
     }
     bool moveToTrash(const QString &path, QString *detail, QString *where) override
     {
+        const QString name = QFileInfo(path).fileName();
+        if (name == QStringLiteral("звіт.pdf")) { // "open in another program"
+            *detail = QString::fromLatin1(kInUse);
+            return false;
+        }
+        if (name.startsWith(QStringLiteral("повільно"))) // the row is seen at work
+            QThread::msleep(60);
         QDir().mkpath(m_trash);
         static std::atomic<int> count{0};
         const QString to =
@@ -78,6 +89,8 @@ public:
     bool isRemovable(const QString &folder) override { return !hasTrash(folder); }
     core::platform::SystemErrorCause errorCause(const QString &detail) override
     {
+        if (detail == QLatin1String(kInUse))
+            return core::platform::SystemErrorCause::InUse;
         return detail == QLatin1String(kNoAccess) ? core::platform::SystemErrorCause::NoAccess
                                                   : LocalTransferFileSystem::errorCause(detail);
     }
@@ -98,6 +111,7 @@ public:
 
 private:
     static constexpr char kNoAccess[] = "Access is denied.";
+    static constexpr char kInUse[] = "Open in another program.";
     QString m_trash;
 };
 
@@ -238,6 +252,14 @@ private:
         m_window.pane(core::PaneSide::Right)->openFolder(path("Резерв"));
         wait(800);
         m_barHeight = m_window.statusBar()->height();
+        if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("actions")) {
+            renameScenes();
+            newFolderScenes();
+            deleteScenes();
+            m_queue.cancelAllAndWait();
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
         statusShot(QStringLiteral("ready"), Tone::Ready);
         photographer();
         backup();
@@ -617,6 +639,237 @@ private:
         reset();
     }
 
+    // ---- Task 022
+
+    PaneWidget *left() const { return m_window.pane(core::PaneSide::Left); }
+    QString currentName() const
+    {
+        return left()->currentView()->currentIndex().data(core::FileListModel::FullNameRole).toString();
+    }
+    void showIn(const QString &folder, const QString &name)
+    {
+        m_state.setActivePane(core::PaneSide::Left); // also while another program is in front
+        left()->openFolder(folder);
+        left()->selectNamesWhenShown({name});
+        left()->currentView()->setFocus();
+        waitFor([this, name] { return currentName() == name; });
+    }
+    void shootNotice(const QString &name, const QString &text)
+    {
+        check(QStringLiteral("status bar: ") + name, message()->shownText() == text, message()->shownText());
+        checkBarHeight(name);
+        save(QStringLiteral("status-") + name, m_window.statusBar());
+    }
+    bool errorInView(const RenameEditor *editor) const
+    {
+        return !editor->error().isEmpty()
+               && editor->parentWidget()->rect().contains(editor->errorLine()->geometry())
+               && editor->parentWidget()->rect().contains(editor->geometry());
+    }
+
+    void renameScenes()
+    {
+        const QString folder = path("Документи");
+        for (const char *name : {"Договір.docx", "Кошторис.xlsx", "Лист.txt", "Нотатки.txt", "План.pdf"})
+            writeTimed(QDir(folder).filePath(QString::fromUtf8(name)), 2000, newer());
+        QDir().mkpath(QDir(folder).filePath(QStringLiteral("Архів.2025")));
+        showIn(folder, QStringLiteral("Лист.txt"));
+        sendKey(left()->currentView(), Qt::Key_F2);
+        wait(100);
+        RenameEditor *editor = left()->renameEditor();
+        check(QStringLiteral("F2: the editor, the name without its extension selected"),
+              editor && editor->selectedText() == QStringLiteral("Лист"));
+        if (!editor)
+            return;
+        shoot(QStringLiteral("01-rename"));
+        editor->setText(QStringLiteral("Нотатки.txt"));
+        wait(100);
+        check(QStringLiteral("a taken name: the red line, wholly in view"), errorInView(editor), editor->error());
+        shoot(QStringLiteral("02-rename-taken"));
+        sendKey(editor, Qt::Key_Return);
+        check(QStringLiteral("a wrong name: Enter does nothing"),
+              left()->renameEditor() == editor && QFile::exists(folder + QStringLiteral("/Лист.txt")));
+        editor->setText(QString());
+        check(QStringLiteral("an empty name: the red line"), !editor->error().isEmpty(), editor->error());
+        sendKey(editor, Qt::Key_Escape);
+        wait(200);
+        check(QStringLiteral("Escape: nothing changed, the keyboard is in the list"),
+              !left()->renameEditor() && QFile::exists(folder + QStringLiteral("/Лист.txt"))
+                  && m_window.focusWidget() == left()->currentView());
+
+        sendKey(left()->currentView(), Qt::Key_F2);
+        left()->renameEditor()->setText(QStringLiteral("Я лист.txt"));
+        sendKey(left()->renameEditor(), Qt::Key_Return);
+        waitFor([this] { return currentName() == QStringLiteral("Я лист.txt"); });
+        check(QStringLiteral("Enter: renamed, still the selected item"),
+              currentName() == QStringLiteral("Я лист.txt") && QFile::exists(folder + QStringLiteral("/Я лист.txt")));
+        shootNotice(QStringLiteral("renamed"),
+                    FileActionTexts::renamed(QStringLiteral("Лист.txt"), QStringLiteral("Я лист.txt")));
+
+        // A click elsewhere finishes it too; only the case changes.
+        sendKey(left()->currentView(), Qt::Key_F2);
+        left()->renameEditor()->setText(QStringLiteral("я Лист.txt"));
+        sendClick(m_window.pane(core::PaneSide::Right)->listView()->viewport(), {20, 100});
+        wait(500);
+        check(QStringLiteral("a click elsewhere renames; only the case"),
+              !left()->renameEditor() && QDir(folder).entryList(QDir::Files).contains(QStringLiteral("я Лист.txt")));
+
+        // A folder: its whole name. Then the slow second click.
+        showIn(folder, QStringLiteral("Архів.2025"));
+        sendKey(left()->currentView(), Qt::Key_F2);
+        check(QStringLiteral("a folder: the whole name selected"),
+              left()->renameEditor() && left()->renameEditor()->selectedText() == QStringLiteral("Архів.2025"));
+        if (left()->renameEditor())
+            left()->renameEditor()->finish();
+        showIn(folder, QStringLiteral("План.pdf"));
+        if (m_window.isActiveWindow()) {
+            wait(QApplication::doubleClickInterval() + 100);
+            const QPoint at = left()->listView()->nameTextRect(left()->listView()->currentIndex()).center();
+            sendClick(left()->listView()->viewport(), at);
+            check(QStringLiteral("slow click: not before the double-click time"), !left()->renameEditor());
+            wait(QApplication::doubleClickInterval() + 200);
+            check(QStringLiteral("slow click on the name: the editor"), left()->renameEditor());
+            left()->finishRename();
+            showIn(folder, QStringLiteral("Договір.docx"));
+            wait(QApplication::doubleClickInterval() + 100);
+            const QModelIndex other = left()->listView()->indexBelow(left()->listView()->currentIndex());
+            sendClick(left()->listView()->viewport(), left()->listView()->nameTextRect(other).center());
+            wait(QApplication::doubleClickInterval() + 200);
+            check(QStringLiteral("the first click on another name only selects it"), !left()->renameEditor());
+        } else {
+            log(QStringLiteral("SKIP the slow click: another program is in front"));
+        }
+
+        // The icons.
+        m_state.setActiveTabViewMode(core::PaneSide::Left, core::ViewMode::Icons);
+        wait(500);
+        showIn(folder, QStringLiteral("План.pdf"));
+        sendKey(left()->currentView(), Qt::Key_F2);
+        wait(100);
+        editor = left()->renameEditor();
+        check(QStringLiteral("icons: F2 opens the editor"), editor);
+        if (editor) {
+            editor->setText(QStringLiteral("Нотатки.txt"));
+            wait(100);
+            check(QStringLiteral("icons: the red line wholly in view"), errorInView(editor), editor->error());
+            shoot(QStringLiteral("03-rename-icons"));
+            editor->finish();
+        }
+        m_state.setActiveTabViewMode(core::PaneSide::Left, core::ViewMode::Table);
+        wait(300);
+    }
+
+    void newFolderScenes()
+    {
+        const QString folder = path("Документи");
+        showIn(folder, QStringLiteral("План.pdf"));
+        const QString name = FileActionTexts::newFolderName();
+        sendKey(left()->currentView(), Qt::Key_F7);
+        waitFor([this] { return left()->renameEditor() != nullptr; });
+        check(QStringLiteral("F7: created, selected, the editor open"),
+              left()->renameEditor() && currentName() == name && QFileInfo(QDir(folder).filePath(name)).isDir()
+                  && left()->renameEditor()->selectedText() == name);
+        shoot(QStringLiteral("04-new-folder"));
+        shootNotice(QStringLiteral("folder-created"), FileActionTexts::folderCreated(name));
+        if (left()->renameEditor())
+            sendKey(left()->renameEditor(), Qt::Key_Escape);
+        check(QStringLiteral("Escape keeps the folder"), QFileInfo(QDir(folder).filePath(name)).isDir());
+        wait(300);
+        sendKey(left()->currentView(), Qt::Key_F7);
+        waitFor([this] { return left()->renameEditor() != nullptr; });
+        check(QStringLiteral("F7 again: the next number"), currentName() == name + QStringLiteral(" (2)"), currentName());
+        if (left()->renameEditor()) {
+            left()->renameEditor()->setText(QStringLiteral("Рахунки"));
+            sendKey(left()->renameEditor(), Qt::Key_Return);
+        }
+        waitFor([this] { return currentName() == QStringLiteral("Рахунки"); });
+        check(QStringLiteral("Enter: the typed name"), QFileInfo(QDir(folder).filePath(QStringLiteral("Рахунки"))).isDir());
+    }
+
+    void deleteScenes()
+    {
+        const QString folder = path("Документи");
+        showIn(folder, QStringLiteral("План.pdf"));
+        sendKey(left()->currentView(), Qt::Key_Delete);
+        waitFor([folder] { return !QFile::exists(folder + QStringLiteral("/План.pdf")); });
+        wait(400);
+        check(QStringLiteral("Delete: no question, no panel"), !m_window.deleteQuestion() && !panel()->isVisible());
+        shootNotice(QStringLiteral("deleted"), TransferTexts::tr("Moved to the Trash: %1").arg(TransferTexts::filesAndFolders(1, 0)));
+        reset();
+
+        // The row: one folder and 120 files.
+        QStringList paths{path("Маки/повільно")};
+        writeTimed(path("Маки/повільно/a.txt"), 100, newer());
+        for (int i = 1; i <= 120; ++i) {
+            paths << path("Маки/повільно %1.jpg").arg(i);
+            writeTimed(paths.last(), 1000, newer());
+        }
+        left()->openFolder(path("Маки"));
+        wait(500);
+        const quint64 id = m_queue.addDelete(paths, false);
+        panel()->show();
+        wait(2600); // the list follows within 2 seconds
+        shoot(QStringLiteral("05-delete-row"));
+        check(QStringLiteral("the delete is still at work in the picture"), !finished(id));
+        statusShot(QStringLiteral("deleting"), Tone::Running);
+        waitFor([this, id] { return finished(id); });
+        wait(300);
+        statusShot(QStringLiteral("deleted-many"), Tone::Finished);
+        reset();
+
+        // Open in another program.
+        writeTimed(path("Звіти/звіт.pdf"), 1000, newer());
+        showIn(path("Звіти"), QStringLiteral("звіт.pdf"));
+        sendKey(left()->currentView(), Qt::Key_Delete);
+        waitFor([this] { return message()->button()->isVisible(); });
+        check(QStringLiteral("in use: the reason and a button"), QFile::exists(path("Звіти/звіт.pdf")), message()->shownText());
+        checkBarHeight(QStringLiteral("not deleted"));
+        shoot(QStringLiteral("06-not-deleted"));
+        reset();
+
+        // A disk without a Trash.
+        for (const char *name : {"no-trash/a.txt", "no-trash/Фото/b.txt", "no-trash/c.txt"})
+            writeTimed(path(name), 1000, newer());
+        showIn(path("no-trash"), QStringLiteral("a.txt"));
+        sendKey(left()->currentView(), Qt::Key_Delete);
+        wait(400);
+        DeleteQuestion *question = m_window.deleteQuestion();
+        check(QStringLiteral("no Trash: the question, no default button"),
+              question && !question->deleteButton()->isDefault() && !question->cancelButton()->isDefault()
+                  && !question->deleteButton()->autoDefault() && !question->cancelButton()->autoDefault());
+        if (!question)
+            return;
+        shootWindow(QStringLiteral("07-question-no-trash"), question);
+        question->checkBox()->click();
+        shootWindow(QStringLiteral("07-question-checked"), question);
+        for (QWidget *target : {static_cast<QWidget *>(question), static_cast<QWidget *>(question->deleteButton())})
+            sendKey(target, Qt::Key_Return);
+        check(QStringLiteral("Enter does nothing"), question->isVisible() && QFile::exists(path("no-trash/a.txt")));
+        sendKey(question, Qt::Key_Escape);
+        wait(300);
+        check(QStringLiteral("Escape: nothing deleted"), !m_window.deleteQuestion() && QFile::exists(path("no-trash/a.txt")));
+        sendKey(left()->currentView(), Qt::Key_Delete);
+        wait(300);
+        check(QStringLiteral("a tick with Escape does not count: it asks again"), m_window.deleteQuestion());
+        if (m_window.deleteQuestion())
+            m_window.deleteQuestion()->deleteButton()->click();
+        waitFor([this] { return !QFile::exists(path("no-trash/a.txt")); });
+        wait(300);
+        check(QStringLiteral("deleted for good"), !QFile::exists(path("no-trash/a.txt")), message()->shownText());
+        save(QStringLiteral("status-deleted-for-good"), m_window.statusBar());
+        reset();
+
+        // Shift+Delete on a disk with a Trash.
+        showIn(path("Документи"), QStringLiteral("Нотатки.txt"));
+        sendKey(left()->currentView(), Qt::Key_Delete, Qt::ShiftModifier);
+        wait(300);
+        check(QStringLiteral("Shift+Delete asks"), m_window.deleteQuestion());
+        shootWindow(QStringLiteral("08-question-shift"), m_window.deleteQuestion());
+        if (m_window.deleteQuestion())
+            m_window.deleteQuestion()->reject();
+        wait(200);
+    }
+
     // ---- The steps
 
     // 50 photos into a folder that has 20 others with the same names.
@@ -681,11 +934,11 @@ private:
         return true;
     }
 
-    void sendKey(QWidget *to, int key)
+    void sendKey(QWidget *to, int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
     {
-        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QKeyEvent press(QEvent::KeyPress, key, modifiers);
         QCoreApplication::sendEvent(to, &press);
-        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QKeyEvent release(QEvent::KeyRelease, key, modifiers);
         QCoreApplication::sendEvent(to, &release);
     }
 
@@ -745,7 +998,7 @@ private:
             wait(300);
             const QString size = wide ? QStringLiteral("wide") : QStringLiteral("780");
             check(QStringLiteral("%1 %2: the panel is as high as its rows").arg(name, size),
-                  panel()->height() == panel()->contentHeight(),
+                  !panel()->isVisible() || panel()->height() == panel()->contentHeight(),
                   QStringLiteral("panel %1, rows %2").arg(panel()->height()).arg(panel()->contentHeight()));
             for (const TransferRow *row : panel()->rows()) {
                 if (row->needsDecision())

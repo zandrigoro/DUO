@@ -452,7 +452,7 @@
     </message>
     <message>
         <location filename="../src/app/main_window.cpp" line="315"/>
-        <location filename="../src/app/transfer_probe.cpp" line="613"/>
+        <location filename="../src/app/transfer_probe.cpp" line="635"/>
         <source>This copy is already in the queue</source>
         <translation>Це копіювання вже в черзі</translation>
     </message>
@@ -1024,6 +1024,7 @@
         <translation>Видалено назавжди: %1</translation>
     </message>
     <message>
+        <location filename="../src/app/transfer_probe.cpp" line="797"/>
         <location filename="../src/app/transfer_texts.cpp" line="164"/>
         <source>Moved to the Trash: %1</source>
         <translation>Переміщено в Кошик: %1</translation>
