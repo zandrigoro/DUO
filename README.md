@@ -35,10 +35,11 @@ DUO is built around three things:
   - duplicate a tab to the other pane;
   - open folders in a background tab with Ctrl+click or the middle mouse button;
   - an "All tabs" list with search.
+- Copy (F5) and move (F6) through a transfer queue: progress, pause and cancel; safe writes through a temporary file; one clear question when files with the same names differ, with the outcome of each choice shown in numbers; replaced files go to the Recycle Bin; a short result line with details.
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - English and Ukrainian interface.
 
-The plan for the first release (file operations with a transfer queue, drag and drop, search,
+The plan for the first release (more file operations, drag and drop, search,
 a viewer, settings) is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Building
