@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QDateTime>
+#include <QString>
+
+#include "duo/core/platform/transfer_file_system.h"
+
+#include <optional>
+
+// The OS-specific part of LocalTransferFileSystem: one implementation per OS
+// (windows/windows_transfer_os.cpp, unix_transfer_os.cpp).
+namespace duo::core::platform::transfer_os {
+
+// Copies the file with the OS's own copy call when this OS has one (Windows: CopyFileEx,
+// which overlaps reading and writing, and copies the times and attributes too); `onBlock` is
+// called with each chunk and may block (pause) or return false (cancel). Empty: no such call
+// here, the caller copies block by block.
+std::optional<CopyResult> copyFileNative(const QString &source, const QString &target,
+                                         const CopyBlockCallback &onBlock);
+// Gives `target` the attributes of `source` (Windows: read-only, hidden, system, archive;
+// Linux, macOS: the permissions). Best effort.
+void copyAttributes(const QString &source, const QString &target);
+// Sets the modification time of the folder `path`. Best effort.
+void setFolderModificationTime(const QString &path, const QDateTime &time);
+// Creates a symbolic link at `link` pointing to `linkTarget` (as written in the source link).
+bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toFolder,
+                        QString *detail);
+// Windows: creates at `link` a junction to the folder `linkTarget`. Elsewhere: false.
+bool createJunction(const QString &linkTarget, const QString &link, QString *detail);
+// The identity of the existing `path`, links followed.
+std::optional<FileIdentity> fileIdentity(const QString &path);
+// `path` with links, junctions, alias drives and letter case resolved; empty when it does not
+// exist.
+QString realPath(const QString &path);
+// Renames `from` to `to` on one volume; never replaces: fails when `to` exists.
+bool renameNoReplace(const QString &from, const QString &to, QString *detail);
+// Renames the file `from` to `to`, replacing `to` in one step.
+bool replaceFile(const QString &from, const QString &to, QString *detail);
+// Removes a file or a symbolic link, also a read-only one.
+bool removeFile(const QString &path, QString *detail);
+// Removes an empty folder, also a read-only one (Windows: the attribute comes back when the
+// folder still cannot go).
+bool removeFolder(const QString &path, QString *detail);
+
+// The disk of the existing folder `folder` has a Trash that QFile::moveToTrash can use
+// (Windows: a fixed disk, not a removable or network one; macOS: a local volume; Linux: the
+// home Trash on that device, or a top-level ".Trash-<uid>" that can be made).
+bool hasTrash(const QString &folder);
+// `path` is a pipe, socket or device (lstat: not a regular file, folder or link), which is
+// never opened. Windows: always false.
+bool isSpecialFile(const QString &path);
+
+} // namespace duo::core::platform::transfer_os

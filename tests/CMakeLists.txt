@@ -28,3 +28,19 @@ duo_add_test(tst_refresh)
 duo_add_test(tst_tabs)
 duo_add_test(tst_state)
 duo_add_test(tst_history)
+duo_add_test(tst_transfers)
+
+# The result line texts (020-fix-11). TransferTexts is App code but uses Qt Core only (no
+# widgets), so this one test compiles that file with DUO Core, and embeds the real .qm files
+# so the English plural forms and the Ukrainian translation are checked as the app shows them.
+duo_add_test(tst_transfer_texts)
+target_sources(tst_transfer_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app/transfer_texts.cpp)
+target_include_directories(tst_transfer_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+qt_add_lrelease(
+    TS_FILES ${PROJECT_SOURCE_DIR}/translations/duo_uk.ts ${PROJECT_SOURCE_DIR}/translations/duo_en.ts
+    LRELEASE_TARGET tst_transfer_texts_lrelease
+    QM_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n
+    QM_FILES_OUTPUT_VARIABLE tst_transfer_texts_qm)
+add_dependencies(tst_transfer_texts tst_transfer_texts_lrelease)
+qt_add_resources(tst_transfer_texts "tst_transfer_texts_i18n"
+    PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n FILES ${tst_transfer_texts_qm})

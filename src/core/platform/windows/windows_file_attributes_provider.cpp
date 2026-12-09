@@ -28,7 +28,7 @@ std::optional<FileAttributes> WindowsFileAttributesProvider::attributes(const QS
     result.isReadOnly = (flags & FILE_ATTRIBUTE_READONLY) != 0;
     result.isSystem = (flags & FILE_ATTRIBUTE_SYSTEM) != 0;
     result.isArchive = (flags & FILE_ATTRIBUTE_ARCHIVE) != 0;
-    result.isSymbolicLink = info.isSymLink() || info.isJunction();
+    result.isSymbolicLink = info.isSymbolicLink() || info.isJunction(); // not a .lnk shortcut
     return result;
 }
 

@@ -41,8 +41,9 @@ struct KeyBinding
 };
 
 // The navigation shortcuts of a pane, in one table (the command catalog of C10 takes them
-// over): Alt+Left back, Alt+Right forward, Backspace up, Ctrl+L edit the address, Ctrl+R and
-// F5 refresh (task 015). An action may have several keys; the first is the one shown.
+// over): Alt+Left back, Alt+Right forward, Backspace up, Ctrl+L edit the address, Ctrl+R
+// refresh (task 015; F5 copies since task 020). An action may have several keys; the first is
+// the one shown.
 const QList<KeyBinding> &navigationKeyBindings();
 
 // The action of a key press, by the table; nothing when the press is not one of them.
@@ -85,5 +86,22 @@ const QList<TabKeyBinding> &tabKeyBindings();
 std::optional<TabAction> tabActionFor(const QKeyEvent &event);
 // The shortcut of a tab action as shown in a menu ("Ctrl+W").
 QString tabShortcutText(TabAction action);
+
+// What a transfer key does (task 020): the selection of the active pane into the folder of the
+// other pane. They work wherever the keyboard focus is in the window.
+enum class TransferAction {
+    CopyToOtherPane, // F5
+    MoveToOtherPane, // F6
+};
+
+struct TransferKeyBinding
+{
+    TransferAction action;
+    Qt::KeyboardModifiers modifiers;
+    Qt::Key key;
+};
+
+const QList<TransferKeyBinding> &transferKeyBindings();
+std::optional<TransferAction> transferActionFor(const QKeyEvent &event);
 
 } // namespace duo::app

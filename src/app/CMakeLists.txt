@@ -58,6 +58,15 @@ qt_add_executable(duo
     startup_probe.cpp
     state_probe.h
     state_probe.cpp
+    transfer_probe.h
+    transfer_probe.cpp
+    transfer_attention.h
+    transfer_status_button.h
+    transfer_status_button.cpp
+    transfer_texts.h
+    transfer_texts.cpp
+    transfers_panel.h
+    transfers_panel.cpp
     titlebar_fonts.h
     titlebar_fonts.cpp
     tree_button.h

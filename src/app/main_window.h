@@ -9,7 +9,9 @@
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/state/saved_state.h"
+#include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
+#include "navigation_keys.h"
 
 class QAction;
 class QBoxLayout;
@@ -20,6 +22,8 @@ class QPushButton;
 namespace duo::app {
 
 class PaneWidget;
+class TransferStatusButton;
+class TransfersPanel;
 
 // Main window shell: top bar, action bar, two panes, status bar (SPEC section 5).
 // It shows the Core window layout state and calls its operations; it keeps no copy of it.
@@ -30,7 +34,8 @@ class MainWindow : public QMainWindow
 public:
     MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
                core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
-               core::PaneTree &rightTree, core::HistoryStore &history, QWidget *parent = nullptr);
+               core::PaneTree &rightTree, core::HistoryStore &history,
+               core::TransferQueue &transfers, QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
     {
@@ -47,6 +52,13 @@ public:
 
     // A message in the window status bar for `ms` milliseconds.
     void showNotice(const QString &text, int ms = 15000);
+
+    // F5 / F6 (task 020): the selection of the active pane (or its focused item) into the
+    // folder of the other pane, as a task of the transfer queue. Nothing, with a short message,
+    // in one-pane mode or when both panes show the same folder.
+    void runTransfer(TransferAction action);
+    TransferStatusButton *transferButton() const { return m_transferButton; }
+    TransfersPanel *transfersPanel() const { return m_transfersPanel; }
 
 signals:
     // The window was moved, resized, maximized or restored.
@@ -74,6 +86,17 @@ private:
     void refresh();
     void applyTheme();
     void syncSettingsMenu();
+    void onTransfersChanged();
+    void onTransferFinished(quint64 id);
+    // The list opens by itself for a new decision and closes by itself, when the program
+    // opened it, once nothing in it needs attention (020-fix-5).
+    void followTransferAttention();
+    void showTransfersPanel(bool byProgram);
+    // The user hid the list: what it showed has been seen, so finished tasks leave it
+    // (failed, with failed objects, cancelled after publishing; 020-fix-7).
+    void transfersPanelHiddenByUser();
+    // The exit question while transfers run; true when the window may close.
+    bool confirmCloseWithTransfers();
 
     core::WindowLayoutState &m_state;
     core::ListSettings &m_listSettings;
@@ -82,6 +105,11 @@ private:
     core::PaneTree &m_leftTree;
     core::PaneTree &m_rightTree;
     core::HistoryStore &m_history;
+    core::TransferQueue &m_transfers;
+    TransferStatusButton *m_transferButton = nullptr;
+    TransfersPanel *m_transfersPanel = nullptr;
+    bool m_panelOpenedByProgram = false;
+    QString m_decisionOpenedFor; // the decision the list already opened for (or was hidden on)
     QPushButton *m_workspaceButton = nullptr;
     QPushButton *m_layoutButton = nullptr;
     QPushButton *m_onePaneButton = nullptr;

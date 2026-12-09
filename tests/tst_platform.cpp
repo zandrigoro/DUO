@@ -179,6 +179,24 @@ private slots:
         QVERIFY(attributes->isDirectory);
     }
 
+    // A Windows shortcut (.lnk) is an ordinary file, not a link (020-fix-4).
+    void shortcutIsNotALink()
+    {
+        if (!duo::tests::isWindows())
+            QSKIP("Shortcut files (.lnk) are a Windows thing");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("real")));
+        const QString shortcut = dir.filePath(QStringLiteral("real.lnk"));
+        QVERIFY(duo::tests::makeWindowsShortcut(dir.filePath(QStringLiteral("real")), shortcut));
+
+        const PlatformServices services = PlatformServices::createForCurrentOs();
+        const auto attributes = services.fileAttributes().attributes(shortcut);
+        QVERIFY(attributes.has_value());
+        QVERIFY(!attributes->isSymbolicLink);
+        QVERIFY(!attributes->isDirectory);
+    }
+
     void otherServicesAreExplicitStubs()
     {
         const PlatformServices services = PlatformServices::createForCurrentOs();

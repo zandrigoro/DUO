@@ -41,11 +41,11 @@ AddressField::AddressField(QWidget *parent)
 
 void AddressField::updateToolTip()
 {
-    // On the field and on the segments laid over it (a sibling: it does not pass the tooltip
-    // on to the field). The « button and the segments have no tooltip of their own.
-    const QString tip = !m_segments->isHidden() && m_segments->hiddenCount() > 0
-                            ? QDir::toNativeSeparators(m_path)
-                            : QString();
+    // The real path, always while the segments are shown ("C: › Users › AZ" is C:\Users\AZ;
+    // 020-fix-6), none in edit mode. On the field and on the segments laid over it (a sibling:
+    // it does not pass the tooltip on to the field). The « button and the segments have no
+    // tooltip of their own.
+    const QString tip = !m_segments->isHidden() ? QDir::toNativeSeparators(m_path) : QString();
     if (toolTip() != tip)
         setToolTip(tip);
     if (m_segments->toolTip() != tip)

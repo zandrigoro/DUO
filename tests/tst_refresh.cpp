@@ -418,13 +418,22 @@ private slots:
         QTRY_COMPARE(list.status(), PaneList::Status::Ready);
         const int readsBefore = list.readsStarted();
 
+        // The files are written first, then the hints come as one burst. Written in between,
+        // a slow disk (a CI runner: 7 s for 5000 files) stretches the "burst" past
+        // kMaxHintDelayMs, and a steady stream is read every kMaxHintDelayMs on purpose
+        // (aSteadyStreamOfHintsStillReads), so a third read would be right there (020-fix-8).
         constexpr int kFiles = 5000;
-        for (int i = 0; i < kFiles; ++i) {
+        for (int i = 0; i < kFiles; ++i)
             QVERIFY(writeFile(dir.filePath(QStringLiteral("f%1").arg(i))));
+        QElapsedTimer burst;
+        burst.start();
+        for (int i = 0; i < kFiles; ++i) {
             pane.watcher()->change();
             if (i % 500 == 0)
                 QCoreApplication::processEvents(); // hints come in several groups
         }
+        const qint64 burstMs = burst.elapsed();
+        QVERIFY2(burstMs < PaneList::kMaxHintDelayMs, qPrintable(QString::number(burstMs)));
         QTRY_COMPARE(list.model()->rowCount(), kFiles);
         // Quiet for a while: no read is left to come.
         QTest::qWait(3 * PaneList::kCoalesceMs);
