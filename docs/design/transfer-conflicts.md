@@ -1,6 +1,6 @@
 # Transfer conflicts: how DUO decides and asks
 
-Status: approved by the author (2026-12-08); revised 2026-12-09 after the "photographer" walk-through (sections 2, 3, 4, 7, 8). Replaces the conflict cards of task 020 and fixes 3–8.
+Status: approved by the author (2026-12-08); revised 2026-12-09. **Texts and layout: superseded by the approved mockup `docs/design/mockups/transfer-panel.dc.html` and task 021** (buttons are verbs: Пропустити / Замінити / Зберегти обидва / Замінити лише старіші / Окремою папкою). Behaviour below still holds; after the "photographer" walk-through (sections 2, 3, 4, 7, 8). Replaces the conflict cards of task 020 and fixes 3–8.
 
 ## Principles
 1. **Ask at most once per task**, before anything is overwritten. Never ask about something that loses nothing.
