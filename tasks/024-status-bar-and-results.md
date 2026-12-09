@@ -1,6 +1,6 @@
 # 024: Status bar, "why" in one line, and quieter panel (mockup v2)
 
-Status: open
+Status: done (PR #77, accepted 2026-12-10)
 Roadmap item: C6, polish of tasks 021 and 022 after the author's manual test (2026-12-09 evening).
 Depends on: 022 (PR #73, merged). Do it after 023 (selection) if 023 is still open; both touch the window
 bottom but not the same code.

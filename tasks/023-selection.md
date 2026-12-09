@@ -1,6 +1,6 @@
 # 023: Select several items
 
-Status: open
+Status: done (PR #76, accepted 2026-12-10)
 Roadmap item: C6 "base selection". Later: 024 Ctrl+Z / Ctrl+Y, 025 clipboard and "Copy as…".
 Depends on: 022 (PR #73)
 Branch: `task/023-selection`, new pull request.
