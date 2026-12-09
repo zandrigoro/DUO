@@ -1,6 +1,6 @@
 # 022: Delete to Trash, rename, new folder
 
-Status: open
+Status: done (PR #73, accepted 2026-12-09)
 Roadmap item: C6 (file operations), next part after 020/021. Later: 023 Ctrl+Z / Ctrl+Y, 024 clipboard and "Copy as…".
 Depends on: 021 (PR #71)
 Branch: `task/022-delete-rename-new-folder`, new pull request.
