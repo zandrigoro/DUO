@@ -1,0 +1,124 @@
+#pragma once
+
+#include "duo/core/actions/item_name.h"
+#include "duo/core/layout/window_layout_state.h"
+#include "duo/core/list/pane_list.h"
+#include "duo/core/platform/transfer_file_system.h"
+#include "duo/core/transfers/transfer_types.h"
+#include "duo/core/tree/pane_tree.h"
+
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QPointer>
+#include <QStringList>
+
+#include <memory>
+
+namespace duo::core {
+
+class TransferQueue;
+
+// What was done, kept for undo (task 023).
+struct FileActionRecord
+{
+    enum class Kind {
+        Delete,    // items: before -> its place in the Trash (empty: not known, or for good)
+        Rename,    // one item: the old path -> the new one
+        NewFolder, // one item: empty -> the new folder
+    };
+    Kind kind = Kind::Delete;
+    QList<DeletedItem> items;
+    bool forGood = false; // Delete: not to the Trash, so it cannot be undone
+};
+
+// What the Delete key is about to do. Nothing is deleted before FileActions::startDelete().
+struct DeleteRequest
+{
+    QStringList paths;
+    qint64 files = 0;
+    qint64 folders = 0;
+    bool forGood = false;  // asked with Shift, or the disk has no Trash
+    bool hasTrash = true;  // the disk has a Trash
+    bool withShift = false; // asked with Shift
+    bool ask = false;      // the question comes first (see FileActions)
+
+    bool isEmpty() const { return paths.isEmpty(); }
+};
+
+// The answer of rename() and createFolder().
+struct FileActionResult
+{
+    bool ok = false;
+    QString path;    // the object under its new name
+    NameCheck check; // the name is wrong; nothing was tried
+    platform::SystemErrorCause cause = platform::SystemErrorCause::Other; // the system refused
+    QString detail;  // its text
+};
+
+// Delete, rename, new folder (task 022): the actions behind the commands, for both panes.
+// Delete runs in the transfer queue; rename and new folder are done at once. The panes, the
+// trees and the tabs follow a renamed folder. Every finished action leaves a record.
+class FileActions : public QObject
+{
+    Q_OBJECT
+
+public:
+    static constexpr qsizetype kMaxRecords = 100;
+
+    // `queue` and `state` must outlive this object; `fs` is the queue's.
+    FileActions(std::shared_ptr<platform::TransferFileSystem> fs, TransferQueue &queue,
+                WindowLayoutState &state, QObject *parent = nullptr);
+
+    // The panes that follow, with their trees (nullptr: none).
+    void addPane(PaneList *list, PaneTree *tree);
+
+    // The question before deleting for good: on a disk without a Trash, and after
+    // Shift+Delete. Each has its own "do not ask again".
+    bool asksWithoutTrash() const { return m_askWithoutTrash; }
+    bool asksForGood() const { return m_askForGood; }
+    void setAsks(bool withoutTrash, bool forGood);
+
+    // `names` of the shown folder `folder`: what would be deleted. "..", the folder itself and
+    // anything that is not a name in it are left out.
+    DeleteRequest prepareDelete(const QString &folder, const QStringList &names, bool forGood);
+    // The user agreed, or request.ask is false. `doNotAskAgain` turns off the question that
+    // was asked. Returns the task's id, or 0 (nothing to delete, or the same task waits).
+    quint64 startDelete(const DeleteRequest &request, bool doNotAskAgain = false);
+
+    // The name `newName` for the existing object `path`, against its folder and disk.
+    NameCheck checkName(const QString &path, const QString &newName);
+    FileActionResult rename(const QString &path, const QString &newName);
+    // Creates `baseName` in `folder`, or "baseName (2)", "(3)"... when it is taken.
+    FileActionResult createFolder(const QString &folder, const QString &baseName);
+
+    const QList<FileActionRecord> &records() const { return m_records; } // oldest first
+
+signals:
+    void asksChanged();
+    void recordAdded();
+
+private:
+    void onTaskStarting(quint64 id);
+    void onTaskFinished(quint64 id);
+    void addRecord(FileActionRecord record);
+    // Nothing of DUO keeps these folders open (PaneList::setHeldFolders).
+    void hold(const QStringList &extra = {});
+
+    struct Pane
+    {
+        QPointer<PaneList> list;
+        QPointer<PaneTree> tree;
+    };
+
+    std::shared_ptr<platform::TransferFileSystem> m_fs;
+    TransferQueue &m_queue;
+    WindowLayoutState &m_state;
+    QList<Pane> m_panes;
+    QHash<quint64, QStringList> m_deleting; // started Delete tasks
+    QList<FileActionRecord> m_records;
+    bool m_askWithoutTrash = true;
+    bool m_askForGood = true;
+};
+
+} // namespace duo::core

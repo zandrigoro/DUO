@@ -33,7 +33,8 @@ std::optional<FileIdentity> fileIdentity(const QString &path);
 // `path` with links, junctions, alias drives and letter case resolved; empty when it does not
 // exist.
 QString realPath(const QString &path);
-// Renames `from` to `to` on one volume; never replaces: fails when `to` exists.
+// Renames `from` to `to` on one volume; never replaces: fails when `to` exists. A change of
+// letter case only works on disks that ignore case too.
 bool renameNoReplace(const QString &from, const QString &to, QString *detail);
 // Renames the file `from` to `to`, replacing `to` in one step.
 bool replaceFile(const QString &from, const QString &to, QString *detail);
@@ -50,6 +51,9 @@ bool hasTrash(const QString &folder);
 // The disk of `folder` is a removable one. Only Windows tells (there such a disk has no
 // Recycle Bin); Linux and macOS: false, removable disks have a Trash of their own.
 bool isRemovable(const QString &folder);
+// `path` itself may be moved or deleted now: not open in a program that does not share it
+// (Windows), and the rights are there. `detail`: why not.
+bool canRemove(const QString &path, QString *detail);
 // `path` is a pipe, socket or device (lstat: not a regular file, folder or link), which is
 // never opened. Windows: always false.
 bool isSpecialFile(const QString &path);

@@ -139,6 +139,13 @@ public:
     // matching path is used); invalid when there is none.
     QModelIndex indexForPath(const QString &path) const;
 
+    // DUO renamed the folder `from` to `to` (task 022): its node and those inside keep their
+    // branches and the selection under the new path; a re-read of the parent puts it in order.
+    void renameFolder(const QString &from, const QString &to);
+    // Folders that are being renamed or deleted: nodes at or inside them are not watched (on
+    // Windows an open watch stands in the way); afterwards they are watched and read again.
+    void setHeldFolders(const QStringList &paths);
+
     // No read running and no walk waiting.
     bool isIdle() const { return m_reads.empty() && m_walks.empty(); }
     // Number of reads started so far (tests).
@@ -195,6 +202,7 @@ private:
     // Watches the shown expanded nodes (see the class comment) and no others.
     void updateWatches();
     void onWatchHint(Node *node);
+    bool isHeld(const Node *node) const;
     void rereadHinted();
 
     void runWalks();
@@ -227,6 +235,7 @@ private:
     std::unordered_set<Node *> m_brokenWatches; // failed: watched anew after the next read
     std::unordered_set<Node *> m_hinted;        // to be read again
     QTimer m_hintTimer;
+    QStringList m_heldFolders;
 
     std::vector<Walk> m_walks;
     bool m_runningWalks = false;

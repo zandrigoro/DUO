@@ -36,6 +36,28 @@ std::vector<Target> TabHistory::backTargets() const
     return targets;
 }
 
+bool TabHistory::renameFolder(const QString &from, const QString &to)
+{
+    const TargetComparer &comparer = TargetComparer::standard();
+    bool any = false;
+    for (Target &entry : m_entries) {
+        if (const FolderTarget *folder = entry.as<FolderTarget>()) {
+            const QString path = comparer.renamedPath(folder->path, from, to);
+            if (path.isEmpty())
+                continue;
+            entry = FolderTarget{path};
+            any = true;
+        } else if (const SearchTarget *search = entry.as<SearchTarget>()) {
+            const QString path = comparer.renamedPath(search->rootPath, from, to);
+            if (path.isEmpty())
+                continue;
+            entry = SearchTarget{path, QString(search->query)};
+            any = true;
+        }
+    }
+    return any;
+}
+
 bool TabHistory::goForward()
 {
     if (!canGoForward())

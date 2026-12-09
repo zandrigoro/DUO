@@ -1,5 +1,6 @@
 #include "duo/core/platform/transfer_file_system.h"
 
+#include "duo/core/platform/platform_os.h"
 #include "transfer_os.h"
 
 #include <QDir>
@@ -173,16 +174,36 @@ bool LocalTransferFileSystem::hasTrash(const QString &folder)
     return transfer_os::hasTrash(folder);
 }
 
-bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail)
+bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail, QString *where)
 {
     // Qt's call is the system's own: the shell's recycle operation on Windows, NSFileManager
-    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux.
+    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux. On Windows Qt stops the
+    // operation when the shell would delete the file instead (too large, the bin is off).
     QFile file(path);
-    if (file.moveToTrash())
+    if (file.moveToTrash()) {
+        if (where) // the file now has its name in the Trash
+            *where = file.fileName() == path ? QString() : file.fileName();
         return true;
+    }
     if (detail)
         *detail = file.errorString();
     return false;
+}
+
+bool LocalTransferFileSystem::canRemove(const QString &path, QString *detail)
+{
+    return transfer_os::canRemove(path, detail);
+}
+
+NameRules LocalTransferFileSystem::nameRules(const QString &folder)
+{
+    if (currentOs() == PlatformOs::Windows)
+        return NameRules::Windows;
+    // FAT and exFAT (USB sticks, cards) refuse the same characters on Linux and macOS.
+    const QString type = fileSystemType(folder).toLower();
+    return type == QLatin1String("vfat") || type == QLatin1String("msdos") || type == QLatin1String("exfat")
+               ? NameRules::Windows
+               : NameRules::Unix;
 }
 
 bool LocalTransferFileSystem::isRemovable(const QString &folder)

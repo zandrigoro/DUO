@@ -7,8 +7,10 @@
 #include <QTest>
 #include <QTranslator>
 
+#include "file_action_texts.h"
 #include "transfer_texts.h"
 
+using duo::app::FileActionTexts;
 using duo::app::TransferTexts;
 using namespace duo::core;
 using Outcome = ConflictOutcome;
@@ -611,6 +613,146 @@ private slots:
         task.items.first().source = QStringLiteral("C:/%2/x");
         task.targetFolder = QStringLiteral("C:/%1");
         QCOMPARE(TransferTexts::row(task).what, QStringLiteral("1 папку, 50 файлів з «%2» у «%1»"));
+    }
+
+    // ---------------------------------------------------------------- delete (task 022)
+
+private:
+    static TransferTaskInfo deleting(qint64 files, qint64 folders, bool forGood = false)
+    {
+        TransferTaskInfo task = newTask(TransferKind::Delete, QStringLiteral("C:/Фото/Маки/a.jpg"),
+                                        QStringLiteral("C:/Фото/Маки"));
+        task.forGood = forGood;
+        task.fileCount = files;
+        task.folderCount = folders;
+        task.totalFiles = task.totalObjects = files + folders;
+        return task;
+    }
+    static TransferFailure stuck(const QString &path, platform::SystemErrorCause cause,
+                                 TransferErrorKind kind = TransferErrorKind::CannotTrash)
+    {
+        TransferFailure failure;
+        failure.item = {path, QStringLiteral("C:/Фото/Маки")};
+        failure.kind = kind;
+        failure.cause = cause;
+        return failure;
+    }
+
+private slots:
+    void deleteRows()
+    {
+        use("uk");
+        TransferTaskInfo task = deleting(120, 1);
+        task.doneFiles = 60;
+        TransferTexts::Row row = TransferTexts::row(task);
+        QCOMPARE(row.kind, QStringLiteral("Видалення"));
+        QCOMPARE(row.what, QStringLiteral("1 папку, 120 файлів з «Маки» у Кошик"));
+        QCOMPARE(row.percent, QStringLiteral("49%"));
+        QCOMPARE(TransferTexts::status({task}, 0).text, QStringLiteral("Видалення з «Маки»: 49%"));
+        task.forGood = true;
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("1 папку, 120 файлів з «Маки» назавжди"));
+        QVERIFY(TransferTexts::rowKinds().contains(row.kind));
+        use("en");
+        QCOMPARE(TransferTexts::row(deleting(120, 1)).what,
+                 QStringLiteral("1 folder, 120 files from “Маки” to the Trash"));
+    }
+
+    void deleteResults()
+    {
+        use("uk");
+        TransferTaskInfo task = deleting(3, 1);
+        task.state = TransferState::Done;
+        task.groups[size_t(ResultGroup::Done)].files = 3;
+        task.groups[size_t(ResultGroup::Done)].folders = 1;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Переміщено в Кошик: 3 файли і 1 папку"));
+        QVERIFY(!TransferTexts::hasDetails(task));
+        QCOMPARE(TransferTexts::row(task).kind, QStringLiteral("Видалено"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("4 з «Маки» у Кошик"));
+        task.forGood = true;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено назавжди: 3 файли і 1 папку"));
+        use("en");
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Deleted for good: 3 files and 1 folder"));
+        task.groups[size_t(ResultGroup::Done)].files = 0;
+        task.forGood = false;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Moved to the Trash: 1 folder"));
+    }
+
+    void deleteFailures()
+    {
+        use("uk");
+        TransferTaskInfo task = deleting(1, 0);
+        task.state = TransferState::Done;
+        task.groups[size_t(ResultGroup::Failed)].files = 1;
+        task.failures << stuck(QStringLiteral("C:/Фото/Маки/звіт.pdf"), platform::SystemErrorCause::InUse);
+        TransferTexts::Status status = TransferTexts::status({task}, 0);
+        QCOMPARE(status.text, QStringLiteral("Не видалено: «звіт.pdf» відкритий в іншій програмі"));
+        QCOMPARE(status.button, QStringLiteral("Переглянути"));
+        QCOMPARE(TransferTexts::row(task).kind, QStringLiteral("Не видалено"));
+        // The file in the way inside a folder is the one named.
+        task.failures.first().item.source = QStringLiteral("C:/Фото/Маки/Робота");
+        task.failures.first().stuck = QStringLiteral("C:/Фото/Маки/Робота/договір.docx");
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Не видалено: «договір.docx» відкритий в іншій програмі"));
+        // Some went, some did not.
+        task.groups[size_t(ResultGroup::Done)].files = 4;
+        task.totalObjects = 5;
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Переміщено в Кошик: 4 файли · Не видалено: «договір.docx» відкритий в іншій програмі"));
+        task.failures << stuck(QStringLiteral("C:/Фото/Маки/b"), platform::SystemErrorCause::NoAccess);
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Переміщено в Кошик: 4 файли · Не видалено: 1: зайнято іншою програмою, 1: немає доступу"));
+        for (const TransferErrorKind kind :
+             {TransferErrorKind::CannotTrash, TransferErrorKind::CannotDelete, TransferErrorKind::NoTrash}) {
+            QVERIFY(!TransferTexts::error(kind).isEmpty());
+            QVERIFY(!TransferTexts::shortReason(stuck(QString(), platform::SystemErrorCause::Other, kind)).isEmpty());
+        }
+        QCOMPARE(TransferTexts::groupTitle(task, ResultGroup::Done), QStringLiteral("Переміщено в Кошик"));
+        QCOMPARE(TransferTexts::groupTitle(task, ResultGroup::Cancelled), QStringLiteral("Не видалено: ви скасували"));
+    }
+
+    void deleteQuestions()
+    {
+        use("uk");
+        DeleteRequest request;
+        request.paths = {QStringLiteral("E:/a"), QStringLiteral("E:/b"), QStringLiteral("E:/c"), QStringLiteral("E:/d")};
+        request.files = 3;
+        request.folders = 1;
+        request.forGood = true;
+        request.hasTrash = false;
+        QCOMPARE(FileActionTexts::deleteQuestion(request),
+                 QStringLiteral("На «E:» немає Кошика. 3 файли і 1 папку буде <b>видалено назавжди</b>."));
+        request.paths = {QStringLiteral("/media/usb/R&D.txt")};
+        request.files = 1;
+        request.folders = 0;
+        QCOMPARE(FileActionTexts::deleteQuestion(request),
+                 QStringLiteral("На цьому диску немає Кошика. Файл «R&amp;D.txt» буде <b>видалено назавжди</b>."));
+        request.hasTrash = true;
+        request.withShift = true;
+        QCOMPARE(FileActionTexts::deleteQuestion(request),
+                 QStringLiteral("Файл «R&amp;D.txt» буде <b>видалено назавжди</b>. Це не можна скасувати."));
+    }
+
+    void renameAndNewFolder()
+    {
+        use("uk");
+        using enum NameProblem;
+        QCOMPARE(FileActionTexts::nameProblem({Taken}), QStringLiteral("Така назва вже є в цій папці"));
+        QCOMPARE(FileActionTexts::nameProblem({BadCharacter, QLatin1Char(':')}),
+                 QStringLiteral("Символ «:» не можна використати в назві на цьому диску"));
+        QCOMPARE(FileActionTexts::nameProblem({Empty}), QStringLiteral("Назва не може бути порожньою"));
+        QVERIFY(FileActionTexts::nameProblem({}).isEmpty());
+        for (const NameProblem problem : {Reserved, EndsWithDotOrSpace, TooLong})
+            QVERIFY(!FileActionTexts::nameProblem({problem}).isEmpty());
+        QCOMPARE(FileActionTexts::newFolderName(), QStringLiteral("Нова папка"));
+        QCOMPARE(FileActionTexts::renamed(QStringLiteral("a%2"), QStringLiteral("b")),
+                 QStringLiteral("Перейменовано: «a%2» → «b»"));
+        FileActionResult refused;
+        refused.cause = platform::SystemErrorCause::NoAccess;
+        QCOMPARE(FileActionTexts::folderNotCreated(QStringLiteral("C:/Windows"), refused),
+                 QStringLiteral("Папку не створено: немає доступу до «Windows»"));
+        refused.cause = platform::SystemErrorCause::InUse;
+        QCOMPARE(FileActionTexts::notRenamed(FileActionTexts::renameReason(QStringLiteral("a"), refused)),
+                 QStringLiteral("Не перейменовано: «a» відкритий в іншій програмі"));
     }
 };
 

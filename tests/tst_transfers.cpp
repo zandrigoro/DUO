@@ -117,11 +117,13 @@ public:
     // A fake Trash (a folder on the same disk), so the tests never fill the real one; `trash`
     // false: the disk has none (020-fix-12).
     bool hasTrash(const QString &) override { return trash.load(); }
-    bool moveToTrash(const QString &path, QString *detail) override
+    bool moveToTrash(const QString &path, QString *detail, QString *where) override
     {
         const QString name = QStringLiteral("%1-%2").arg(trashed.fetch_add(1)).arg(QFileInfo(path).fileName());
         const bool ok = !trashFolder.isEmpty()
                         && LocalTransferFileSystem::rename(path, QDir(trashFolder).filePath(name), detail);
+        if (ok && where)
+            *where = QDir(trashFolder).filePath(name);
         if (ok)
             note(QStringLiteral("trash:") + QFileInfo(path).fileName());
         return ok;
@@ -2585,7 +2587,7 @@ private slots:
         const QString path = dst(QStringLiteral("duo-trash-test-%1.txt").arg(QDateTime::currentMSecsSinceEpoch()));
         QVERIFY(writeFile(path, "to the Trash"));
         QString detail;
-        QVERIFY2(fs.moveToTrash(path, &detail), qPrintable(detail));
+        QVERIFY2(fs.moveToTrash(path, &detail, nullptr), qPrintable(detail));
         QVERIFY(!QFileInfo::exists(path));
     }
 

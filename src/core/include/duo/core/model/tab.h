@@ -38,6 +38,9 @@ public:
     bool goBack(qsizetype steps = 1);
     bool goForward();
 
+    // A folder was renamed: this tab and its history follow it (no history entry).
+    bool renameFolder(const QString &from, const QString &to) { return m_history.renameFolder(from, to); }
+
     // The target stays and the view state is not touched; only the mark changes.
     void markUnavailable(UnavailableReason reason);
     void markAvailable();

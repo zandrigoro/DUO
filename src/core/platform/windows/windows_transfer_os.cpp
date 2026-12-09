@@ -319,6 +319,22 @@ bool removeFolder(const QString &path, QString *detail)
     return false;
 }
 
+bool canRemove(const QString &path, QString *detail)
+{
+    // Asks for the right to delete and shares everything: refused when the rights are missing
+    // or a program has it open without sharing. The link itself, never its target.
+    const HANDLE handle = CreateFileW(native(path).c_str(), DELETE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                      OPEN_EXISTING,
+                                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        setDetail(detail);
+        return false;
+    }
+    CloseHandle(handle);
+    return true;
+}
+
 bool hasTrash(const QString &folder)
 {
     // The Recycle Bin is on fixed disks; removable disks and network shares have none, and the

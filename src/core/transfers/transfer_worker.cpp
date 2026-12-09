@@ -1,5 +1,6 @@
 #include "transfer_worker.h"
 
+#include "transfer_files.h"
 #include "duo/core/platform/path_case.h"
 #include "duo/core/transfers/transfer_names.h"
 
@@ -18,29 +19,8 @@ constexpr qint64 k4GiB = 4LL * 1024 * 1024 * 1024; // FAT32 holds files up to 4 
 constexpr QDir::Filters kAllEntries =
     QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
 
-// A Windows shortcut (.lnk) is an ordinary small file and is copied as one (020-fix-4). But
-// QFileInfo describes the shortcut's target: isDir(), exists(), size() and the times are the
-// target's. So the shortcut's own size and time are read from the open file.
-bool isLink(const QFileInfo &info)
-{
-    return info.isSymbolicLink() || info.isJunction();
-}
-
-bool isFolder(const QFileInfo &info)
-{
-    return info.isDir() && !info.isShortcut();
-}
-
-bool isRealFolder(const QFileInfo &info)
-{
-    return isFolder(info) && !isLink(info);
-}
-
-bool existsAt(const QFileInfo &info)
-{
-    return info.exists() || isLink(info) || info.isShortcut(); // a broken link still takes the name
-}
-
+// QFileInfo describes a shortcut's target (transfer_files.h), so the shortcut's own size and
+// time are read from the open file.
 qint64 sizeOf(const QFileInfo &info)
 {
     if (!info.isShortcut())
@@ -85,12 +65,21 @@ ConflictSide sideOf(const QFileInfo &info)
     return side;
 }
 
-QFileInfoList childrenOf(const QString &folder)
-{
-    return QDir(folder).entryInfoList(kAllEntries, QDir::Name | QDir::DirsFirst);
-}
-
 } // namespace
+
+bool TransferShared::checkpoint()
+{
+    std::unique_lock lock(mutex);
+    if (pauseRequested && !cancelRequested) {
+        const TransferState before = state;
+        state = TransferState::Paused;
+        dirty = true;
+        wake.wait(lock, [this] { return !pauseRequested || cancelRequested; });
+        state = before;
+        dirty = true;
+    }
+    return !cancelRequested;
+}
 
 TransferWorker::TransferWorker(std::shared_ptr<TransferShared> shared,
                                std::shared_ptr<platform::TransferFileSystem> fs, TransferKind kind,
@@ -265,19 +254,7 @@ bool TransferWorker::checkpoint()
 {
     if (m_cancelled)
         return false;
-    std::unique_lock lock(m_shared->mutex);
-    if (m_shared->pauseRequested && !m_shared->cancelRequested) {
-        const TransferState before = m_shared->state;
-        m_shared->state = TransferState::Paused;
-        m_shared->dirty = true;
-        m_shared->wake.wait(lock, [this] {
-            return !m_shared->pauseRequested || m_shared->cancelRequested;
-        });
-        m_shared->state = before;
-        m_shared->dirty = true;
-    }
-    if (m_shared->cancelRequested)
-        m_cancelled = true;
+    m_cancelled = !m_shared->checkpoint();
     return !m_cancelled;
 }
 
@@ -786,7 +763,7 @@ void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFold
                 .arg(name)
                 .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
         ok = m_fs->copySymbolicLink(source.absoluteFilePath(), temporary, &detail);
-        if (ok && m_volumes.trash && !m_fs->moveToTrash(target, &detail)) {
+        if (ok && m_volumes.trash && !m_fs->moveToTrash(target, &detail, nullptr)) {
             removeQuietly(temporary);
             fail(source, targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
             addDone(1, 0);
@@ -890,7 +867,7 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
     QString detail;
     // The replaced file goes to the Trash first, where the disk has one (section 8); else it
     // is replaced in one step.
-    if (replace && m_volumes.trash && !m_fs->moveToTrash(target, &detail)) {
+    if (replace && m_volumes.trash && !m_fs->moveToTrash(target, &detail, nullptr)) {
         removeQuietly(temporary);
         fail(source, targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
         finish();
@@ -1066,7 +1043,7 @@ void TransferWorker::settleOne(const Waiting &waiting, Keep keep)
             setCurrent(source.absoluteFilePath());
             const QString there = waiting.existing.absoluteFilePath();
             QString detail;
-            if (m_volumes.trash && !m_fs->moveToTrash(there, &detail)) {
+            if (m_volumes.trash && !m_fs->moveToTrash(there, &detail, nullptr)) {
                 fail(source, waiting.targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
             } else if (m_volumes.trash ? m_fs->rename(source.absoluteFilePath(), there, &detail)
                                        : m_fs->replace(source.absoluteFilePath(), there, &detail)) {

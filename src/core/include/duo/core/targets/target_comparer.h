@@ -45,6 +45,12 @@ public:
     // `ancestor` on the way to `path` ("/a" and "/a/b/c" give "b"). Otherwise empty.
     QString firstSegmentBelow(const QString &ancestor, const QString &path) const;
 
+    // `path` is `ancestor` or inside it (at any depth).
+    bool isAtOrInside(const QString &ancestor, const QString &path) const;
+    // What `path` is called after the folder `from` was renamed to `to`: the new path when it is
+    // `from` or inside it, otherwise empty. The rest of the path keeps its spelling.
+    QString renamedPath(const QString &path, const QString &from, const QString &to) const;
+
     // The form paths are compared in (case not folded).
     QString normalizedPath(const QString &path) const;
     // A key for `path` that is equal for two paths exactly when pathsEqual() says so: the

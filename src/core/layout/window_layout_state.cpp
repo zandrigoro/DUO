@@ -1,5 +1,7 @@
 #include "duo/core/layout/window_layout_state.h"
 
+#include "duo/core/targets/target_comparer.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -434,6 +436,31 @@ void WindowLayoutState::rememberTabPlace(const QUuid &tabId, const QString &focu
                 return;
         }
     }
+}
+
+void WindowLayoutState::renameFolder(const QString &from, const QString &to)
+{
+    bool any = false;
+    const auto follow = [&](QString &path) {
+        const QString renamed = TargetComparer::standard().renamedPath(path, from, to);
+        if (renamed.isEmpty() || renamed == path)
+            return;
+        path = renamed;
+        any = true;
+    };
+    for (PaneState *pane : {&m_workspace.left, &m_workspace.right}) {
+        for (TabSet &set : pane->tabSets) {
+            for (Tab &tab : set.tabs)
+                any = tab.renameFolder(from, to) || any;
+        }
+        for (ClosedTab &closed : pane->closedTabs)
+            any = closed.tab.renameFolder(from, to) || any;
+        for (QString &path : pane->tree.expandedPaths)
+            follow(path);
+        follow(pane->tree.selectedPath);
+    }
+    if (any)
+        emit changed();
 }
 
 } // namespace duo::core

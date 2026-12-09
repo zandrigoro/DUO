@@ -24,6 +24,7 @@ struct TransferTask;
 // A task answered or resumed goes on at once. But two tasks whose folders overlap (the same
 // target, one target inside the other, or one's source in or around the other's target)
 // never run at the same time: the later one stays queued until the other ends (020-fix-7).
+// A Delete never overtakes an earlier task with the same objects, nor is it overtaken (task 022).
 //
 // Before anything is written the task classifies every object against the target
 // (docs/design/transfer-conflicts.md): new ones are written, the same file is left alone (a
@@ -63,6 +64,11 @@ public:
     // A new task: `sources` (files, folders, links) into `targetFolder`. Returns its id, or 0
     // when the same task (kind, sources, target) is not finished yet: it is not added twice.
     quint64 add(TransferKind kind, const QStringList &sources, const QString &targetFolder);
+
+    // A new task: deletes `sources` (files, folders, links of one folder), to the Trash or for
+    // good (task 022). A disk without a Trash needs forGood = true, after the user said so:
+    // otherwise its objects stay and fail with NoTrash. Returns 0 as add() does.
+    quint64 addDelete(const QStringList &sources, bool forGood);
 
     // All tasks in list order: running and queued in their order, finished ones too (at most
     // kKeptFinished; the oldest goes first).
@@ -104,10 +110,15 @@ public:
 signals:
     // Something in tasks() changed. At most once per kNotifyMs.
     void changed();
+    // The worker of a task starts right after this (also when it is tried again).
+    void taskStarting(quint64 id);
     // A task reached Done, Cancelled or Failed. Delivered with the notification that shows it.
     void taskFinished(quint64 id);
 
 private:
+    quint64 enqueue(std::unique_ptr<transfers_detail::TransferTask> task, const QStringList &sources);
+    // `task` is queued and may not start yet because of another one.
+    bool isBlocked(const transfers_detail::TransferTask &task) const;
     void tick();
     void ensureTicking();
     void startNext();

@@ -35,6 +35,10 @@ struct SavedState
     // "Save history" (task 018): when off, the closed-tab stacks are written empty (they still
     // work in memory for this run) and the history journal is not written.
     bool saveHistory = true;
+    // The question before deleting for good (task 022): on a disk without a Trash, and after
+    // Shift+Delete. Off after "do not ask again".
+    bool askDeleteWithoutTrash = true;
+    bool askDeleteForGood = true;
 };
 
 // The version of the file format this DUO writes.

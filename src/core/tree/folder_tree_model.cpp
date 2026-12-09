@@ -585,7 +585,7 @@ void FolderTreeModel::updateWatches()
     const std::function<void(Node *)> visit = [&](Node *node) {
         if (static_cast<int>(wanted.size()) >= kMaxWatches || !node->expanded)
             return;
-        if (node->readOnce)
+        if (node->readOnce && !isHeld(node))
             wanted.push_back(node);
         for (Node *child : node->shown)
             visit(child);
@@ -617,6 +617,77 @@ void FolderTreeModel::updateWatches()
         });
         m_watches.emplace(node, std::move(watcher));
     }
+}
+
+bool FolderTreeModel::isHeld(const Node *node) const
+{
+    return std::any_of(m_heldFolders.begin(), m_heldFolders.end(), [node](const QString &held) {
+        return TargetComparer::standard().isAtOrInside(held, node->path);
+    });
+}
+
+void FolderTreeModel::setHeldFolders(const QStringList &paths)
+{
+    if (m_heldFolders == paths)
+        return;
+    std::vector<Node *> held; // expanded nodes that were not watched because of `paths`
+    const std::function<void(Node *)> visit = [&](Node *node) {
+        if (node->expanded && node->readOnce && isHeld(node))
+            held.push_back(node);
+        for (const auto &child : node->all)
+            visit(child.get());
+    };
+    if (!m_heldFolders.isEmpty()) {
+        for (Node *root : m_rootRows)
+            visit(root);
+    }
+    m_heldFolders = paths;
+    updateWatches();
+    for (Node *node : held) {
+        if (!isHeld(node))
+            onWatchHint(node); // what happened meanwhile
+    }
+}
+
+void FolderTreeModel::renameFolder(const QString &from, const QString &to)
+{
+    // The same folder may be shown under several roots (the home folder and its drive).
+    std::vector<Node *> found;
+    const std::function<void(Node *)> search = [&](Node *node) {
+        for (const auto &child : node->all) {
+            if (TargetComparer::standard().pathsEqual(child->path, from))
+                found.push_back(child.get());
+            else if (TargetComparer::standard().isAtOrInside(child->path, from))
+                search(child.get());
+        }
+    };
+    for (Node *root : m_rootRows)
+        search(root);
+    if (found.empty())
+        return;
+    for (Node *node : found) {
+        const std::function<void(Node *, const QString &)> move = [&](Node *moved, const QString &path) {
+            moved->path = path;
+            moved->norm = TargetComparer::standard().normalizedPath(path);
+            for (const auto &child : moved->all)
+                move(child.get(), joinPath(path, child->name));
+        };
+        node->name = QFileInfo(to).fileName();
+        node->key = nameKey(node->name, caseFor(node->parent->norm));
+        move(node, joinPath(node->parent->path, node->name));
+        const QModelIndex index = indexOf(node);
+        if (index.isValid())
+            emit dataChanged(index, index);
+        // A read of the parent that runs may still find the old name: a new one instead.
+        if (auto it = m_reads.find(node->parent); it != m_reads.end()) {
+            it->second.future.cancel();
+            m_reads.erase(it);
+            node->parent->reading = false;
+        }
+        startRead(node->parent);
+    }
+    emit expandedPathsChanged();
+    emit selectionChanged();
 }
 
 void FolderTreeModel::onWatchHint(Node *node)

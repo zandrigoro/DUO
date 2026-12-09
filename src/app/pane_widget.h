@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QPersistentModelIndex>
 #include <QPoint>
 #include <QPointer>
+#include <QTimer>
 #include <QWidget>
 
+#include "duo/core/actions/file_actions.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
@@ -30,6 +33,7 @@ class FolderTreeView;
 class HistoryPopup;
 class IconListView;
 class RefreshButton;
+class RenameEditor;
 class TabBar;
 class TabListPopup;
 class TreeButton;
@@ -49,7 +53,7 @@ class PaneWidget : public QWidget
 
 public:
     PaneWidget(core::WindowLayoutState &state, core::PaneList &list, core::PaneTree &tree,
-               core::HistoryStore &history, QWidget *parent = nullptr);
+               core::HistoryStore &history, core::FileActions &actions, QWidget *parent = nullptr);
 
     FileListView *listView() const { return m_listView; }
     IconListView *iconView() const { return m_iconView; }
@@ -102,6 +106,20 @@ public:
     // folder is read again; names that appear within a few seconds are selected.
     void selectNamesWhenShown(const QStringList &names);
 
+    // F2, or a slow second click on the name (task 022): the editor over the name of the
+    // focused item.
+    void startRename();
+    // F7: "Нова папка" in the shown folder, selected, with the editor open.
+    void createFolder();
+    // The open editor, or nullptr.
+    RenameEditor *renameEditor() const;
+    // Ends an open edit as a click elsewhere does (before another command).
+    void finishRename();
+
+signals:
+    // What was done or not (`bad`), for the window status bar.
+    void notice(const QString &text, bool bad);
+
 protected:
     void mousePressEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
@@ -111,6 +129,11 @@ protected:
 private:
     void refreshList();
     void selectWaitingNames();
+    void startRenameAt(const QModelIndex &index);
+    // The new name was given with Enter, or the edit was left (`leaving`).
+    void renameTo(const QString &name, bool leaving);
+    // A press, release or key in the list views, for the slow second click.
+    void followSlowClick(QObject *watched, QEvent *event);
     void refreshTree();
     void refreshNavigation();
     void refreshNotice();
@@ -151,6 +174,7 @@ private:
     core::PaneList &m_list;
     core::PaneTree &m_tree;
     core::HistoryStore &m_history;
+    core::FileActions &m_actions;
     core::PaneSide m_side;
     core::PaneNavigator m_navigator;
     QLabel *m_places = nullptr;
@@ -190,6 +214,15 @@ private:
     // Names to select when the list shows them (selectNamesWhenShown), until the clock runs out.
     QStringList m_namesToSelect;
     QElapsedTimer m_selectClock;
+    QPointer<RenameEditor> m_renameEditor;
+    QString m_renameFolder; // the folder of the edited item
+    QString m_newFolder;    // just created: edited once the list shows it
+    bool m_renamesNewFolder = false;
+    // The slow second click: the name pressed, and the wait that tells it from a double-click.
+    QPersistentModelIndex m_slowClick;
+    QPoint m_slowClickPosition;
+    QTimer m_slowClickTimer;
+    QElapsedTimer m_listFocusClock; // since the keyboard came to the list
 };
 
 } // namespace duo::app

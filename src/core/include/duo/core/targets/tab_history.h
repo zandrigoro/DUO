@@ -33,6 +33,10 @@ public:
     // The places before the current one, newest first (the first is where goBack() leads).
     std::vector<Target> backTargets() const;
 
+    // A folder was renamed: the entries at or inside `from` (folders, searches) follow it.
+    // False when there is none.
+    bool renameFolder(const QString &from, const QString &to);
+
 private:
     std::vector<Target> m_entries;
     qsizetype m_index = 0;

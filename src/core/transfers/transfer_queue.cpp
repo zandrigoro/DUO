@@ -1,6 +1,7 @@
 #include "duo/core/transfers/transfer_queue.h"
 
 #include "duo/core/transfers/transfer_names.h"
+#include "delete_worker.h"
 #include "transfer_worker.h"
 
 #include <QDir>
@@ -27,7 +28,8 @@ bool isFinishedTransferState(TransferState state)
 bool isRetryableFailure(const TransferFailure &failure)
 {
     return failure.kind != TransferErrorKind::SourceMissing
-           && failure.kind != TransferErrorKind::TooLargeForFat32;
+           && failure.kind != TransferErrorKind::TooLargeForFat32
+           && failure.kind != TransferErrorKind::NoTrash;
 }
 
 bool TransferTaskInfo::canRetry() const
@@ -57,6 +59,7 @@ struct TransferTask
 
 } // namespace transfers_detail
 
+using transfers_detail::DeleteWorker;
 using transfers_detail::TransferShared;
 using transfers_detail::TransferTask;
 using transfers_detail::TransferWorker;
@@ -96,6 +99,8 @@ bool pull(TransferTask &task)
     info.totalObjects = shared.totalObjects;
     info.separateFolders = shared.separateFolders;
     info.numberedNames = shared.numberedNames;
+    if (shared.finished)
+        info.deleted = shared.deleted;
     if (!shared.counting) { // until then: what was chosen
         info.folderCount = shared.folderCount;
         info.fileCount = shared.fileCount;
@@ -170,6 +175,7 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.groups = {};
     info.separateFolders.clear();
     info.numberedNames.clear();
+    info.deleted.clear();
     task.shared.reset();
     task.lastBytes = 0;
     task.runningMs = 0;
@@ -199,33 +205,55 @@ TransferQueue::~TransferQueue()
 quint64 TransferQueue::add(TransferKind kind, const QStringList &sources,
                            const QString &targetFolder)
 {
-    QStringList realSources;
+    auto task = std::make_unique<TransferTask>();
     for (const QString &source : sources)
-        realSources.append(m_fs->realPath(source));
-    const QString realTarget = m_fs->realPath(targetFolder);
+        task->realSources.append(m_fs->realPath(source));
+    task->realTarget = m_fs->realPath(targetFolder);
+    task->info.kind = kind;
+    task->info.targetFolder = targetFolder;
+    return enqueue(std::move(task), sources);
+}
+
+quint64 TransferQueue::addDelete(const QStringList &sources, bool forGood)
+{
+    if (sources.isEmpty())
+        return 0;
+    auto task = std::make_unique<TransferTask>();
+    const QString folder = QFileInfo(sources.first()).absolutePath();
+    task->realTarget = m_fs->realPath(folder);
+    for (const QString &source : sources) {
+        // The folder resolved, the object itself not: a link is deleted, not its target.
+        const QFileInfo info(source);
+        task->realSources.append(QDir(m_fs->realPath(info.absolutePath())).filePath(info.fileName()));
+    }
+    task->info.kind = TransferKind::Delete;
+    task->info.targetFolder = folder;
+    task->info.forGood = forGood;
+    return enqueue(std::move(task), sources);
+}
+
+quint64 TransferQueue::enqueue(std::unique_ptr<TransferTask> task, const QStringList &sources)
+{
     // The same task pressed again (F5 many times) is not added twice (020-fix-7).
     for (const auto &other : m_tasks) {
         const TransferTaskInfo &info = other->info;
-        if (!isActiveTransferState(info.state) || info.kind != kind
-            || !samePaths(other->realTarget, realTarget) || info.items.size() != sources.size())
+        if (!isActiveTransferState(info.state) || info.kind != task->info.kind
+            || info.forGood != task->info.forGood || !samePaths(other->realTarget, task->realTarget)
+            || info.items.size() != sources.size())
             continue;
+        const QStringList &ours = task->realSources;
         const QStringList &theirs = other->realSources;
-        const bool sameSources = std::all_of(realSources.begin(), realSources.end(), [&theirs](const QString &s) {
+        const bool sameSources = std::all_of(ours.begin(), ours.end(), [&theirs](const QString &s) {
             return std::any_of(theirs.begin(), theirs.end(),
                                [&s](const QString &their) { return samePaths(their, s); });
         });
         if (sameSources)
             return 0;
     }
-    auto task = std::make_unique<TransferTask>();
-    task->realSources = realSources;
-    task->realTarget = realTarget;
     task->info.id = m_nextId++;
-    task->info.kind = kind;
-    task->info.targetFolder = targetFolder;
     QList<TransferItem> items;
     for (const QString &source : sources)
-        items.append({source, targetFolder});
+        items.append({source, task->info.targetFolder});
     resetForRun(*task, std::move(items));
     const quint64 id = task->info.id;
     m_tasks.push_back(std::move(task));
@@ -470,9 +498,13 @@ void TransferQueue::start(TransferTask &task)
     task.shared = std::make_shared<TransferShared>();
     task.info.state = TransferState::Running;
     task.clock.start();
+    emit taskStarting(task.info.id);
     task.thread = std::thread([shared = task.shared, fs = m_fs, kind = task.info.kind,
-                               items = task.info.items] {
-        TransferWorker(shared, fs, kind, items).run();
+                               items = task.info.items, forGood = task.info.forGood] {
+        if (kind == TransferKind::Delete)
+            DeleteWorker(shared, fs, items, forGood).run();
+        else
+            TransferWorker(shared, fs, kind, items).run();
     });
     m_dirty = true;
     m_waitingOutdated = true;
@@ -480,6 +512,26 @@ void TransferQueue::start(TransferTask &task)
 
 bool TransferQueue::overlaps(const TransferTask &task, const TransferTask &other)
 {
+    // A Delete works on its objects only, wherever the other one reads or writes; the folder
+    // they are in is not its target.
+    const bool deletes = task.info.kind == TransferKind::Delete;
+    const bool otherDeletes = other.info.kind == TransferKind::Delete;
+    if (deletes || otherDeletes) {
+        const auto touches = [](const TransferTask &a, const TransferTask &b) {
+            return b.info.kind != TransferKind::Delete
+                   && std::any_of(a.realSources.begin(), a.realSources.end(),
+                                  [&b](const QString &s) { return nested(s, b.realTarget); });
+        };
+        if (touches(task, other) || touches(other, task))
+            return true;
+        for (const QString &source : task.realSources) {
+            for (const QString &theirs : other.realSources) {
+                if (nested(source, theirs))
+                    return true;
+            }
+        }
+        return false;
+    }
     if (nested(task.realTarget, other.realTarget))
         return true;
     for (const QString &source : task.realSources) {
@@ -488,6 +540,26 @@ bool TransferQueue::overlaps(const TransferTask &task, const TransferTask &other
     }
     for (const QString &source : other.realSources) {
         if (nested(source, task.realTarget))
+            return true;
+    }
+    return false;
+}
+
+bool TransferQueue::isBlocked(const TransferTask &task) const
+{
+    bool earlier = true; // `other` is above `task` in the list
+    for (const auto &other : m_tasks) {
+        if (other.get() == &task) {
+            earlier = false;
+            continue;
+        }
+        // Waits while a started task works in the same folders (paused or waiting too).
+        const bool started = other->thread.joinable();
+        // Copy X, then delete X: never the other way round, also when the copy has to wait.
+        const bool before = earlier && other->info.state == TransferState::Queued
+                            && (task.info.kind == TransferKind::Delete
+                                || other->info.kind == TransferKind::Delete);
+        if ((started || before) && overlaps(task, *other))
             return true;
     }
     return false;
@@ -503,11 +575,7 @@ void TransferQueue::startNext()
             break;
         if (task->info.state != TransferState::Queued || task->shared)
             continue;
-        // Waits while a started task works in the same folders (paused or waiting too).
-        const bool blocked = std::any_of(m_tasks.begin(), m_tasks.end(), [&task](const auto &other) {
-            return other != task && other->thread.joinable() && overlaps(*task, *other);
-        });
-        if (blocked)
+        if (isBlocked(*task))
             continue;
         start(*task);
         break;
@@ -516,9 +584,7 @@ void TransferQueue::startNext()
         return;
     for (const auto &task : m_tasks) {
         const bool waits = task->info.state == TransferState::Queued && !task->shared
-                           && std::any_of(m_tasks.begin(), m_tasks.end(), [&task](const auto &other) {
-                                  return other != task && other->thread.joinable() && overlaps(*task, *other);
-                              });
+                           && isBlocked(*task);
         if (task->info.waitsForFolders != waits) {
             task->info.waitsForFolders = waits;
             m_dirty = true;

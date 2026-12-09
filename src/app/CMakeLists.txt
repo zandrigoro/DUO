@@ -8,6 +8,10 @@ qt_add_executable(duo
     cell_pixmap_cache.cpp
     click_probe.h
     click_probe.cpp
+    delete_question.h
+    delete_question.cpp
+    file_action_texts.h
+    file_action_texts.cpp
     font_warmup.h
     font_warmup.cpp
     file_list_view.h
@@ -44,6 +48,8 @@ qt_add_executable(duo
     navigation_keys.cpp
     pane_widget.h
     pane_widget.cpp
+    rename_editor.h
+    rename_editor.cpp
     resize_probe.h
     resize_probe.cpp
     segment_bar.h

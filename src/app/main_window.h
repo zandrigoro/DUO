@@ -1,9 +1,11 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 
 #include <optional>
 
+#include "duo/core/actions/file_actions.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
@@ -11,6 +13,7 @@
 #include "duo/core/state/saved_state.h"
 #include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
+#include "delete_question.h"
 #include "navigation_keys.h"
 
 class QAction;
@@ -35,7 +38,7 @@ public:
     MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
                core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
                core::PaneTree &rightTree, core::HistoryStore &history,
-               core::TransferQueue &transfers, QWidget *parent = nullptr);
+               core::TransferQueue &transfers, core::FileActions &actions, QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
     {
@@ -50,13 +53,17 @@ public:
     // maximized when it was. Nothing given: the window keeps its default size and place.
     void applyGeometry(const std::optional<core::WindowGeometry> &saved);
 
-    // A message in the window status bar for `ms` milliseconds.
-    void showNotice(const QString &text, int ms = 15000);
+    // A message in the window status bar for `ms` milliseconds; `bad`: in red.
+    void showNotice(const QString &text, int ms = 15000, bool bad = false);
 
     // F5 / F6 (task 020): the selection of the active pane (or its focused item) into the
     // folder of the other pane, as a task of the transfer queue. Nothing, with a short message,
     // in one-pane mode or when both panes show the same folder.
     void runTransfer(TransferAction action);
+    // Delete, rename, new folder (task 022) in the active pane.
+    void runFileAction(FileAction action);
+    // The open question before deleting for good, or nullptr.
+    DeleteQuestion *deleteQuestion() const { return m_deleteQuestion; }
     StatusMessage *statusMessage() const { return m_message; }
     TransfersPanel *transfersPanel() const { return m_transfersPanel; }
 
@@ -76,6 +83,9 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    void deleteSelected(bool forGood);
+    void startDelete(const core::DeleteRequest &request, bool doNotAskAgain);
+
     QWidget *createTopBar();
     QWidget *createActionBar();
     QWidget *createPanes();
@@ -106,6 +116,8 @@ private:
     core::PaneTree &m_rightTree;
     core::HistoryStore &m_history;
     core::TransferQueue &m_transfers;
+    core::FileActions &m_actions;
+    QPointer<DeleteQuestion> m_deleteQuestion;
     TransfersPanel *m_transfersPanel = nullptr;
     bool m_panelOpenedByProgram = false;
     QString m_decisionOpenedFor; // the decision the list already opened for (or was hidden on)
@@ -120,6 +132,7 @@ private:
     QAction *m_themeDark = nullptr;
     QAction *m_showHidden = nullptr;
     QAction *m_saveHistory = nullptr;
+    QAction *m_askBeforeDelete = nullptr;
     StatusMessage *m_message = nullptr;
     // The theme last handed to Qt, so Qt is only told about real changes.
     // Not a copy of the choice: that lives in Core.

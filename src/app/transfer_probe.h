@@ -30,6 +30,10 @@ class MainWindow;
 // window is open, bars of one length, what each click did. The scenes use a slow file system
 // with fake failures (transferProbeFileSystem), so they look the same on every run.
 //
+// DUO_TRANSFER_SHOTS_SCENES=actions runs the scenes of task 022 instead: the rename editor in
+// the table and the icons, the new folder, the delete row, the questions before deleting for
+// good, and the status bar after each action.
+//
 // DUO_TRANSFER_LIST_PROBE=<log file>: the conflict list with 100,000 files, scrolled for five
 // seconds by the wheel's step and for five from end to end; writes the frame times.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,

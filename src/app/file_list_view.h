@@ -41,6 +41,8 @@ public:
     // Puts the selection on the model's focused row and keeps it in view. Does nothing while
     // the view is hidden (the icon view is shown): the pane calls it when it shows the table.
     void restoreFocus();
+    // The place of the drawn name of row `index` in the viewport (task 022).
+    QRect nameTextRect(const QModelIndex &index) const;
     // After a refresh by difference: the current row follows the model's focused row, without
     // scrolling (the rows above may have changed; the view keeps its place).
     void followRefresh();

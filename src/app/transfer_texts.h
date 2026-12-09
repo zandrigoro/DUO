@@ -67,6 +67,8 @@ public:
     static QString groupTitle(const core::TransferTaskInfo &task, core::ResultGroup group);
     // "2: немає доступу"; several reasons: one after the other.
     static QString failureSummary(const core::TransferTaskInfo &task);
+    // "3 файли і 1 папку": what a Delete takes (task 022).
+    static QString filesAndFolders(qint64 files, qint64 folders);
     static QString shortReason(const core::TransferFailure &failure);
     static QString error(core::TransferErrorKind kind);
 
@@ -127,6 +129,13 @@ private:
     static QString objects(const core::TransferTaskInfo &task);
     static QString withRoute(const core::TransferTaskInfo &task, const QString &what);
     static QString doneCount(const core::TransferTaskInfo &task);
+    // Queued, paused, counting, the bytes and the percent of a task that is not finished.
+    static void addProgress(const core::TransferTaskInfo &task, Row &row);
+    // The Delete tasks (task 022).
+    static Row deleteRow(const core::TransferTaskInfo &task);
+    static QString deleteResult(const core::TransferTaskInfo &task);
+    static QString deleteRoute(const core::TransferTaskInfo &task, const QString &what);
+    static QString notDeleted(const core::TransferTaskInfo &task);
     static QString problem(const core::TransferTaskInfo &task);
     static QString toolTip(const core::TransferTaskInfo &task);
 };
