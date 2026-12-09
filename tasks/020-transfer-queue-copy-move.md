@@ -1,6 +1,6 @@
 # 020: Transfer queue: copy and move between panes
 
-Status: todo
+Status: in review (PR #55; fixes 1-11 done, fix 12 open)
 Roadmap item: C6 (Transfer queue and file operations), first part. Later parts: 021 delete to trash, rename, new folder; 022 multi-level Ctrl+Z / Ctrl+Y; 023 clipboard (Ctrl+C / Ctrl+X / Ctrl+V), "Copy as…", the short "done" notice with "Undo".
 Depends on: 019 (PR #52)
 
