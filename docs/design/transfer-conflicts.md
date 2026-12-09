@@ -84,13 +84,41 @@ This is the Windows 8 detailed view, inside the panel. It is a scrolling list, n
 - The same task twice, or tasks that overlap: refused or queued, as in 020-fix-7.
 
 ## 7. Result line (status-bar block and finished row)
-Only the parts that apply, for example:
-- "Скопійовано 231 файл · 300 файлів уже були"
-- "Переміщено 60 файлів · 7 залишилось у джерелі"
-- "Скопійовано 12 файлів і 2 папки · 3 збережено як «(2)»"
-- "Скопійовано 1 папку" (an empty folder; the line never says "0", 020-fix-11)
-- "1 папка вже була" (the same empty folder again)
+Rule (author, 2026-12-09): **every object the user chose is explained by some part of the line.**
+When DUO does not do what was asked, the line says why. It never shows "0" and never only
+"nothing changed". Parts that do not apply are left out; parts are joined with " · ".
+Every part names what it counts: файл(и/ів), папк(у/и/ок).
 
-Every object the user chose is explained by some part of the line. The line never says only
-"nothing changed": when the program does not do what was asked, it says why (author, 2026-12-09).
-A folder that already existed is mentioned only if nothing new went into it (020-fix-12).
+### 7.1 The task did not start (one line, nothing was written)
+| What happened | Line |
+|---|---|
+| Not enough space | "Не вистачає місця: потрібно 12 ГБ, вільно 3 ГБ" |
+| A folder into itself | "Папку не можна скопіювати саму в себе: …" |
+| The target folder is gone | "Папки, куди копіювали, більше немає: …" |
+| The same or an overlapping task is already running | "Чекає: ці папки вже в роботі" (queued, 020-fix-7) |
+
+### 7.2 What happened to each object (parts of the line)
+| # | What happened | Part of the line |
+|---|---|---|
+| 1 | Copied / moved, new in the target | "Скопійовано 12 файлів і 2 папки" / "Переміщено …" |
+| 2 | Different file, the user chose the new version | counted in 1, plus "3 наявні замінено" |
+| 3 | Same file (name, size, time) already there, copy | "5 файлів уже були" |
+| 4 | Same file already there, move | counted as moved in 1 (the source copy is removed; DECISIONS 2026-12-09) |
+| 5 | Folder already there and nothing new went into it | "1 папка вже була" (only then; a folder that received something is explained by its files) |
+| 6 | Source and target are the same place (same folder, or another path to it) | "1 папка вже на цьому місці" / "5 файлів уже на цьому місці" |
+| 7 | Different file, the user kept the existing one, copy | "3 не скопійовано: ви залишили наявні" |
+| 8 | The same, move | "3 залишилось у джерелі: ви залишили наявні" |
+| 9 | "Новіші з двох", the existing one is newer, copy | "3 не скопійовано: наявні новіші" |
+| 10 | The same, move | "3 залишилось у джерелі: наявні новіші" |
+| 11 | "Обидві" | "3 збережено як «(2)»" |
+| 12 | A file meets a folder of the same name, or the reverse | "1 збережено як «(2)»: назва зайнята" |
+| 13 | Not a regular file (pipe, socket, device; Linux and macOS) | "1 пропущено: це не звичайний файл" (never opened) |
+| 14 | Failed | "Не вдалося: 2 файли"; the panel lists each one with its reason |
+| 15 | Cancelled by the user | "Скасовано: скопійовано 6 з 67 файлів" plus the parts above; with nothing done "Скасовано: нічого не скопійовано" |
+
+A link is counted as a file. A move on one disk that renames a whole folder counts 1 folder.
+Examples: "Скопійовано 231 файл · 300 файлів уже були"; "Переміщено 60 файлів · 7 залишилось у
+джерелі: ви залишили наявні"; "1 папка вже була".
+
+If no part applies, that is a bug: `Q_ASSERT` in debug builds and a test over every row.
+
