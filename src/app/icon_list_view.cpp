@@ -9,6 +9,7 @@
 
 #include "cell_pixmap_cache.h"
 #include "list_icons.h"
+#include "selection_look.h"
 
 #include <algorithm>
 
@@ -75,8 +76,10 @@ public:
                const QModelIndex &index) const override
     {
         QStyleOptionViewItem option = given;
-        option.state.setFlag(QStyle::State_Selected,
-                             static_cast<const FileListModel *>(index.model())->isRowSelected(index.row()));
+        const bool selected = static_cast<const FileListModel *>(index.model())->isRowSelected(index.row());
+        option.state.setFlag(QStyle::State_Selected, selected);
+        if (selected)
+            paintSelectedBack(painter, option.rect, option.palette);
         m_cache.paint(painter, option, index, [&](QPainter *target) {
             QStyleOptionViewItem tile = option;
             initStyleOption(&tile, index);
@@ -85,6 +88,8 @@ public:
             QStyle *style = widget ? widget->style() : QApplication::style();
             style->drawControl(QStyle::CE_ItemViewItem, &tile, target, widget);
         });
+        if (option.state & QStyle::State_HasFocus)
+            paintFocusFrame(painter, option.rect, option.palette);
     }
 
 private:

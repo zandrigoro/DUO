@@ -13,6 +13,10 @@ class MainWindow;
 // pane starts with (table, or icons with --left-view icons): sorts, two presses of the view
 // mode button (to the other mode and back), Page Down scrolling, scrollbar dragging; it
 // writes the measured times and quits.
+// With DUO_LIST_PROBE_SELECT set it runs the selection of task 023 instead, in the table and in
+// the icons: Ctrl+A, invert, a half of the files scattered by another sort, each with the repaint
+// and the pane status line; with DUO_LIST_PROBE_SELECT=copy at last F5 on all of them (into the
+// right pane's folder), timed until the window is free again, and quits.
 // Without the variable it does nothing.
 void installListProbe(MainWindow &window, core::PaneList &leftList);
 

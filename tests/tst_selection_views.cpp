@@ -5,6 +5,8 @@
 #include <QDir>
 #include <QFile>
 #include <QHeaderView>
+#include <QImage>
+#include <QPixmap>
 #include <QRubberBand>
 #include <QScrollBar>
 #include <QSignalSpy>
@@ -387,6 +389,33 @@ private slots:
         const int scrolled = s.view()->verticalScrollBar()->value();
         QTest::mouseRelease(viewport, Qt::LeftButton, {}, QPoint(5, viewport->height() + 200));
         QCOMPARE(s.view()->verticalScrollBar()->value(), scrolled);
+    }
+
+    // A selected item, and the focused one without being selected, look different from the others.
+    void canBeSeen_data() { bothViews(); }
+    void canBeSeen()
+    {
+        SHOW(s);
+        s.view()->activateWindow();
+        s.view()->setFocus();
+        QTRY_VERIFY_WITH_TIMEOUT(s.view()->hasFocus(), kWaitMs);
+        const auto picture = [&s](int row) {
+            const QRect item = s.view()->visualRect(s.list.model()->index(row, 0));
+            return s.view()->viewport()->grab(item).toImage();
+        };
+        s.view()->setCurrentIndex(s.list.model()->index(5, 0));
+        const QImage plain = picture(2);
+        s.view()->setCurrentIndex(s.list.model()->index(2, 0));
+        QCOMPARE(s.rows(), QString());
+        QVERIFY(picture(2) != plain);
+        // Over 1,000 selected items Qt's selection stays empty: the cells must ask Core.
+        s.key(Qt::Key_Space);
+        s.view()->setCurrentIndex(s.list.model()->index(5, 0));
+        s.view()->selectionModel()->clearSelection();
+        QCOMPARE(s.rows(), QStringLiteral("2"));
+        QVERIFY(picture(2) != plain);
+        s.key(Qt::Key_Escape);
+        QCOMPARE(picture(2), plain);
     }
 
     // A sort, a refresh and the other view keep the selection, and the view shows it.

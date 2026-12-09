@@ -42,7 +42,8 @@ target_sources(tst_selection_views PRIVATE
     ${PROJECT_SOURCE_DIR}/src/app/icon_list_view.cpp
     ${PROJECT_SOURCE_DIR}/src/app/list_icons.cpp
     ${PROJECT_SOURCE_DIR}/src/app/menu_check_style.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/navigation_keys.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/navigation_keys.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/selection_look.cpp)
 target_include_directories(tst_selection_views PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_selection_views PRIVATE Qt6::Widgets)
 

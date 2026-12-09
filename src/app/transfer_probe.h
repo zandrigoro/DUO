@@ -34,6 +34,10 @@ class MainWindow;
 // the table and the icons, the new folder, the delete row, the questions before deleting for
 // good, and the status bar after each action.
 //
+// DUO_TRANSFER_SHOTS_SCENES=selection runs those of task 023: several items selected in the table
+// and the icons with the mouse, the keys and a rubber band, the pane status line, and F5, F2 and
+// Delete on them.
+//
 // DUO_TRANSFER_LIST_PROBE=<log file>: the conflict list with 100,000 files, scrolled for five
 // seconds by the wheel's step and for five from end to end; writes the frame times.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,

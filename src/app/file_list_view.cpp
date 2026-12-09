@@ -23,7 +23,9 @@
 #include "cell_pixmap_cache.h"
 #include "column_menu.h"
 #include "duo/core/list/file_list_columns.h"
+#include "duo/core/platform/platform_os.h"
 #include "list_icons.h"
+#include "selection_look.h"
 
 namespace duo::app {
 
@@ -395,8 +397,15 @@ void FileListView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
                            const QModelIndex &index) const
 {
     QStyleOptionViewItem row = option;
-    row.state.setFlag(QStyle::State_Selected, m_list.model()->isRowSelected(index.row()));
+    const bool selected = m_list.model()->isRowSelected(index.row());
+    row.state.setFlag(QStyle::State_Selected, selected);
+    const QRect cells(-horizontalOffset(), option.rect.top(), header()->length(), option.rect.height());
+    if (selected)
+        paintSelectedBack(painter, cells, palette());
     QTreeView::drawRow(painter, row, index);
+    if (core::platform::currentOs() == core::platform::PlatformOs::MacOS && hasFocus()
+        && index.row() == currentIndex().row())
+        paintFocusFrame(painter, cells, palette());
 }
 
 QList<FileListModel::RowRun> FileListView::rowsIn(const QRect &area) const
