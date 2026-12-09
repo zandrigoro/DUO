@@ -130,6 +130,9 @@ namespace json {
 
 QJsonObject toJson(const SavedState &state)
 {
+    QJsonObject windowSizes;
+    for (auto it = state.layout.windowSizes.cbegin(); it != state.layout.windowSizes.cend(); ++it)
+        windowSizes[it.key()] = QJsonArray{it.value().width(), it.value().height()};
     QJsonObject workspace = json::toJson(state.workspace);
     if (!state.saveHistory) {
         // The closed tabs are part of the history: not kept between runs.
@@ -148,6 +151,7 @@ QJsonObject toJson(const SavedState &state)
              {QLatin1StringView("onePane"), state.layout.onePane},
              {QLatin1StringView("activePane"), nameOf(kSides, state.layout.activePane)},
              {QLatin1StringView("theme"), nameOf(kThemes, state.layout.theme)},
+             {QLatin1StringView("windowSizes"), windowSizes},
          }},
         {QLatin1StringView("settings"),
          QJsonObject{
@@ -206,6 +210,13 @@ SavedState savedStateFromJson(const QJsonObject &o, const SavedState &defaults,
         valueOr(kSides, layout, QLatin1StringView("activePane"), defaults.layout.activePane);
     state.layout.theme =
         valueOr(kThemes, layout, QLatin1StringView("theme"), defaults.layout.theme);
+    const QJsonObject windowSizes = layout.value(QLatin1StringView("windowSizes")).toObject();
+    for (auto it = windowSizes.constBegin(); it != windowSizes.constEnd(); ++it) {
+        const QJsonArray pair = it.value().toArray();
+        const QSize size(pair.at(0).toInt(), pair.at(1).toInt());
+        if (!size.isEmpty())
+            state.layout.windowSizes.insert(it.key(), size);
+    }
 
     if (const auto window = geometryFromJson(o.value(QLatin1StringView("window"))))
         state.window = window;

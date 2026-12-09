@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QList>
 #include <QString>
 
 #include "duo/core/platform/transfer_file_system.h"
@@ -46,8 +47,13 @@ bool removeFolder(const QString &path, QString *detail);
 // (Windows: a fixed disk, not a removable or network one; macOS: a local volume; Linux: the
 // home Trash on that device, or a top-level ".Trash-<uid>" that can be made).
 bool hasTrash(const QString &folder);
+// The disk of `folder` is a removable one. Only Windows tells (there such a disk has no
+// Recycle Bin); Linux and macOS: false, removable disks have a Trash of their own.
+bool isRemovable(const QString &folder);
 // `path` is a pipe, socket or device (lstat: not a regular file, folder or link), which is
 // never opened. Windows: always false.
 bool isSpecialFile(const QString &path);
+// The system error codes whose texts mean `cause` (qt_error_string gives the text).
+QList<int> errorCodes(SystemErrorCause cause);
 
 } // namespace duo::core::platform::transfer_os

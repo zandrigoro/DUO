@@ -132,6 +132,7 @@ void TransferWorker::run()
         selves.append(sameObject(source.absolutePath(), item.targetFolder));
         if (selves.last()) {
             const Counts counts = selfCounts(source, mode);
+            addToRow(source, mode, counts);
             m_totals.files += counts.files;
             m_totals.bytes += counts.bytes;
             const Objects objects = selfObjects(source, mode);
@@ -162,7 +163,7 @@ void TransferWorker::run()
                 plan(source, item.targetFolder, index, mode, direct, directFiles);
             }
         }
-        m_itemTotals.append({m_totals.files - totalsBefore.files, m_totals.bytes - totalsBefore.bytes, 0});
+        m_itemTotals.append({m_totals.files - totalsBefore.files, m_totals.bytes - totalsBefore.bytes, 0, 0});
         m_itemObjects.append({m_objects.files - objectsBefore.files,
                               m_objects.folders - objectsBefore.folders});
         if (m_cancelled)
@@ -188,6 +189,7 @@ void TransferWorker::run()
     }
     if (!m_items.isEmpty())
         m_question.trash = m_itemVolumes.value(0).trash;
+    describeQuestion(m_question);
 
     std::optional<TransferProblem> problem;
     if (!m_cancelled) // what a FAT32 target refuses anyway needs no space
@@ -197,6 +199,8 @@ void TransferWorker::run()
         m_shared->totalFiles = m_totals.files;
         m_shared->totalBytes = m_totals.bytes;
         m_shared->totalObjects = m_objects.total();
+        m_shared->folderCount = m_rowFolders;
+        m_shared->fileCount = m_rowFiles;
         m_shared->countsObjects = m_modes.contains(Mode::Rename);
         m_shared->counting = false;
         m_shared->dirty = true;
@@ -349,6 +353,35 @@ TransferWorker::Volumes TransferWorker::volumesOf(const TransferItem &item)
     return volumes;
 }
 
+void TransferWorker::describeQuestion(TransferQuestion &question)
+{
+    if (question.files.isEmpty())
+        return;
+    const QFileInfo existing(question.files.first().targetPath);
+    question.removable = !question.trash && m_fs->isRemovable(existing.absolutePath());
+    if (question.files.size() == 1)
+        question.numberedName = keepBothName(existing.absolutePath(),
+                                             QFileInfo(question.files.first().source).fileName(), false);
+}
+
+void TransferWorker::addToRow(const QFileInfo &source, Mode mode, const Counts &counts)
+{
+    if (mode == Mode::Rename) {
+        ++(isRealFolder(source) ? m_rowFolders : m_rowFiles);
+        return;
+    }
+    m_rowFolders += counts.folders;
+    m_rowFiles += counts.files;
+}
+
+QString TransferWorker::numbered(const QString &folder, const QString &name, bool isFolder)
+{
+    const QString result = keepBothName(folder, name, isFolder);
+    const std::lock_guard lock(m_shared->mutex);
+    m_shared->numberedNames.append(result);
+    return result;
+}
+
 TransferWorker::Counts TransferWorker::selfCounts(const QFileInfo &source, Mode mode)
 {
     if (mode == Mode::Rename)
@@ -408,6 +441,7 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
     Counts counts;
     QStringList folders{info.absoluteFilePath()};
     while (!folders.isEmpty()) {
+        ++counts.folders;
         QDirIterator it(folders.takeLast(), kAllEntries);
         if (!it.hasNext())
             ++counts.emptyFolders;
@@ -457,6 +491,7 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
             objects = {counts.files, counts.emptyFolders};
         }
         add(counts, mode != Mode::Rename);
+        addToRow(source, mode, counts);
         m_objects.files += objects.files;
         m_objects.folders += objects.folders;
         folder.newFiles += objects.total();
@@ -466,6 +501,7 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
     if (isSpecial(source)) { // never opened: counted, skipped (020-fix-12)
         add({1, 0, 0}, false);
         ++m_objects.files;
+        ++m_rowFiles;
         return;
     }
     const std::optional<QFileInfo> existing = find(index, targetFolder, source.fileName());
@@ -477,7 +513,9 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
     case Kind::New:
         break;
     case Kind::Self: {
-        add(selfCounts(source, mode), false);
+        const Counts counts = selfCounts(source, mode);
+        add(counts, false);
+        addToRow(source, mode, counts);
         const Objects objects = selfObjects(source, mode);
         m_objects.files += objects.files;
         m_objects.folders += objects.folders;
@@ -486,12 +524,14 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
     case Kind::Same:
         add({1, mode == Mode::Rename ? 0 : sizeOf(source), 0}, false);
         ++m_objects.files;
+        ++m_rowFiles;
         ++m_question.sameFiles;
         ++folder.sameFiles;
         ++folder.incomingFiles;
         return;
     case Kind::Merge: {
         ++m_question.mergedFolders;
+        ++m_rowFolders;
         const QString inside = existing->absoluteFilePath();
         const Index inner = indexOf(inside);
         const QFileInfoList children = childrenOf(source.absoluteFilePath());
@@ -520,7 +560,8 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
         const bool rename = mode == Mode::Rename;
         add({1, rename ? 0 : conflict.incoming.size, 0}, false);
         ++m_objects.files;
-        // "Нові" frees what it replaces (design section 6); FAT32 refuses 4 GiB anyway.
+        ++m_rowFiles;
+        // "Замінити" frees what it replaces (design section 6); FAT32 refuses 4 GiB anyway.
         if (!rename && !(m_volumes.fat32Target && conflict.incoming.size >= k4GiB))
             m_neededBytes += std::max<qint64>(0, conflict.incoming.size - conflict.existing.size);
         return;
@@ -602,8 +643,7 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
     case Kind::Clash: { // never replaced: the incoming one gets " (2)"
         bump(&TransferShared::savedAsNumbered);
         const ResultGroup before = std::exchange(m_writeGroup, ResultGroup::Numbered);
-        write(source, targetFolder, keepBothName(targetFolder, name, isRealFolder(source)), mode,
-              depth);
+        write(source, targetFolder, numbered(targetFolder, name, isRealFolder(source)), mode, depth);
         m_writeGroup = before;
         return;
     }
@@ -902,6 +942,7 @@ std::optional<ConflictAnswer> TransferWorker::waitForAnswer()
         }
         folder.fileCount = late.files.size();
         late.folders.append(folder);
+        describeQuestion(late);
         m_question = late;
         m_shared->question = late;
     }
@@ -926,6 +967,10 @@ TransferWorker::Keep TransferWorker::keepFor(ConflictOutcome outcome, const QFil
                                              const QFileInfo &existing, const Volumes &volumes) const
 {
     Keep keep;
+    // A row marked in the list keeps its own choice, whatever the button says (task 021).
+    keep.versions = m_rows.value(source.absoluteFilePath());
+    if (keep.versions.marked())
+        return keep;
     switch (outcome) {
     case ConflictOutcome::Incoming:
         keep.versions.incoming = true;
@@ -944,6 +989,7 @@ TransferWorker::Keep TransferWorker::keepFor(ConflictOutcome outcome, const QFil
                              && isHourShift(in, there, volumes.precision);
         if (!shifted && compareTimes(in, there, volumes.precision) > 0) {
             keep.versions.incoming = true;
+            keep.older = true;
         } else {
             keep.versions.existing = true;
             keep.newerStays = true;
@@ -953,8 +999,8 @@ TransferWorker::Keep TransferWorker::keepFor(ConflictOutcome outcome, const QFil
     case ConflictOutcome::Both:
         keep.versions.incoming = keep.versions.existing = true;
         break;
-    case ConflictOutcome::PerFile: // a file not in the list: the existing one stays
-        keep.versions = m_rows.value(source.absoluteFilePath());
+    case ConflictOutcome::PerFile: // not marked, or not in the list: the existing one stays
+        keep.versions.existing = true;
         break;
     }
     return keep;
@@ -1008,13 +1054,14 @@ void TransferWorker::settleOne(const Waiting &waiting, Keep keep)
     if (keep.versions.incoming && keep.versions.existing) { // both: the incoming one as "name (2).ext"
         bump(&TransferShared::savedAsNumbered);
         const ResultGroup before = std::exchange(m_writeGroup, ResultGroup::Numbered);
-        write(source, waiting.targetFolder, keepBothName(waiting.targetFolder, name, false),
+        write(source, waiting.targetFolder, numbered(waiting.targetFolder, name, false),
               waiting.mode, waiting.depth);
         m_writeGroup = before;
         return;
     }
     if (keep.versions.incoming) { // the new version replaces the existing one (also a read-only one)
         const QString existingName = waiting.existing.fileName();
+        m_replacesOlder = keep.older;
         if (waiting.mode == Mode::Rename) {
             setCurrent(source.absoluteFilePath());
             const QString there = waiting.existing.absoluteFilePath();
@@ -1035,6 +1082,7 @@ void TransferWorker::settleOne(const Waiting &waiting, Keep keep)
         } else {
             copyFile(source, waiting.targetFolder, existingName, waiting.mode, true, waiting.depth);
         }
+        m_replacesOlder = false;
         return;
     }
     // The existing version stays. A copy leaves the incoming one alone; a move leaves it in
@@ -1063,7 +1111,7 @@ void TransferWorker::writeSeparate(qsizetype index)
             const Objects objects = m_itemObjects[index];
             const Counts totals = m_itemTotals[index];
             bump(&TransferShared::copiedFolders);
-            record(ResultGroup::Done, source.absoluteFilePath(), objects.files, objects.folders);
+            record(ResultGroup::Separate, source.absoluteFilePath(), objects.files, objects.folders);
             published(name, 0);
             addDone(totals.files, totals.bytes);
             return;
@@ -1072,12 +1120,16 @@ void TransferWorker::writeSeparate(qsizetype index)
         const Counts counts = countTree(source);
         addTotal(counts.files - m_itemTotals[index].files, counts.bytes - m_itemTotals[index].bytes);
         addObjects(objectsIn(source).total() - m_itemObjects[index].total());
+        const ResultGroup before = std::exchange(m_writeGroup, ResultGroup::Separate);
         copyFolder(source, item.targetFolder, name, Mode::CopyThenRemove, 0);
+        m_writeGroup = before;
         return;
     }
     // A copy writes everything that was counted, also the same files: the bytes of those are
     // in the totals already, and nothing else is.
+    const ResultGroup before = std::exchange(m_writeGroup, ResultGroup::Separate);
     copyFolder(source, item.targetFolder, name, mode, 0);
+    m_writeGroup = before;
 }
 
 void TransferWorker::removeEmptiedFolders()
@@ -1125,8 +1177,9 @@ void TransferWorker::bump(qint64 TransferShared::*counter, qint64 by)
 void TransferWorker::fail(const QFileInfo &source, const QString &targetFolder,
                           TransferErrorKind kind, const QString &detail)
 {
+    const platform::SystemErrorCause cause = m_fs->errorCause(detail);
     const std::lock_guard lock(m_shared->mutex);
-    m_shared->failures.append({{source.absoluteFilePath(), targetFolder}, kind, detail});
+    m_shared->failures.append({{source.absoluteFilePath(), targetFolder}, kind, detail, cause});
     // In "Помилка": one object (a source folder that could not be removed is a folder). A
     // folder that could not be made counts what it holds (copyFolder).
     ResultGroupInfo &failed = m_shared->groups[size_t(ResultGroup::Failed)];

@@ -91,6 +91,8 @@ add_library(duo_core STATIC
     include/duo/core/transfers/transfer_names.h
     include/duo/core/transfers/transfer_times.h
     include/duo/core/transfers/transfer_queue.h
+    include/duo/core/transfers/conflict_list_model.h
+    transfers/conflict_list_model.cpp
     transfers/transfer_names.cpp
     transfers/transfer_times.cpp
     transfers/transfer_queue.cpp

@@ -23,4 +23,9 @@ QString numberedName(const QString &name, int n, bool isFolder);
 // parent folder is added on each side until they differ: "A\Photos" and "B\Photos".
 std::pair<QString, QString> shortFolderNames(const QString &from, const QString &to);
 
+// The last name of `path`; a drive or the root as it is written ("C:/", "/").
+QString folderName(const QString &path);
+// "E:" for a path on a drive with a letter, else empty.
+QString driveName(const QString &path);
+
 } // namespace duo::core

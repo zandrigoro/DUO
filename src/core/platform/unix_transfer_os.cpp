@@ -161,6 +161,26 @@ bool hasTrash(const QString &folder)
 #endif
 }
 
+bool isRemovable(const QString &)
+{
+    return false; // a removable disk has a Trash of its own here
+}
+
+QList<int> errorCodes(SystemErrorCause cause)
+{
+    switch (cause) {
+    case SystemErrorCause::NoAccess:
+        return {EACCES, EPERM};
+    case SystemErrorCause::InUse:
+        return {EBUSY, ETXTBSY};
+    case SystemErrorCause::DiskFull:
+        return {ENOSPC, EDQUOT};
+    case SystemErrorCause::Other:
+        break;
+    }
+    return {};
+}
+
 bool isSpecialFile(const QString &path)
 {
     struct stat info{};

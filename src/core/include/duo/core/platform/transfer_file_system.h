@@ -16,6 +16,14 @@ enum class CopyStatus {
     WriteFailed, // the target could not be created or written (no access, disk full)
 };
 
+// What a system error text means, as far as the window words it (task 021).
+enum class SystemErrorCause {
+    Other,
+    NoAccess,
+    InUse,
+    DiskFull,
+};
+
 struct CopyResult
 {
     CopyStatus status = CopyStatus::Copied;
@@ -87,8 +95,12 @@ public:
     virtual bool hasTrash(const QString &folder) = 0;
     // Moves the file or link `path` to the Trash of its disk.
     virtual bool moveToTrash(const QString &path, QString *detail) = 0;
+    // The disk of the existing folder `folder` is a removable one (a USB stick).
+    virtual bool isRemovable(const QString &folder) = 0;
     // `path` is a pipe, socket or device: never opened, never copied (020-fix-12).
     virtual bool isSpecialFile(const QString &path) = 0;
+    // What the text of a failure (`detail` of the calls above) means.
+    virtual SystemErrorCause errorCause(const QString &detail) = 0;
 };
 
 // The local disks of this OS. Virtual, so tests can put a fake volume boundary or a fake free
@@ -116,7 +128,9 @@ public:
     bool removeFolder(const QString &path, QString *detail) override;
     bool hasTrash(const QString &folder) override;
     bool moveToTrash(const QString &path, QString *detail) override;
+    bool isRemovable(const QString &folder) override;
     bool isSpecialFile(const QString &path) override;
+    SystemErrorCause errorCause(const QString &detail) override;
 
 private:
     qint64 m_blockBytes;

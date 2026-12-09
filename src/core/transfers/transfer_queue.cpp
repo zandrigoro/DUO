@@ -24,6 +24,20 @@ bool isFinishedTransferState(TransferState state)
     return !isActiveTransferState(state);
 }
 
+bool isRetryableFailure(const TransferFailure &failure)
+{
+    return failure.kind != TransferErrorKind::SourceMissing
+           && failure.kind != TransferErrorKind::TooLargeForFat32;
+}
+
+bool TransferTaskInfo::canRetry() const
+{
+    if (state == TransferState::Failed)
+        return problem && problem->kind == TransferProblem::Kind::NotEnoughSpace;
+    return isFinishedTransferState(state)
+           && std::any_of(failures.begin(), failures.end(), isRetryableFailure);
+}
+
 namespace transfers_detail {
 
 struct TransferTask
@@ -81,6 +95,11 @@ bool pull(TransferTask &task)
     info.publishedNames = shared.publishedNames;
     info.totalObjects = shared.totalObjects;
     info.separateFolders = shared.separateFolders;
+    info.numberedNames = shared.numberedNames;
+    if (!shared.counting) { // until then: what was chosen
+        info.folderCount = shared.folderCount;
+        info.fileCount = shared.fileCount;
+    }
     // The names behind "Подробиці" only once the task is over; until then the counts.
     for (size_t g = 0; g < info.groups.size(); ++g) {
         info.groups[g].files = shared.groups[g].files;
@@ -127,12 +146,13 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
 {
     TransferTaskInfo &info = task.info;
     info.items = std::move(items);
-    info.singleFolder = false;
-    if (info.items.size() == 1) {
-        const QFileInfo only(info.items.first().source);
-        info.singleFolder = only.isDir() && !only.isShortcut() && !only.isSymbolicLink()
-                            && !only.isJunction();
-    }
+    info.folderCount = std::count_if(info.items.cbegin(), info.items.cend(), [](const TransferItem &item) {
+        const QFileInfo source(item.source);
+        return source.isDir() && !source.isShortcut() && !source.isSymbolicLink()
+               && !source.isJunction();
+    });
+    info.fileCount = info.items.size() - info.folderCount;
+    info.waitsForFolders = false;
     info.state = TransferState::Queued;
     info.counting = true;
     info.countsObjects = false;
@@ -149,6 +169,7 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.totalObjects = 0;
     info.groups = {};
     info.separateFolders.clear();
+    info.numberedNames.clear();
     task.shared.reset();
     task.lastBytes = 0;
     task.runningMs = 0;
@@ -209,6 +230,7 @@ quint64 TransferQueue::add(TransferKind kind, const QStringList &sources,
     const quint64 id = task->info.id;
     m_tasks.push_back(std::move(task));
     m_dirty = true;
+    m_waitingOutdated = true;
     startNext();
     ensureTicking();
     return id;
@@ -363,6 +385,7 @@ void TransferQueue::retryFailed(quint64 id)
     }
     resetForRun(*task, std::move(items));
     m_dirty = true;
+    m_waitingOutdated = true;
     startNext();
     ensureTicking();
 }
@@ -374,6 +397,7 @@ void TransferQueue::retry(quint64 id)
         return;
     resetForRun(*task, task->info.items);
     m_dirty = true;
+    m_waitingOutdated = true;
     startNext();
     ensureTicking();
 }
@@ -412,7 +436,7 @@ bool TransferQueue::answer(quint64 id, const ConflictAnswer &answer)
         if (!shared.question || shared.answer.has_value())
             return false;
         // One choice per folder, if any; "Окремою папкою" only for a folder that merges; the
-        // list needs one row per file.
+        // rows of the list, when given, are one per file.
         const TransferQuestion &question = *shared.question;
         if (!answer.perFolder.isEmpty() && answer.perFolder.size() != question.folders.size())
             return false;
@@ -423,7 +447,8 @@ bool TransferQueue::answer(quint64 id, const ConflictAnswer &answer)
                 return false;
             perFile = perFile || outcome == ConflictOutcome::PerFile;
         }
-        if (perFile && answer.perFile.size() != question.files.size())
+        if ((perFile || !answer.perFile.isEmpty())
+            && answer.perFile.size() != question.files.size())
             return false;
         shared.answer = answer;
         shared.question.reset(); // answered: the card goes at once, the task goes on
@@ -450,6 +475,7 @@ void TransferQueue::start(TransferTask &task)
         TransferWorker(shared, fs, kind, items).run();
     });
     m_dirty = true;
+    m_waitingOutdated = true;
 }
 
 bool TransferQueue::overlaps(const TransferTask &task, const TransferTask &other)
@@ -469,11 +495,12 @@ bool TransferQueue::overlaps(const TransferTask &task, const TransferTask &other
 
 void TransferQueue::startNext()
 {
+    const bool running = std::any_of(m_tasks.begin(), m_tasks.end(), [](const auto &task) {
+        return task->info.state == TransferState::Running;
+    });
     for (const auto &task : m_tasks) {
-        if (task->info.state == TransferState::Running)
-            return;
-    }
-    for (const auto &task : m_tasks) {
+        if (running)
+            break;
         if (task->info.state != TransferState::Queued || task->shared)
             continue;
         // Waits while a started task works in the same folders (paused or waiting too).
@@ -483,7 +510,19 @@ void TransferQueue::startNext()
         if (blocked)
             continue;
         start(*task);
+        break;
+    }
+    if (!std::exchange(m_waitingOutdated, false))
         return;
+    for (const auto &task : m_tasks) {
+        const bool waits = task->info.state == TransferState::Queued && !task->shared
+                           && std::any_of(m_tasks.begin(), m_tasks.end(), [&task](const auto &other) {
+                                  return other != task && other->thread.joinable() && overlaps(*task, *other);
+                              });
+        if (task->info.waitsForFolders != waits) {
+            task->info.waitsForFolders = waits;
+            m_dirty = true;
+        }
     }
 }
 
@@ -510,6 +549,7 @@ void TransferQueue::tick()
         if (finished) {
             join(task);
             pull(task);
+            m_waitingOutdated = true;
             task.info.bytesPerSecond = 0;
             task.info.secondsLeft.reset();
             m_finishedToAnnounce.append(task.info.id);

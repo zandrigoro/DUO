@@ -94,8 +94,8 @@ public:
     void remove(quint64 id);
     // The answer to the task's question (design section 3). False (nothing changes) when no
     // question waits, a per-folder answer does not have one choice per folder, "Окремою
-    // папкою" is given for files chosen directly, or a PerFile answer does not have one row
-    // per different file.
+    // папкою" is given for files chosen directly, or the rows of the list are not one per
+    // different file. Marked rows keep their own choice; the others follow the outcome.
     bool answer(quint64 id, const ConflictAnswer &answer);
 
     // changed() notifications so far (for tests and probes).
@@ -126,6 +126,7 @@ private:
     QTimer m_timer;
     QElapsedTimer m_sinceNotify;
     bool m_dirty = false;
+    bool m_waitingOutdated = false; // a task came, started or ended: waitsForFolders again
     QList<quint64> m_finishedToAnnounce;
     int m_notifications = 0;
 };
