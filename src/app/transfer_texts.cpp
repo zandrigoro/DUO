@@ -99,7 +99,7 @@ QString TransferTexts::summary(const core::TransferTaskInfo &task)
     case TransferState::Paused:
         return text + tr(" · paused");
     case TransferState::Failed:
-        return task.problem ? problem(*task.problem) : text;
+        return task.problem ? result(task) : text;
     case TransferState::Done:
         return failedCount(task);
     default:
@@ -121,7 +121,7 @@ QString TransferTexts::progress(const core::TransferTaskInfo &task)
     case TransferState::Queued:
         return tr("Queued");
     case TransferState::Failed:
-        return task.problem ? problem(*task.problem) : QString();
+        return result(task);
     case TransferState::Done:
     {
         const int copied = static_cast<int>(copiedObjects(task));
@@ -181,11 +181,11 @@ QString TransferTexts::headline(const core::TransferTaskInfo &task)
     const Unit counted = unit(task, total);
     switch (task.state) {
     case TransferState::Failed:
-        return task.problem ? problem(*task.problem) : QString();
+        return result(task); // "Не скопійовано: не вистачає місця (…)"
     case TransferState::Cancelled:
         return progress(task); // "Скасовано: 3 з 22 файлів"
     case TransferState::Done:
-        return result(task); // "Скопійовано 21 · 300 вже були"
+        return result(task); // "Скопійовано 137 з 250"
     case TransferState::Queued:
         return copy ? tr("Copying · queued") : tr("Moving · queued");
     default:
@@ -257,35 +257,87 @@ QString TransferTexts::details(const core::TransferTaskInfo &task)
 
 QString TransferTexts::result(const core::TransferTaskInfo &task)
 {
-    // Only the parts that apply (design section 7): "Скопійовано 12 файлів і 2 папки · 300 вже
-    // були". Never "0" (020-fix-11).
     const bool copy = task.kind == core::TransferKind::Copy;
-    QStringList parts;
-    QStringList what;
-    if (task.copiedFiles > 0)
-        what << tr("%n file(s)", "copied or moved: the result line", static_cast<int>(task.copiedFiles));
-    if (task.copiedFolders > 0)
-        what << tr("%n folder(s)", "copied or moved: the result line", static_cast<int>(task.copiedFolders));
-    if (!what.isEmpty()) {
-        const QString done = what.size() == 1 ? what.first()
-                                              : tr("%1 and %2", "files and folders").arg(what[0], what[1]);
-        parts << (copy ? tr("Copied %1") : tr("Moved %1")).arg(done);
+    if (task.state == TransferState::Failed) // it did not start: the reason
+        return task.problem ? (copy ? tr("Not copied: %1") : tr("Not moved: %1")).arg(problem(*task.problem))
+                            : QString();
+    // Counted in objects: files, and an empty folder as one (design section 7). Never "0".
+    const qint64 done = task.doneObjects();
+    const qint64 total = task.totalObjects;
+    if (done == 0)
+        return copy ? tr("Nothing copied") : tr("Nothing moved");
+    const bool all = done >= total;
+    const bool onlyDone = done == task.group(core::ResultGroup::Done).objects();
+    if (all && onlyDone && task.separateFolders.size() == 1) // "Окремою папкою"
+        return (copy ? tr("Copied %1 to “%2”") : tr("Moved %1 to “%2”"))
+            .arg(QLocale::system().toString(done), task.separateFolders.first());
+    if (all)
+        return (copy ? tr("Copied %1") : tr("Moved %1")).arg(QLocale::system().toString(done));
+    return (copy ? tr("Copied %1 of %2") : tr("Moved %1 of %2"))
+        .arg(QLocale::system().toString(done), QLocale::system().toString(total));
+}
+
+bool TransferTexts::hasDetails(const core::TransferTaskInfo &task)
+{
+    if (task.state != TransferState::Done && task.state != TransferState::Cancelled)
+        return false;
+    const qint64 done = task.doneObjects();
+    return done < task.totalObjects || done == 0 || !task.failures.isEmpty()
+           || task.group(core::ResultGroup::ReplacedToTrash).objects() > 0
+           || task.group(core::ResultGroup::ReplacedDeleted).objects() > 0
+           || task.group(core::ResultGroup::Numbered).objects() > 0;
+}
+
+QString TransferTexts::resultLine(const core::TransferTaskInfo &task)
+{
+    const QString line = result(task);
+    return hasDetails(task) ? line + QStringLiteral(" · ") + detailsLink() : line;
+}
+
+QString TransferTexts::detailsLink()
+{
+    return tr("Details", "the result line: the reasons behind it");
+}
+
+QString TransferTexts::groupTitle(core::TransferKind kind, core::ResultGroup group)
+{
+    const bool copy = kind == core::TransferKind::Copy;
+    using core::ResultGroup;
+    switch (group) {
+    case ResultGroup::Done:
+        return copy ? tr("Copied", "a group of Details") : tr("Moved", "a group of Details");
+    case ResultGroup::ReplacedToTrash:
+        return tr("Replaced (the old ones are in the Trash)");
+    case ResultGroup::ReplacedDeleted:
+        return tr("Replaced (the old ones are deleted for good)");
+    case ResultGroup::Numbered:
+        return tr("Saved as “(2)”");
+    case ResultGroup::AlreadyThere:
+        return tr("Already there");
+    case ResultGroup::SamePlace:
+        return tr("Already in this place");
+    case ResultGroup::KeptExisting:
+        return copy ? tr("You kept the existing ones")
+                    : tr("You kept the existing ones (these stay in the source)");
+    case ResultGroup::ExistingNewer:
+        return tr("The existing ones are newer");
+    case ResultGroup::NotRegular:
+        return tr("Skipped: not a regular file");
+    case ResultGroup::Cancelled:
+        return tr("Cancelled", "a group of Details");
+    case ResultGroup::Failed:
+        return tr("Failed", "a group of Details");
     }
-    if (task.alreadyThere > 0)
-        parts << tr("%n already there", nullptr, static_cast<int>(task.alreadyThere));
-    if (task.savedAsNumbered > 0)
-        parts << tr("%n saved as “(2)”", nullptr, static_cast<int>(task.savedAsNumbered));
-    if (task.keptExisting > 0)
-        parts << tr("%n not copied: you kept the existing ones", nullptr,
-                    static_cast<int>(task.keptExisting));
-    if (task.leftInSource > 0)
-        parts << tr("%n left in the source (you kept the existing ones)", nullptr,
-                    static_cast<int>(task.leftInSource));
-    if (task.sameObject > 0) // the source and the target are one object (020-fix-9)
-        parts << tr("%n — the same file(s), nothing changed", nullptr, static_cast<int>(task.sameObject));
-    if (parts.isEmpty()) // nothing went: the failures say why, or nothing changed at all
-        return task.failures.isEmpty() ? tr("Nothing changed") : failedCount(task);
-    return parts.join(QStringLiteral(" · "));
+    return {};
+}
+
+QString TransferTexts::objectCount(qint64 files, qint64 folders)
+{
+    const QString f = tr("%n file(s)", "a count in Details", static_cast<int>(files));
+    const QString d = tr("%n folder(s)", "a count in Details", static_cast<int>(folders));
+    if (files > 0 && folders > 0)
+        return tr("%1 and %2", "files and folders").arg(f, d);
+    return folders > 0 ? d : f;
 }
 
 QString TransferTexts::failedCount(const core::TransferTaskInfo &task)
@@ -303,13 +355,126 @@ QString TransferTexts::problem(const core::TransferProblem &problem)
 {
     switch (problem.kind) {
     case core::TransferProblem::Kind::NotEnoughSpace:
-        return tr("Not enough space: %1 needed, %2 free")
+        return tr("not enough space (%1 needed, %2 free)")
             .arg(size(problem.neededBytes), size(problem.availableBytes));
     case core::TransferProblem::Kind::IntoItself:
-        return tr("A folder cannot go into itself: %1")
-            .arg(QDir::toNativeSeparators(problem.path));
+        return tr("a folder cannot go into itself (%1)").arg(QDir::toNativeSeparators(problem.path));
     case core::TransferProblem::Kind::TargetMissing:
-        return tr("The target folder is gone: %1").arg(QDir::toNativeSeparators(problem.path));
+        return tr("the target folder is gone (%1)").arg(QDir::toNativeSeparators(problem.path));
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------- the question card
+
+TransferTexts::ConflictSummary TransferTexts::summarize(const core::TransferQuestion &question,
+                                                        int folder)
+{
+    ConflictSummary summary;
+    summary.trash = question.trash;
+    summary.allMerged = true;
+    for (qsizetype i = 0; i < question.folders.size(); ++i) {
+        if (folder >= 0 && i != folder)
+            continue;
+        const core::ConflictFolder &f = question.folders[i];
+        ++summary.folders;
+        summary.different += f.fileCount;
+        summary.same += f.sameFiles;
+        summary.fresh += f.newFiles;
+        summary.existingFiles += f.existingFiles;
+        summary.incomingFiles += f.incomingFiles;
+        summary.existingNewer += f.existingNewer;
+        summary.allMerged = summary.allMerged && f.merged();
+        summary.separateName = f.separateName;
+    }
+    if (summary.folders != 1)
+        summary.separateName.clear();
+    return summary;
+}
+
+QList<core::ConflictOutcome> TransferTexts::outcomes(const ConflictSummary &summary)
+{
+    using core::ConflictOutcome;
+    if (looksUpdated(summary))
+        return {ConflictOutcome::Newer, ConflictOutcome::Existing, ConflictOutcome::Both};
+    QList<ConflictOutcome> list;
+    if (summary.allMerged)
+        list << ConflictOutcome::Separate;
+    list << ConflictOutcome::Incoming << ConflictOutcome::Existing << ConflictOutcome::Both;
+    return list;
+}
+
+QString TransferTexts::outcomeButton(const ConflictSummary &summary, core::ConflictOutcome outcome)
+{
+    using core::ConflictOutcome;
+    const QString n = QLocale::system().toString(summary.different);
+    switch (outcome) {
+    case ConflictOutcome::Separate:
+        return tr("Separate folder");
+    case ConflictOutcome::Incoming:
+        return tr("Replace %1").arg(n);
+    case ConflictOutcome::Existing:
+        return looksUpdated(summary) ? tr("Keep the existing ones") : tr("Keep the existing %1").arg(n);
+    case ConflictOutcome::Newer:
+        return tr("Update to the newer ones");
+    case ConflictOutcome::Both:
+        return tr("Keep both", "many files");
+    case ConflictOutcome::PerFile:
+        break;
+    }
+    return {};
+}
+
+QString TransferTexts::forGood()
+{
+    return tr("for good", "deleted for good: no Trash on that disk");
+}
+
+QString TransferTexts::outcomeText(const ConflictSummary &summary, core::ConflictOutcome outcome)
+{
+    using core::ConflictOutcome;
+    const int different = static_cast<int>(summary.different);
+    const int fresh = static_cast<int>(summary.fresh);
+    // The old versions go to the Trash, or are deleted for good where there is none (3.7).
+    const auto gone = [&summary](int count, bool older) {
+        if (!summary.trash)
+            return older ? tr("%n older version(s) will be deleted %1", nullptr, count).arg(forGood())
+                         : tr("%n existing will be deleted %1", nullptr, count).arg(forGood());
+        return older ? tr("%n older version(s) go to the Trash", nullptr, count)
+                     : tr("%n existing go to the Trash", nullptr, count);
+    };
+    switch (outcome) {
+    case ConflictOutcome::Separate:
+        return tr("the new ones go to “%1”, the existing folder does not change")
+            .arg(summary.separateName);
+    case ConflictOutcome::Incoming:
+        return gone(different, false) + QStringLiteral(", ")
+               + tr("the folder will have %n new", nullptr, different + fresh);
+    case ConflictOutcome::Newer: {
+        const int replaced = static_cast<int>(summary.different - summary.existingNewer);
+        const int newer = static_cast<int>(summary.existingNewer);
+        QStringList parts;
+        if (replaced > 0)
+            parts << gone(replaced, true);
+        if (newer > 0)
+            parts << tr("%n existing are newer and stay", nullptr, newer);
+        return parts.join(QStringLiteral(", "));
+    }
+    case ConflictOutcome::Existing: {
+        QString text = tr("%n existing stay", nullptr, different);
+        if (fresh > 0)
+            text += QStringLiteral(", ") + tr("%n new are added", nullptr, fresh);
+        return text;
+    }
+    case ConflictOutcome::Both: {
+        QString text = tr("%n new are saved as “name (2)”", nullptr, different);
+        if (!looksUpdated(summary) && summary.existingFiles > 0)
+            text += QStringLiteral(", ")
+                    + tr("%n in all", "files in the folder", static_cast<int>(summary.existingFiles + summary.incomingFiles));
+        return text;
+    }
+    case ConflictOutcome::PerFile:
+        break;
     }
     return {};
 }
@@ -342,6 +507,8 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("Moved, but the source file could not be removed");
     case TransferErrorKind::TooLargeForFat32:
         return tr("The file is larger than 4 GB: a FAT32 disk cannot hold it");
+    case TransferErrorKind::CannotMoveToTrash:
+        return tr("The existing file could not go to the Trash, so it was kept");
     }
     return {};
 }

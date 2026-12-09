@@ -71,6 +71,8 @@ void TransferStatusButton::refreshFromQueue()
     }
     setVisible(current || problem || !m_result.isEmpty());
     setText(m_text);
+    // A result cut with "…" is whole in the tooltip (design section 7).
+    setToolTip(!current && !m_result.isEmpty() ? m_text : tr("Transfers: show the list"));
     updateGeometry();
     update();
 }

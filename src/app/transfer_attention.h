@@ -19,8 +19,9 @@ inline bool transferHasProblem(const core::TransferTaskInfo &task)
            || (core::isFinishedTransferState(task.state) && !task.failures.isEmpty());
 }
 
-// Ended well, so the list does not show it (the status bar block shows the result): done
-// without failures (every object skipped too), or cancelled before anything was published.
+// Ended well, so the list does not show it (the status bar block shows the result, and its
+// "Подробиці" bring the row back): done without failures (every object skipped too), or
+// cancelled before anything was published.
 inline bool transferLeavesList(const core::TransferTaskInfo &task)
 {
     if (!task.failures.isEmpty())

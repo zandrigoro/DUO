@@ -24,7 +24,9 @@
 #include <QThread>
 #include <QTimer>
 #include <QTimeZone>
+#include <QTreeWidget>
 
+#include <atomic>
 #include <cstdlib>
 #include <functional>
 
@@ -46,7 +48,25 @@ namespace {
 class ShotsFileSystem : public core::platform::LocalTransferFileSystem
 {
 public:
-    ShotsFileSystem() : LocalTransferFileSystem(256 * 1024) {}
+    ShotsFileSystem()
+        : LocalTransferFileSystem(256 * 1024)
+        , m_trash(qEnvironmentVariable("DUO_TRANSFER_SHOTS_DATA") + QStringLiteral("/_trash"))
+    {
+    }
+
+    // A fake Trash in the scene folder, so the scenes never fill the real one; a target path
+    // with "no-trash" in it has none (020-fix-12, 3.7).
+    bool hasTrash(const QString &folder) override
+    {
+        return !folder.contains(QLatin1String("no-trash"));
+    }
+    bool moveToTrash(const QString &path, QString *detail) override
+    {
+        QDir().mkpath(m_trash);
+        static std::atomic<int> count{0};
+        return rename(path, QDir(m_trash).filePath(QStringLiteral("%1-%2").arg(count++).arg(QFileInfo(path).fileName())),
+                      detail);
+    }
 
     std::optional<qint64> freeBytes(const QString &folder) override
     {
@@ -68,6 +88,9 @@ public:
             return onBlock(bytes);
         });
     }
+
+private:
+    QString m_trash;
 };
 
 void writeBytes(const QString &path, qint64 size)
@@ -547,8 +570,9 @@ private:
                   info && info->state == core::TransferState::Done && info->alreadyThere == 12
                       && info->copiedFiles == 0 && !panel()->isVisible(),
                   info ? TransferTexts::result(*info) : QString());
-            check(QStringLiteral("result: they were there already"),
-                  block()->showsResult() && block()->shownText().contains(QStringLiteral("12")),
+            check(QStringLiteral("result: nothing copied, with Details"),
+                  info && block()->showsResult() && block()->shownText() == TransferTexts::resultLine(*info)
+                      && TransferTexts::hasDetails(*info),
                   block()->shownText());
             block()->clearResult();
             writeBytes(data(QStringLiteral("B/02/doc-01.txt")), 5 * 1024); // changed in B
@@ -561,9 +585,11 @@ private:
                 check(QStringLiteral("only the current task is listed"), listedRows() == 1,
                       QStringLiteral("rows %1").arg(listedRows()));
                 checkInView(QStringLiteral("8-decision-opened"));
-                constexpr int kFix5Height = 232;
-                check(QStringLiteral("still lower than fix-5"), panel()->height() < kFix5Height,
-                      QStringLiteral("fix-5 %1 px, now %2 px").arg(kFix5Height).arg(panel()->height()));
+                // Since 020-fix-12 each choice has its outcome next to it, so the card is taller
+                // than in fix-5 (232 px); it must still be wholly in view (checkInView).
+                constexpr int kFix12Height = 300;
+                check(QStringLiteral("panel height with outcomes"), panel()->height() <= kFix12Height,
+                      QStringLiteral("%1 px").arg(panel()->height()));
                 grabBoth(QStringLiteral("8-decision-opened"), [this] {
                     panel()->findChild<HideChevron *>()->click();
                     after(1200, [this] {
@@ -573,7 +599,7 @@ private:
                         after(400, [this] {
                             check(QStringLiteral("block click opens the list for the decision"),
                                   panel()->isVisible());
-                            clickOutcome(QuestionCard::tr("New ones"));
+                            clickAnswer(m_back, core::ConflictOutcome::Newer);
                             after(1500, [this] {
                                 check(QStringLiteral("closed by itself after the answer"),
                                       !panel()->isVisible());
@@ -605,6 +631,17 @@ private:
             }
         }
         check(QStringLiteral("button found"), false, text);
+    }
+
+    // Clicks the button of `outcome` on the card of task `id`, by the text the card gives it.
+    void clickAnswer(quint64 id, core::ConflictOutcome outcome)
+    {
+        const auto info = m_queue.task(id);
+        if (!info || !info->question) {
+            check(QStringLiteral("question there"), false, QString::number(id));
+            return;
+        }
+        clickOutcome(TransferTexts::outcomeButton(TransferTexts::summarize(*info->question), outcome));
     }
 
     QuestionCard *shownCard(quint64 id) const
@@ -685,7 +722,8 @@ private:
                             }
                             // Only these two: no "Remove", no "Hide reasons" (020-fix-7).
                             buttons.sort();
-                            QStringList expected{TransferRow::tr("Show"), TransferRow::tr("Retry failed")};
+                            QStringList expected{TransferRow::tr("Show"), TransferRow::tr("Retry failed"),
+                                                 TransferTexts::detailsLink()};
                             expected.sort();
                             check(QStringLiteral("failed row: no Remove, no reasons toggle"),
                                   row && buttons == expected, buttons.join(QStringLiteral(", ")));
@@ -813,7 +851,7 @@ private:
     }
 
     // The author's case at 785x597: a move of 67 objects back on one volume, two of them
-    // changed. One question for the two; "Нові": the source folder is gone (manual check 3).
+    // changed. One question for the two; "Оновити до новіших": the source folder is gone.
     void scene13()
     {
         m_queue.cancelAllAndWait();
@@ -838,7 +876,7 @@ private:
                       row && row->needsDecision(),
                       row ? row->lineText() : QString());
                 checkInView(QStringLiteral("13-author-case-785x597"));
-                clickOutcome(QuestionCard::tr("New ones"));
+                clickAnswer(m_author, core::ConflictOutcome::Newer);
                 after(2500, [this] {
                     const auto info = m_queue.task(m_author);
                     check(QStringLiteral("author's case: the source folder is gone"),
@@ -922,14 +960,18 @@ private:
                                                .arg(info->question->sameFiles)
                                                .arg(info->question->mergedFolders)
                                          : QStringLiteral("no question"));
-            QStringList expected{QuestionCard::tr("New ones"), QuestionCard::tr("Existing ones"),
-                                 QuestionCard::tr("The newer of the two"),
-                                 QuestionCard::tr("Both", "versions of many files"),
-                                 QuestionCard::tr("Decide for each…")};
+            // Five folders, each with same files too: one card (3.4) with the choices of 3.2.
+            const TransferTexts::ConflictSummary summary =
+                info && info->question ? TransferTexts::summarize(*info->question) : TransferTexts::ConflictSummary();
+            QStringList expected;
+            for (const core::ConflictOutcome outcome : TransferTexts::outcomes(summary))
+                expected << TransferTexts::outcomeButton(summary, outcome);
+            check(QStringLiteral("five folders: the choices of 3.2"),
+                  summary.folders == 5 && expected.size() == 3, expected.join(QStringLiteral(", ")));
             QStringList shown = visibleButtons(card);
             expected.sort();
             shown.sort();
-            check(QStringLiteral("the five answers"), shown == expected, shown.join(QStringLiteral(", ")));
+            check(QStringLiteral("the three answers"), shown == expected, shown.join(QStringLiteral(", ")));
             check(QStringLiteral("no default button"), !anyDefault(card));
             QStringList labels;
             if (card) {
@@ -937,10 +979,8 @@ private:
                     labels << label->text();
             }
             const QString all = labels.join(QLatin1Char('|'));
-            check(QStringLiteral("question and grey line"),
-                  all.contains(QStringLiteral("140")) && all.contains(QStringLiteral("300"))
-                      && all.contains(QStringLiteral("(5)")),
-                  all);
+            check(QStringLiteral("question with the counts"),
+                  all.contains(QStringLiteral("140")) && all.contains(QStringLiteral(" 5 ")), all);
             if (card) {
                 card->setFocus();
                 sendKey(card, Qt::Key_Return);
@@ -950,27 +990,27 @@ private:
                 check(QStringLiteral("Enter does nothing"), info && info->question.has_value());
                 checkInView(QStringLiteral("18-one-question"));
                 grabBoth(QStringLiteral("18-one-question"), [this] {
-                    clickOutcome(QuestionCard::tr("New ones"));
+                    clickAnswer(m_many, core::ConflictOutcome::Newer);
                     after(9000, [this] {
                         const auto done = m_queue.task(m_many);
-                        check(QStringLiteral("New ones: the 140 replaced, the 300 left alone"),
+                        check(QStringLiteral("Update to the newer: the 140 replaced, the 300 left alone"),
                               done && done->state == core::TransferState::Done && done->copiedFiles == 140
                                   && done->alreadyThere == 300
                                   && QFileInfo(data(QStringLiteral("AZ/Звіти 3/звіт-07.txt"))).size() == 4096,
                               done ? TransferTexts::result(*done) : QString());
-                        outcome(QStringLiteral("existing"), QuestionCard::tr("Existing ones"), [this](const QString &dst) {
+                        outcome(QStringLiteral("existing"), core::ConflictOutcome::Existing, [this](const QString &dst) {
                             const auto info = m_queue.task(m_outcome);
                             check(QStringLiteral("Existing ones: nothing replaced"),
                                   size(dst, "a.txt") == 1000 && size(dst, "b.txt") == 1000
                                       && size(dst, "c.txt") == 1000 && info && info->keptExisting == 3,
                                   info ? TransferTexts::result(*info) : QString());
                         }, [this] {
-                            outcome(QStringLiteral("newer"), QuestionCard::tr("The newer of the two"), [this](const QString &dst) {
-                                check(QStringLiteral("The newer of the two: per file"),
+                            outcome(QStringLiteral("replace"), core::ConflictOutcome::Incoming, [this](const QString &dst) {
+                                check(QStringLiteral("Replace: all three"),
                                       size(dst, "a.txt") == 3000 && size(dst, "b.txt") == 3000
-                                          && size(dst, "c.txt") == 1000);
+                                          && size(dst, "c.txt") == 3000);
                             }, [this] {
-                                outcome(QStringLiteral("both"), QuestionCard::tr("Both", "versions of many files"),
+                                outcome(QStringLiteral("both"), core::ConflictOutcome::Both,
                                         [this](const QString &dst) {
                                     const auto info = m_queue.task(m_outcome);
                                     check(QStringLiteral("Both: the new ones as (2)"),
@@ -992,7 +1032,7 @@ private:
     }
 
     // Three files, a and b newer than what is there, c older; `button` answers.
-    void outcome(const QString &name, const QString &button, std::function<void(const QString &)> verify,
+    void outcome(const QString &name, core::ConflictOutcome button, std::function<void(const QString &)> verify,
                  std::function<void()> next)
     {
         const QString src = data(QStringLiteral("O/") + name);
@@ -1008,7 +1048,7 @@ private:
                                  QDir(src).filePath(QStringLiteral("c.txt"))},
                                 dst);
         after(1200, [this, button, verify, next, dst] {
-            clickOutcome(button);
+            clickAnswer(m_outcome, button);
             after(1500, [verify, next, dst] {
                 verify(dst);
                 next();
@@ -1093,7 +1133,8 @@ private:
             sources << data(QStringLiteral("Downloads 20/рахунок-%1.pdf").arg(i));
         m_each = m_queue.add(core::TransferKind::Copy, sources, data(QStringLiteral("AZ 20")));
         after(1500, [this] {
-            clickOutcome(QuestionCard::tr("Decide for each…"));
+            if (QuestionCard *card = shownCard(m_each))
+                card->showList(); // the link "[4 файли]" (3.6)
             after(400, [this] {
                 QuestionCard *card = shownCard(m_each);
                 const bool list = card && card->showsList() && card->incomingBoxes().size() == 4
@@ -1189,12 +1230,225 @@ private:
         const quint64 id = m_queue.add(core::TransferKind::Copy, sources, data(QStringLiteral("AZ 21")));
         after(3000, [this, id] {
             const auto info = m_queue.task(id);
-            const QString expected = info ? TransferTexts::result(*info) : QString();
+            const QString expected = info ? TransferTexts::resultLine(*info) : QString();
             check(QStringLiteral("result line: copied, already there, saved as (2)"),
                   info && info->copiedFiles == 12 && info->alreadyThere == 20 && info->savedAsNumbered == 3
                       && block()->showsResult() && block()->shownText() == expected,
                   block()->shownText());
-            grabBoth(QStringLiteral("21-result-line"), [this] { scene14Many(); });
+            grabBoth(QStringLiteral("21-result-line"), [this] { scene22(); });
+        });
+    }
+
+
+    // ------------------------------------------------ 020-fix-12: safe folder conflicts
+
+    // The photographer (3.1): "Маки/9.12.2026" into "Мальви" where "9.12.2026" has other
+    // photos. Nothing goes into it before the answer; the card, the new names, the list;
+    // "Окремою папкою" puts all 50 into "9.12.2026 (2)".
+    void scene22()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        m_window.resize(core::minimumWindowSize());
+        for (int i = 1; i <= 20; ++i)
+            writeTimed(data(QStringLiteral("Мальви/9.12.2026/%1.png").arg(i)), 2000 + i, older(), 'm');
+        for (int i = 1; i <= 50; ++i)
+            writeTimed(data(QStringLiteral("Маки/9.12.2026/%1.png").arg(i)), 3000 + i, newer(), 'p');
+        m_photo = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Маки/9.12.2026"))},
+                              data(QStringLiteral("Мальви")));
+        after(1500, [this] {
+            QuestionCard *card = shownCard(m_photo);
+            const auto info = m_queue.task(m_photo);
+            check(QStringLiteral("photographer: the folder waits as a whole"),
+                  QDir(data(QStringLiteral("Мальви/9.12.2026"))).entryList(QDir::Files).size() == 20,
+                  QString::number(QDir(data(QStringLiteral("Мальви/9.12.2026"))).entryList(QDir::Files).size()));
+            QStringList expected{TransferTexts::tr("Separate folder"), TransferTexts::tr("Replace %1").arg(20),
+                                 TransferTexts::tr("Keep the existing %1").arg(20),
+                                 TransferTexts::tr("Keep both", "many files")};
+            check(QStringLiteral("photographer: the four choices of 3.1"), visibleButtons(card) == expected,
+                  visibleButtons(card).join(QStringLiteral(", ")));
+            check(QStringLiteral("photographer: no default button"), card && !anyDefault(card));
+            QStringList labels;
+            if (card) {
+                for (QLabel *label : card->findChildren<QLabel *>())
+                    labels << label->text();
+            }
+            check(QStringLiteral("photographer: outcomes in numbers"),
+                  info && info->question
+                      && labels.contains(TransferTexts::outcomeText(TransferTexts::summarize(*info->question),
+                                                                    core::ConflictOutcome::Incoming)),
+                  labels.join(QLatin1Char('|')));
+            checkInView(QStringLiteral("22-card-folder-exists"));
+            grabBoth(QStringLiteral("22-card-folder-exists"), [this] {
+                if (QuestionCard *card = shownCard(m_photo))
+                    card->showNewNames();
+                after(300, [this] {
+                    grabBoth(QStringLiteral("23-new-names"), [this] {
+                        if (QuestionCard *card = shownCard(m_photo))
+                            card->showList();
+                        after(300, [this] {
+                            QuestionCard *card = shownCard(m_photo);
+                            check(QStringLiteral("photographer: the list has the 20"),
+                                  card && card->incomingBoxes().size() == 20);
+                            grabBoth(QStringLiteral("24-list"), [this] {
+                                if (QuestionCard *card = shownCard(m_photo))
+                                    card->showCard();
+                                after(300, [this] { // new buttons show at the next event loop turn
+                                clickAnswer(m_photo, core::ConflictOutcome::Separate);
+                                after(2500, [this] {
+                                    const auto info = m_queue.task(m_photo);
+                                    check(QStringLiteral("separate folder: 50 in “9.12.2026 (2)”, mallows unchanged"),
+                                          QDir(data(QStringLiteral("Мальви/9.12.2026 (2)"))).entryList(QDir::Files).size() == 50
+                                              && QFileInfo(data(QStringLiteral("Мальви/9.12.2026/1.png"))).size() == 2001,
+                                          info ? TransferTexts::resultLine(*info) : QString());
+                                    check(QStringLiteral("separate folder: the line"),
+                                          block()->shownText() == TransferTexts::tr("Copied %1 to “%2”")
+                                                                      .arg(50).arg(QStringLiteral("9.12.2026 (2)")),
+                                          block()->shownText());
+                                    scene23();
+                                });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    // The backup (3.2): 30 same, 4 changed (in 1 the existing one is newer), 6 new;
+    // "Оновити до новіших"; then "Подробиці" from the block.
+    void scene23()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        for (int i = 0; i < 30; ++i) {
+            writeTimed(data(QStringLiteral("Фото 23/Фото/same-%1.jpg").arg(i)), 1500, older());
+            writeTimed(data(QStringLiteral("Резерв 23/Фото/same-%1.jpg").arg(i)), 1500, older());
+        }
+        for (int i = 0; i < 4; ++i) {
+            writeTimed(data(QStringLiteral("Фото 23/Фото/edited-%1.jpg").arg(i)), 2500, i == 0 ? older() : newer());
+            writeTimed(data(QStringLiteral("Резерв 23/Фото/edited-%1.jpg").arg(i)), 2400, i == 0 ? newer() : older(), 'o');
+        }
+        for (int i = 0; i < 6; ++i)
+            writeTimed(data(QStringLiteral("Фото 23/Фото/new-%1.jpg").arg(i)), 1800, newer());
+        m_backup = m_queue.add(core::TransferKind::Copy, {data(QStringLiteral("Фото 23/Фото"))},
+                               data(QStringLiteral("Резерв 23")));
+        after(1500, [this] {
+            QuestionCard *card = shownCard(m_backup);
+            QStringList expected{TransferTexts::tr("Update to the newer ones"),
+                                 TransferTexts::tr("Keep the existing ones"),
+                                 TransferTexts::tr("Keep both", "many files")};
+            check(QStringLiteral("backup: the three choices of 3.2"), visibleButtons(card) == expected,
+                  visibleButtons(card).join(QStringLiteral(", ")));
+            checkInView(QStringLiteral("25-card-updated"));
+            grabBoth(QStringLiteral("25-card-updated"), [this] {
+                clickAnswer(m_backup, core::ConflictOutcome::Newer);
+                after(2500, [this] {
+                    const auto info = m_queue.task(m_backup);
+                    check(QStringLiteral("backup: 3 replaced, 1 newer kept, 6 added"),
+                          info && info->group(core::ResultGroup::ReplacedToTrash).objects() == 3
+                              && info->group(core::ResultGroup::ExistingNewer).objects() == 1
+                              && info->group(core::ResultGroup::Done).objects() == 6,
+                          info ? TransferTexts::resultLine(*info) : QString());
+                    check(QStringLiteral("backup: the line with Details"),
+                          info && block()->shownText() == TransferTexts::resultLine(*info)
+                              && TransferTexts::hasDetails(*info),
+                          block()->shownText());
+                    block()->click(); // opens "Подробиці"
+                    after(600, [this] {
+                        TransferRow *row = panel()->row(m_backup);
+                        check(QStringLiteral("block click opens Details"),
+                              panel()->isVisible() && row && row->showsDetails());
+                        if (row && row->detailsTree()->topLevelItemCount() > 0)
+                            row->detailsTree()->topLevelItem(0)->setExpanded(true);
+                        after(300, [this] {
+                            grabBoth(QStringLiteral("26-details"), [this] { scene24(); });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    // No Trash on the target disk (3.7): "назавжди" in bold before anything happens.
+    void scene24()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        for (int i = 0; i < 3; ++i) {
+            writeTimed(data(QStringLiteral("Флешка 24/лист-%1.txt").arg(i)), 3000, newer());
+            writeTimed(data(QStringLiteral("no-trash 24/лист-%1.txt").arg(i)), 1000, older(), 'o');
+        }
+        const quint64 id = m_queue.add(core::TransferKind::Copy,
+                                       {data(QStringLiteral("Флешка 24/лист-0.txt")),
+                                        data(QStringLiteral("Флешка 24/лист-1.txt")),
+                                        data(QStringLiteral("Флешка 24/лист-2.txt"))},
+                                       data(QStringLiteral("no-trash 24")));
+        after(1500, [this, id] {
+            QuestionCard *card = shownCard(id);
+            QStringList labels;
+            if (card) {
+                for (QLabel *label : card->findChildren<QLabel *>())
+                    labels << label->text();
+            }
+            const QString bold = QStringLiteral("<b>%1</b>").arg(TransferTexts::forGood());
+            check(QStringLiteral("no Trash: “for good” in bold"), labels.join(QLatin1Char('|')).contains(bold),
+                  labels.join(QLatin1Char('|')));
+            checkInView(QStringLiteral("27-card-no-trash"));
+            grabBoth(QStringLiteral("27-card-no-trash"), [this, id] {
+                m_queue.cancel(id);
+                after(800, [this] { scene25(); });
+            });
+        });
+    }
+
+    // Several folders (3.4): one card; the list grouped by folder, a choice per folder.
+    void scene25()
+    {
+        m_queue.clearFinished();
+        panel()->hide();
+        block()->clearResult();
+        QStringList sources;
+        for (const QString &folder : {QStringLiteral("Травень"), QStringLiteral("Червень")}) {
+            for (int i = 0; i < 2; ++i) {
+                writeTimed(data(QStringLiteral("Звіти 25/%1/звіт-%2.pdf").arg(folder).arg(i)), 3000, newer());
+                writeTimed(data(QStringLiteral("Архів 25/%1/звіт-%2.pdf").arg(folder).arg(i)), 1000, older(), 'o');
+            }
+            sources << data(QStringLiteral("Звіти 25/") + folder);
+        }
+        m_folders = m_queue.add(core::TransferKind::Copy, sources, data(QStringLiteral("Архів 25")));
+        after(1500, [this] {
+            if (QuestionCard *card = shownCard(m_folders))
+                card->showList();
+            after(400, [this] {
+                QuestionCard *card = shownCard(m_folders);
+                check(QStringLiteral("several folders: a choice per folder"),
+                      card && card->folderChoices().size() == 2 && !card->doneButton()->isEnabled());
+                if (card && card->folderChoices().size() == 2) {
+                    QComboBox *first = card->folderChoices()[0];
+                    first->setCurrentIndex(first->findData(int(core::ConflictOutcome::Separate)));
+                    QComboBox *second = card->folderChoices()[1];
+                    second->setCurrentIndex(second->findData(int(core::ConflictOutcome::Incoming)));
+                    check(QStringLiteral("several folders: Done on when each folder chose"),
+                          card->doneButton()->isEnabled());
+                }
+                checkInView(QStringLiteral("28-list-folders"));
+                grabBoth(QStringLiteral("28-list-folders"), [this] {
+                    if (QuestionCard *card = shownCard(m_folders))
+                        card->doneButton()->click();
+                    after(1500, [this] {
+                        check(QStringLiteral("several folders: each as chosen"),
+                              QFileInfo(data(QStringLiteral("Архів 25/Травень (2)/звіт-0.pdf"))).size() == 3000
+                                  && QFileInfo(data(QStringLiteral("Архів 25/Травень/звіт-0.pdf"))).size() == 1000
+                                  && QFileInfo(data(QStringLiteral("Архів 25/Червень/звіт-0.pdf"))).size() == 3000);
+                        scene14Many();
+                    });
+                });
+            });
         });
     }
 
@@ -1373,6 +1627,9 @@ private:
     quint64 m_outcome = 0;
     quint64 m_one = 0;
     quint64 m_each = 0;
+    quint64 m_photo = 0;
+    quint64 m_backup = 0;
+    quint64 m_folders = 0;
 };
 
 } // namespace

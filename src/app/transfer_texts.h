@@ -37,12 +37,50 @@ public:
     static QString details(const core::TransferTaskInfo &task);
     // "Не вдалося: 3 файли".
     static QString failedCount(const core::TransferTaskInfo &task);
-    // The result line of a finished task, for the status bar block and its row (design
-    // section 7), only the parts that apply: "Скопійовано 231 · 300 вже були", "Переміщено
-    // 60 · 7 залишилось у джерелі (ви залишили наявні)", "Скопійовано 12 · 3 збережено як «(2)»".
+    // The result line of a finished task (design section 7), short, without the link:
+    // "Скопійовано 250", "Скопійовано 137 з 250", "Скопійовано 50 у «9.12.2026 (2)»",
+    // "Не скопійовано нічого"; a task that did not start: "Не скопійовано: <reason>".
     static QString result(const core::TransferTaskInfo &task);
+    // Something was not done, or replaced, or saved as "(2)": "Подробиці" says what and why.
+    static bool hasDetails(const core::TransferTaskInfo &task);
+    // result() and, when hasDetails(), " · Подробиці": the line as the status bar shows it.
+    static QString resultLine(const core::TransferTaskInfo &task);
+    static QString detailsLink(); // "Подробиці"
+    // The name of a group of "Подробиці" ("Уже були", "Замінено (старі в Кошику)").
+    static QString groupTitle(core::TransferKind kind, core::ResultGroup group);
+    // "3 файли", "1 папка", "3 файли і 1 папка".
+    static QString objectCount(qint64 files, qint64 folders);
+    // The reason a task did not start: "не вистачає місця (потрібно 12 ГБ, вільно 3 ГБ)".
     static QString problem(const core::TransferProblem &problem);
     static QString error(core::TransferErrorKind kind);
+
+    // ---- The question card (design section 3)
+
+    // The numbers of the question for one folder, or for all of them (folder -1).
+    struct ConflictSummary
+    {
+        qint64 folders = 0;        // with a question
+        qint64 different = 0;
+        qint64 same = 0;
+        qint64 fresh = 0;          // new
+        qint64 existingFiles = 0;  // in the existing folders
+        qint64 incomingFiles = 0;
+        qint64 existingNewer = 0;
+        bool allMerged = false;    // every folder merges ("Окремою папкою" is possible)
+        bool trash = true;
+        QString separateName;      // one folder: "9.12.2026 (2)"
+    };
+    static ConflictSummary summarize(const core::TransferQuestion &question, int folder = -1);
+    // 3.2 ("Оновити до новіших") when the folders also hold same files, else 3.1.
+    static bool looksUpdated(const ConflictSummary &summary) { return summary.same > 0; }
+    // The buttons, in order.
+    static QList<core::ConflictOutcome> outcomes(const ConflictSummary &summary);
+    static QString outcomeButton(const ConflictSummary &summary, core::ConflictOutcome outcome);
+    // What the button does, in numbers: "20 наявних підуть у Кошик, у папці буде 50 нових".
+    static QString outcomeText(const ConflictSummary &summary, core::ConflictOutcome outcome);
+    // The word the card puts in bold when there is no Trash: "назавжди".
+    static QString forGood();
+
     // 0..100, or -1 while the totals are counted.
     static int percent(const core::TransferTaskInfo &task);
 

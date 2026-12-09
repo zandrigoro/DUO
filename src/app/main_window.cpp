@@ -230,7 +230,14 @@ void MainWindow::createStatusBar()
     connect(m_transferButton, &QAbstractButton::clicked, this, [this] {
         // A result only waits for the next thing the user does; this click is that.
         if (m_transferButton->showsResult() && !m_transfers.hasActiveTasks()) {
+            // A result with "Подробиці" opens them; any other only goes away.
+            const quint64 id = m_transferButton->resultTask();
+            const std::optional<core::TransferTaskInfo> task = m_transfers.task(id);
             m_transferButton->clearResult();
+            if (task && TransferTexts::hasDetails(*task)) {
+                m_transfersPanel->showDetails(id); // lists the row again, details open
+                showTransfersPanel(false);
+            }
             return;
         }
         if (m_transfersPanel->isVisible()) {
@@ -345,7 +352,7 @@ void MainWindow::onTransferFinished(quint64 id)
     // Ended well: not in the list any more; the block says what was done, calmly.
     if (task->state == core::TransferState::Done && task->failures.isEmpty()
         && !m_transfers.hasActiveTasks())
-        m_transferButton->showResult(TransferTexts::result(*task), id);
+        m_transferButton->showResult(TransferTexts::resultLine(*task), id);
     if (task->publishedNames.isEmpty())
         return;
     // The pane that shows the target folder selects what arrived.

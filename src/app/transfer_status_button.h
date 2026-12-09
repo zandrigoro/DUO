@@ -28,6 +28,7 @@ public:
     bool needsDecision() const { return m_decision; }
     bool showsProblem() const { return m_problem; }
     bool showsResult() const { return !m_result.isEmpty(); }
+    quint64 resultTask() const { return m_resultTask; }
     QString shownText() const { return m_text; }
     // Shows the result of task `taskId`, which ended well; any newer task replaces it (also
     // one that started and ended between two looks at the queue).
