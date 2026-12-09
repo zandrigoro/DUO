@@ -1,6 +1,6 @@
 # 021: Transfer panel, card and status bar as in the approved mockup
 
-Status: open
+Status: done (PR #71, accepted 2026-12-09)
 Roadmap item: C6, polish of task 020 (copy and move work and are safe; this task changes only how they look and read).
 Depends on: 020 (PR #55, merged)
 Branch: `task/021-transfer-panel`, new pull request.
