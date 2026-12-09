@@ -1,6 +1,6 @@
 # 020-fix-11: result line says "Moved 0" for an empty folder
 
-Status: open
+Status: done
 Fixes: task 020 (PR #55). Push to the same branch `task/020-transfer-queue`; no new pull request.
 
 ## Problem (author, by hand)
