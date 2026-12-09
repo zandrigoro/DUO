@@ -1,6 +1,6 @@
 # Transfer conflicts: how DUO decides and asks
 
-Status: proposal by the manager (2026-12-08). Waiting for the author's approval. Replaces the conflict cards of task 020 and fixes 3–8.
+Status: approved by the author (2026-12-08); revised 2026-12-09 after the "photographer" walk-through (sections 2, 3, 4, 7, 8). Replaces the conflict cards of task 020 and fixes 3–8.
 
 ## Principles
 1. **Ask at most once per task**, before anything is overwritten. Never ask about something that loses nothing.
@@ -8,6 +8,8 @@ Status: proposal by the manager (2026-12-08). Waiting for the author's approval.
 3. **No highlighted default.** A conflict has no safe default. Windows 8's usability study dropped defaults for this reason: a default risked data loss. Enter does nothing on the card; Escape is "Скасувати завдання".
 4. **Facts, not adjectives.** Show size and date in aligned columns, and put the newer and the larger value in bold. Do not use words like "новіший", which users misread as a place.
 5. **Nothing is lost silently.** Every file that stays behind or gets a new name is counted in the result.
+6. **Every button says what will come out, with numbers** ("20 мальв підуть у Кошик, у папці буде 50 маків").
+7. **A wrong click can be undone.** Replaced files go to the Trash where the disk has one (section 8).
 
 Research behind this:
 - Windows 8 "file name collision" design: one bulk question ("Replace all / Skip all / Let me decide"), then two columns with a checkbox per version. No defaults, and the newer or larger value in bold.
@@ -28,37 +30,70 @@ While the task counts (it already walks the sources), it also looks at the targe
 
 Name comparison uses the target disk's rules (case-insensitive on Windows and macOS by default, NFC). "Photo.JPG" onto "photo.jpg" is the same name on Windows.
 
-## 2. Copying and moving start at once
-Objects that do not conflict are copied or moved while the question waits. Different files wait for the answer, and nothing is overwritten before it.
+## 2. What starts at once, and what waits
+Objects outside any folder with a question are copied or moved while the question waits.
+**A folder with at least one different file inside (at any depth) waits as a whole**: nothing goes into it
+until the answer (author, 2026-12-09). So "Скасувати" leaves no trace there, and "Окремою папкою" is
+still possible.
 
 ## 3. One question per task (only if there is at least one different file)
-The card in the transfers panel:
+The card in the transfers panel. Each option is a button with its outcome written next to it, in
+numbers. No button is highlighted; Enter does nothing; Escape cancels the task.
 
+### 3.1 Different files inside a folder that already exists, and **no** same files there
+(It looks like another set of files with the same names: the photographer copied poppies into
+"Мальви/9.12.2026".)
 ```
-У «AZ» вже є 140 файлів з такими самими назвами, але іншим вмістом.
-Які версії залишити?
-  [Нові]   [Наявні]   [Новіші з двох]   [Обидві]          Вирішити для кожного…
-Ще 300 файлів однакові: їх не чіпаю. Папки з однаковими назвами об'єднуються (5).
+Папка «9.12.2026» вже є в «Мальви».
+[20 файлів] мають ті самі назви, але інший вміст. Ще [30 файлів] нові.
+Що зробити?
+  [Окремою папкою]        нові підуть у «9.12.2026 (2)», наявна папка не зміниться
+  [Замінити 20]           20 наявних підуть у Кошик, у папці буде 50 нових
+  [Залишити наявні 20]    20 наявних лишаться, додадуться 30 нових
+  [Зберегти обидві]       20 нових збережуться як «назва (2)», разом 70
 ```
-- **Нові:** the incoming versions replace the existing ones. On Windows a read-only existing file is replaced too; that was decided in 020-fix-3.
-- **Наявні:** the existing versions stay. On a copy the incoming ones are not copied. On a move they stay in the source, and so does their folder. The result says how many stayed.
-- **Новіші з двох:** per file, the one with the later modification time stays. Equal times count as "same file" (section 1), so this never ties.
-- **Обидві:** the incoming one is saved as "name (2).ext".
-- **Вирішити для кожного…** opens the list (section 4).
-- The grey last line is information only. It shows only the parts that apply.
-- No check box "для всіх": the question already covers the whole task.
-- **With exactly one different file**, the card shows that file instead of a count:
-  ```
-  «звіт.pdf» вже є в «Documents»
-              Розмір     Змінено
-  Новий       1,2 МБ     08.12.2026 21:50      (bold: larger, newer)
-  Наявний     1,1 МБ     01.12.2026 10:00
-  Який залишити?   [Новий]   [Наявний]   [Обидва]
-  ```
-  There is no "Новіший" button here: with one file, "Новий" or "Наявний" already says it.
+"Окремою папкою" puts the whole incoming folder next to the existing one as "name (2)".
 
-## 4. "Вирішити для кожного…": one list, two check boxes per row
-This is the Windows 8 detailed view, inside the panel. It is a scrolling list, not a dialog:
+### 3.2 Different files, and **also** same files in that folder
+(It looks like the same set, updated: a weekly backup.)
+```
+У «Фото» [12 файлів] змінено, 5000 однакові, [40 файлів] нові.
+  [Оновити до новіших]    12 старіших версій підуть у Кошик
+  [Залишити наявні]       12 наявних лишаться, 40 нових додадуться
+  [Зберегти обидві]       12 нових збережуться як «назва (2)»
+```
+"Оновити до новіших" keeps, per file, the later modification time (equal times are "same file", so it never
+ties). If in some file the existing one is newer, the outcome text says so: "9 старіших версій підуть у
+Кошик, 3 наявні новіші й лишаться".
+
+### 3.3 Different files directly in the target folder (no merged folder)
+As 3.2 if the task also has same files, otherwise the 3.1 options without "Окремою папкою".
+
+### 3.4 Several folders with questions in one task
+One card; the choice applies to all of them: "У 2 папках є файли з тими самими назвами…". The list
+(section 4) is grouped by folder, and each folder can get its own choice there, also "Окремою папкою".
+
+### 3.5 Exactly one different file
+The card shows that file instead of a count:
+```
+«звіт.pdf» вже є в «Documents»
+            Розмір     Змінено
+Новий       1,2 МБ     08.12.2026 21:50      (bold: larger, newer)
+Наявний     1,1 МБ     01.12.2026 10:00
+Який залишити?   [Новий]   [Наявний]   [Обидва]
+```
+
+### 3.6 Links instead of names
+"[20 файлів]" and "[30 файлів]" are links. "20 файлів" opens the list of section 4 (both versions, a
+choice per file); it replaces the old "Вирішити для кожного…" link. "30 файлів" opens a plain list of the
+new names. The card never lists names itself: they need not be numbers in order.
+
+### 3.7 No Trash on the target disk
+The outcome text says it plainly, with "назавжди" in bold: "Замінити 20: 20 наявних буде **видалено
+назавжди**" (section 8).
+
+## 4. The list behind "[20 файлів]": two check boxes per row
+This is the Windows 8 detailed view, inside the panel. It opens from the count link on the card (3.6). It is a scrolling list, not a dialog. With several folders (3.4) it is grouped by folder, and each folder header has its own choice, "Окремою папкою" included:
 
 ```
                       Нові (з Downloads)          Наявні (в AZ)
@@ -73,8 +108,8 @@ This is the Windows 8 detailed view, inside the panel. It is a scrolling list, n
 ## 5. Moves
 - A same-volume move of a folder whose name is free is one rename, with no walk.
 - A same-volume move onto an existing folder merges, as in section 1. The source folder is removed when it is empty; on Windows the read-only attribute is cleared first (020-fix-7).
-- **Same file** on a move (author's decision pending): recommended, the source copy is removed.
-- Everything that stays in the source is listed in the result: "Переміщено 60 · залишилось у джерелі 7 (ви залишили наявні)".
+- **Same file** on a move: the source copy is removed (DECISIONS 2026-12-09).
+- Everything that stays in the source is in "Подробиці" (section 7).
 
 ## 6. Not conflicts (they never ask)
 - Into itself or into its own subfolder: refused before the start.
@@ -83,63 +118,37 @@ This is the Windows 8 detailed view, inside the panel. It is a scrolling list, n
 - Errors (no access, locked, gone, read error): collected per object, the task goes on, "Повторити невдалі".
 - The same task twice, or tasks that overlap: refused or queued, as in 020-fix-7.
 
-## 7. Result line (status-bar block and finished row)
-Rules (author, 2026-12-09):
-- **Every object the user chose is explained.** When DUO does not do what was asked, the line says
-  why. Never "0", never only "nothing changed".
-- **One pattern, no mixture.** The line has at most two parts, always in this order, joined with " · ":
-  1. **"Скопійовано N …"** (a move: **"Переміщено N …"**): what was done.
-     After a colon, only the cases the user should know about: "3 замість наявних", "2 як «(2)»".
-  2. **"Не скопійовано N …: <reasons>"** (a move: **"Не переміщено N …: <reasons>"**): what was not done,
-     with a short reason for each group, in the fixed order of the table below.
-  A part that would be empty is left out. Counts name what they count: файл(и/ів), папк(у/и/ок);
-  the reasons use bare numbers when there is more than one reason.
-- A failure is a reason of part 2 ("помилка"); then the line is red and the panel lists each object
-  with its own reason.
+## 7. Result line and "Подробиці" (author, 2026-12-09)
+The line is short. The reasons are behind one link.
+- All done: **"Скопійовано 250"** (a move: "Переміщено 250").
+- Not all done: **"Скопійовано 137 з 250 · Подробиці"**. Red if anything failed.
+- "Окремою папкою": "Скопійовано 50 у «9.12.2026 (2)»".
+- Something replaced or saved as "(2)", all done: "Скопійовано 250 · Подробиці".
+- Nothing done: **"Не скопійовано нічого · Подробиці"** (or the reason, if the task did not start:
+  "Не скопійовано: не вистачає місця (потрібно 12 ГБ, вільно 3 ГБ)").
+- Counted: files; an empty folder counts as one. A move on one disk that renames a whole folder counts
+  the files inside if they are known, else 1.
+- Never "0 з …", never "nothing changed" without a reason.
 
-### 7.1 The task did not start (nothing was written)
-| What happened | Line |
+**"Подробиці"** opens a list grouped by reason; each group opens to its names. Every object the user
+chose is in exactly one group (a bug otherwise: `Q_ASSERT` in debug, and a test over every group):
+| Group | When |
 |---|---|
-| Not enough space | "Не скопійовано: не вистачає місця (потрібно 12 ГБ, вільно 3 ГБ)" |
-| A folder into itself | "Не скопійовано: папку не можна скопіювати саму в себе" |
-| The target folder is gone | "Не скопійовано: папки, куди копіювали, більше немає" |
-| The same or an overlapping task is running | not a result: the row waits, "Чекає: ці папки вже в роботі" (020-fix-7) |
+| Скопійовано / Переміщено | new in the target (a move: also the same file that was already there; DECISIONS 2026-12-09) |
+| Замінено (старі в Кошику / видалено назавжди) | the user chose the new versions |
+| Збережено як «(2)» | "Зберегти обидві", or a file met a folder of the same name ("назва зайнята") |
+| Уже були | same file, or a folder already there with nothing new for it |
+| Уже на цьому місці | source and target are the same place |
+| Ви залишили наявні | the user kept the existing ones (a move: they stay in the source) |
+| Наявні новіші | "Оновити до новіших" and the existing one is newer |
+| Пропущено: не звичайний файл | pipe, socket, device (Linux, macOS); never opened |
+| Скасовано | not done because the user cancelled |
+| Помилка | with the reason per file and "Повторити невдалі" |
 
-### 7.2 Part 1, "Скопійовано" / "Переміщено"
-| # | What happened | How it shows |
-|---|---|---|
-| 1 | New in the target | counted: "Скопійовано 12 файлів і 2 папки" |
-| 2 | Different file, the user chose the new one (or "Новіші з двох" and the new one is newer) | counted, and after the colon "3 замість наявних" |
-| 3 | "Обидві" | counted, and after the colon "2 як «(2)»" |
-| 4 | A file meets a folder of the same name, or the reverse | counted, and after the colon "1 як «(2)», бо назва зайнята" |
-| 5 | Move: the same file was already in the target | counted as moved (the source copy is removed; DECISIONS 2026-12-09) |
-
-A link counts as a file. A move on one disk that renames a whole folder counts 1 folder.
-
-### 7.3 Part 2, "Не скопійовано" / "Не переміщено" (reasons in this order)
-| # | What happened | Reason |
-|---|---|---|
-| 6 | Same file (name, size, time) already there (copy) | "уже були" |
-| 7 | Folder already there and nothing new went into it | "уже були" (counted as a folder; a folder that received something is not mentioned) |
-| 8 | Source and target are the same place | "уже на цьому місці" |
-| 9 | Different file, the user kept the existing one | "ви залишили наявні" |
-| 10 | "Новіші з двох", the existing one is newer | "наявні новіші" |
-| 11 | Not a regular file (pipe, socket, device; Linux and macOS), never opened | "це не звичайний файл" |
-| 12 | Cancelled by the user: everything not done yet | "ви скасували" |
-| 13 | Failed | "помилка" (red line; the panel lists each object and its reason) |
-
-A move that does not move a file leaves it in the source; the line does not repeat that.
-
-### 7.4 Examples
-- "Скопійовано 1 папку"
-- "Не скопійовано 1 папку: уже була"
-- "Скопійовано 231 файл · Не скопійовано 300 файлів: уже були"
-- "Скопійовано 15 файлів: 3 замість наявних, 2 як «(2)»"
-- "Переміщено 60 файлів · Не переміщено 7 файлів: ви залишили наявні"
-- "Скопійовано 12 файлів · Не скопійовано 9 файлів: 5 уже були, 3 наявні новіші, 1 помилка"
-- "Скопійовано 6 файлів · Не скопійовано 61 файл: ви скасували"
-- "Не скопійовано 5 файлів: уже на цьому місці"
-
-If no part applies, that is a bug: `Q_ASSERT` in debug builds and a test over every row.
 If the line is wider than its place, it is cut with "…" and the whole line is in the tooltip.
 
+## 8. Replaced files go to the Trash
+A replaced existing file is moved to the Trash (Recycle Bin) of its disk before the new one takes its
+name, through the Platform layer. Where the disk has no Trash (removable disks on Windows, network
+shares, a disk without a writable trash folder), it is deleted, and the card says "назавжди" beforehand
+(3.7). "Подробиці" says which of the two happened.
