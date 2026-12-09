@@ -11,6 +11,7 @@
 #include <QStringList>
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace duo::core {
@@ -94,6 +95,12 @@ QString formatAttributes(const ItemAttributes &attributes);
 // Name sorts by the shown name, ties by extension; Ext ties by name.
 // Sort and filter changes reset the model; the focused item is kept (focusedRow()).
 // A re-read of the same folder is merged in by difference (applyRefresh): no reset.
+//
+// Selection (task 023): which items are selected, apart from the focused one (the keyboard's
+// place; it may be selected or not). Both views of the pane show this one selection and tell it
+// what the user did. Only shown items can be selected. It stays through a sort and a re-read of
+// the folder (items that are gone or hidden now drop out); another listing starts with nothing
+// selected. The list has no ".." row, so a parent folder can never be part of it.
 class FileListModel : public QAbstractTableModel
 {
     Q_OBJECT
@@ -105,6 +112,22 @@ public:
         IsFolderRole,
         IsHiddenRole,
     };
+
+    // What a click or a cursor key does with the row it comes to.
+    enum class SelectMode {
+        Only,     // this row and no other (a click, ↓)
+        Toggle,   // adds or removes this row (Ctrl+click)
+        Range,    // the rows from the anchor to this one and no other (Shift+click, Shift+↓)
+        AddRange, // adds those rows (Ctrl+Shift+click)
+    };
+    struct Selection
+    {
+        int items = 0;   // files and folders
+        int folders = 0; // of them folders
+        qint64 bytes = 0; // of the files; what is inside folders is not counted
+        bool operator==(const Selection &) const = default;
+    };
+    using RowRun = std::pair<int, int>; // first and last row
 
     explicit FileListModel(QObject *parent = nullptr);
 
@@ -155,6 +178,28 @@ public:
 
     const FolderItem &itemAt(int row) const;
 
+    bool isRowSelected(int row) const;
+    const Selection &selection() const { return m_selection; }
+    // The row gets the focus too. The anchor of the ranges is the last row of Only or Toggle,
+    // at first the focused row.
+    void selectRow(int row, SelectMode mode);
+    // Space: adds or removes the focused row and moves the focus one row down.
+    void toggleFocusedRow();
+    void selectAllRows();
+    void invertSelection();
+    void clearSelection();
+    // Selects the shown items with these names (NFC, with the given case rule) and no others,
+    // the first one focused. Returns how many there are; with none nothing changes.
+    int selectNames(const QStringList &names, Qt::CaseSensitivity nameCase);
+    // The rubber band: while it is drawn, the rows it touches are selected, with
+    // `keepSelection` together with what was selected before.
+    void beginBand(bool keepSelection);
+    void setBandRows(const QList<RowRun> &runs);
+    void endBand();
+    // What F5, F6 and Delete work on, in the shown order: the names of the selected items, or
+    // of the focused one when nothing is selected.
+    QStringList namesToActOn() const;
+
     int rowCount(const QModelIndex &parent = {}) const override;
     int columnCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -164,6 +209,8 @@ public:
 signals:
     // The focus was moved by focusItemNamed() (not by a reset); the views show it.
     void focusMoved();
+    // The selection may have changed, and with it the focused row (Space, a click).
+    void selectionChanged();
     // applyRefresh() changed the rows. The views put their current row on focusedRow()
     // without scrolling.
     void refreshed();
@@ -175,6 +222,13 @@ private:
     std::vector<int> sortedRows(const PreparedListing &listing, std::size_t count,
                                 qsizetype &hiddenCount) const;
     QString formatTime(const QDateTime &utc) const;
+    int rowOfItem(int item) const;
+    // After m_selected changed.
+    void countSelection();
+    // After the rows changed: only shown items stay selected.
+    void keepShownSelected();
+    // Another listing: nothing is selected.
+    void dropSelection();
     int itemOfRow(int row) const { return m_rows[static_cast<std::size_t>(row)]; }
 
     PreparedListing m_listing;
@@ -182,6 +236,12 @@ private:
     SortState m_sort;
     bool m_showHidden = false;
     int m_focusedItem = -1; // item index, not row
+    std::vector<char> m_selected; // one flag per item of m_listing
+    Selection m_selection;
+    int m_anchorItem = -1;
+    bool m_bandActive = false;
+    std::vector<char> m_bandBase; // the flags the band adds to
+    QList<RowRun> m_bandRuns;
     qsizetype m_hiddenCount = 0;
     bool m_refreshing = false; // inside applyRefresh(): the views do not move the focus
     QLocale m_locale = QLocale::system();

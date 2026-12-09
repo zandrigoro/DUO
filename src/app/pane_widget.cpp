@@ -37,6 +37,7 @@
 #include "refresh_button.h"
 #include "rename_editor.h"
 #include "segment_bar.h"
+#include "selection_texts.h"
 #include "tab_bar.h"
 #include "tab_list_popup.h"
 #include "tree_button.h"
@@ -354,6 +355,14 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
             startRenameAt(index);
     });
 
+    constexpr int kStatusPauseMs = 100;
+    m_statusPause.setSingleShot(true);
+    m_statusPause.setInterval(kStatusPauseMs);
+    connect(&m_statusPause, &QTimer::timeout, this, [this] {
+        if (m_statusOutdated)
+            refreshStatusSoon();
+    });
+    connect(m_list.model(), &core::FileListModel::selectionChanged, this, &PaneWidget::refreshStatusSoon);
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::selectWaitingNames);
     connect(m_list.model(), &core::FileListModel::refreshed, this, &PaneWidget::selectWaitingNames);
@@ -400,19 +409,7 @@ QStringList PaneWidget::selectedNames() const
 {
     if (m_list.status() != core::PaneList::Status::Ready)
         return {};
-    const QAbstractItemView *view = currentView();
-    QList<int> rows;
-    for (const QModelIndex &index : view->selectionModel()->selectedIndexes()) {
-        if (!rows.contains(index.row()))
-            rows.append(index.row());
-    }
-    if (rows.isEmpty() && view->currentIndex().isValid())
-        rows.append(view->currentIndex().row());
-    std::sort(rows.begin(), rows.end());
-    QStringList names;
-    for (const int row : std::as_const(rows))
-        names << m_list.model()->index(row, 0).data(core::FileListModel::FullNameRole).toString();
-    return names;
+    return m_list.model()->namesToActOn();
 }
 
 void PaneWidget::selectNamesWhenShown(const QStringList &names)
@@ -438,28 +435,11 @@ void PaneWidget::selectWaitingNames()
     const Qt::CaseSensitivity nameCase =
         core::platform::defaultPathCaseSensitivity(m_list.folderPath());
     core::FileListModel *model = m_list.model();
-    QAbstractItemView *view = currentView();
-    QItemSelection selection;
-    int first = -1;
-    int found = 0;
-    for (int row = 0; row < model->rowCount(); ++row) {
-        const QString name = model->index(row, 0).data(core::FileListModel::FullNameRole).toString();
-        if (!m_namesToSelect.contains(name, nameCase))
-            continue;
-        const QModelIndex index = model->index(row, view == m_iconView ? m_iconView->modelColumn() : 0);
-        selection.select(index, index);
-        if (first < 0)
-            first = row;
-        ++found;
-    }
+    const int found = model->selectNames(m_namesToSelect, nameCase);
     if (found == 0)
         return;
-    view->selectionModel()->setCurrentIndex(
-        model->index(first, view == m_iconView ? m_iconView->modelColumn() : 0),
-        QItemSelectionModel::NoUpdate);
-    view->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect
-                                                  | QItemSelectionModel::Rows);
-    view->scrollTo(model->index(first, 0));
+    const int first = model->focusedRow();
+    currentView()->scrollTo(model->index(first, 0));
     if (found >= m_namesToSelect.size())
         m_namesToSelect.clear();
     // The folder just created gets the editor, if the pane is still where it was made.
@@ -587,7 +567,8 @@ void PaneWidget::followSlowClick(QObject *watched, QEvent *event)
     const QPoint position = mouse->position().toPoint();
     const QModelIndex index = view->indexAt(position);
     if (mouse->button() != Qt::LeftButton || mouse->modifiers() != Qt::NoModifier || !index.isValid()
-        || index.row() != view->currentIndex().row() || !view->selectionModel()->isSelected(view->currentIndex())
+        || index.row() != view->currentIndex().row() || !m_list.model()->isRowSelected(index.row())
+        || m_list.model()->selection().items != 1
         || !m_listFocusClock.isValid() || m_listFocusClock.elapsed() < QApplication::doubleClickInterval())
         return;
     const QRect name = view == m_iconView ? m_iconView->nameTextRect(index) : m_listView->nameTextRect(index);
@@ -824,11 +805,21 @@ void PaneWidget::resizeEvent(QResizeEvent *event)
         applyTreeWidth();
 }
 
-void PaneWidget::refreshList()
+void PaneWidget::refreshStatusSoon()
+{
+    m_statusOutdated = m_statusPause.isActive();
+    if (m_statusOutdated)
+        return;
+    refreshStatus();
+    m_statusPause.start();
+}
+
+void PaneWidget::refreshStatus()
 {
     using Status = core::PaneList::Status;
     const core::FileListModel *model = m_list.model();
     QString status;
+    QString toolTip;
     switch (m_list.status()) {
     case Status::NoFolder:
         status = tr("No folder");
@@ -837,6 +828,11 @@ void PaneWidget::refreshList()
         status = tr("Reading... %n object(s)", nullptr, static_cast<int>(m_list.readProgress()));
         break;
     case Status::Ready: {
+        if (model->selection().items > 0) {
+            status = SelectionTexts::status(model->selection(), model->rowCount());
+            toolTip = SelectionTexts::toolTip(model->selection());
+            break;
+        }
         status = tr("%n object(s)", nullptr, model->rowCount());
         const auto hidden = static_cast<int>(model->hiddenNotShownCount());
         if (hidden > 0)
@@ -851,8 +847,13 @@ void PaneWidget::refreshList()
         break;
     }
     m_status->setText(status);
+    m_status->setToolTip(toolTip);
+}
 
-    if (m_list.status() == Status::Unavailable) {
+void PaneWidget::refreshList()
+{
+    refreshStatus();
+    if (m_list.status() == core::PaneList::Status::Unavailable) {
         QString reason;
         switch (m_list.unavailableReason().value_or(core::UnavailableReason::IoError)) {
         case core::UnavailableReason::NotFound:
@@ -908,8 +909,8 @@ void PaneWidget::showView(QAbstractItemView *view)
         view->setFocus();
 }
 
-// Ctrl+click and the middle button on a folder open it in a new tab (Ctrl+Shift, Shift+middle:
-// in front); the press is used here and its release and double-click do not reach the view,
+// The middle button on a folder, and in the tree Ctrl+click too, open it in a new tab
+// (Shift+middle, Ctrl+Shift+click: in front); the press is used here and its release and double-click do not reach the view,
 // so a middle double-click opens one new tab, not two.
 //
 // Programmable mouse buttons set to "double-click" send two left clicks with SendInput at
@@ -927,7 +928,10 @@ bool PaneWidget::filterViewportPress(QWidget *viewport, QMouseEvent *event)
         m_usedPress = Qt::NoButton;
         return true;
     }
-    const OpenIn openIn = openInFor(button, event->modifiers());
+    // In the list Ctrl+click selects (task 023); there only the middle button opens a tab.
+    const OpenIn openIn = viewport != m_treeView->viewport() && button == Qt::LeftButton
+                              ? OpenIn::CurrentTab
+                              : openInFor(button, event->modifiers());
     if (button == Qt::MiddleButton || openIn != OpenIn::CurrentTab) {
         if (event->type() == QEvent::MouseButtonDblClick) {
             m_usedPress = button; // its release too
@@ -944,8 +948,7 @@ bool PaneWidget::filterViewportPress(QWidget *viewport, QMouseEvent *event)
             if (index.isValid())
                 opened = m_navigator.openItemInNewTab(index.row(), openIn == OpenIn::NewTabInFront);
         }
-        // The middle button does nothing else in the list and the tree; Ctrl+click on a file
-        // is left to the view.
+        // The middle button does nothing else in the list and the tree.
         if (!opened && button != Qt::MiddleButton)
             return false;
         m_usedPress = button;

@@ -71,9 +71,12 @@ public:
         return tileSize(option.fontMetrics);
     }
 
-    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+    void paint(QPainter *painter, const QStyleOptionViewItem &given,
                const QModelIndex &index) const override
     {
+        QStyleOptionViewItem option = given;
+        option.state.setFlag(QStyle::State_Selected,
+                             static_cast<const FileListModel *>(index.model())->isRowSelected(index.row()));
         m_cache.paint(painter, option, index, [&](QPainter *target) {
             QStyleOptionViewItem tile = option;
             initStyleOption(&tile, index);
@@ -116,8 +119,7 @@ QString tileText(const QString &name, const QFont &font, int width)
 }
 
 IconListView::IconListView(core::PaneList &list, QWidget *parent)
-    : QListView(parent)
-    , m_list(list)
+    : SelectingView(list, core::ViewMode::Icons, static_cast<int>(core::FileListColumn::Name), parent)
 {
     // ListMode with wrapping, not IconMode: the same grid of tiles, left to right, then
     // down, but the layout is a list of flow positions instead of IconMode's per-item
@@ -134,7 +136,6 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
     setWordWrap(true);
     setTextElideMode(Qt::ElideMiddle);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    setSelectionMode(QAbstractItemView::SingleSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setDragEnabled(false);
     listIcons(); // see listIcons()
@@ -144,11 +145,7 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
     setModelColumn(static_cast<int>(core::FileListColumn::Name));
     verticalScrollBar()->setSingleStep(tileSize(fontMetrics()).height() / 3);
 
-    connect(selectionModel(), &QItemSelectionModel::currentRowChanged, this,
-            [this](const QModelIndex &current) {
-                if (!m_restoringFocus)
-                    m_list.model()->setFocusedRow(current.isValid() ? current.row() : -1);
-            });
+    connectSelection();
     connect(m_list.model(), &QAbstractItemModel::modelReset, this, &IconListView::restoreFocus);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
         if (m_list.viewMode() == core::ViewMode::Icons)
@@ -178,20 +175,7 @@ void IconListView::followRefresh()
 {
     if (m_list.viewMode() != core::ViewMode::Icons)
         return;
-    const int row = m_list.model()->focusedRow();
-    if (row == currentIndex().row()
-        && (row < 0 || selectionModel()->isSelected(model()->index(row, modelColumn()))))
-        return;
-    m_restoringFocus = true;
-    const bool scroll = hasAutoScroll();
-    setAutoScroll(false); // a new current row would scroll to it
-    if (row < 0)
-        selectionModel()->clearCurrentIndex();
-    else
-        selectionModel()->setCurrentIndex(model()->index(row, modelColumn()),
-                                          QItemSelectionModel::ClearAndSelect);
-    setAutoScroll(scroll);
-    m_restoringFocus = false;
+    withoutScrolling([this] { followSelection(); });
 }
 
 void IconListView::restoreFocus()
@@ -201,12 +185,9 @@ void IconListView::restoreFocus()
     if (m_list.viewMode() != core::ViewMode::Icons)
         return;
     const int row = m_list.model()->focusedRow();
-    m_restoringFocus = true;
-    if (row < 0) {
-        selectionModel()->clearCurrentIndex();
-    } else {
+    followSelection();
+    if (row >= 0) {
         const QModelIndex index = model()->index(row, modelColumn());
-        selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
         // Back on a tab: its own scroll position (once the rows are laid out).
         if (const std::optional<int> offset = m_list.takeScrollToRestore()) {
             executeDelayedItemsLayout();
@@ -216,7 +197,6 @@ void IconListView::restoreFocus()
                                      : QAbstractItemView::EnsureVisible);
         }
     }
-    m_restoringFocus = false;
 }
 
 } // namespace duo::app
@@ -258,6 +238,38 @@ int IconListView::tilesPerRow(int width) const
     const int w = tileSize(fontMetrics()).width();
     const int room = width - w - 2 * s; // the tile in column k fits while k * (w + 2s) < room
     return room <= 0 ? 0 : (room - 1) / (w + 2 * s) + 1;
+}
+
+QList<core::FileListModel::RowRun> IconListView::rowsIn(const QRect &area) const
+{
+    const int tiles = m_list.model()->rowCount();
+    if (tiles == 0)
+        return {};
+    // The first tile and the steps of the grid (see tilesPerRow).
+    const int perRow = std::max(1, tilesPerRow(m_laidOutWidth));
+    const QSize tile = tileSize(fontMetrics());
+    const int stepX = tile.width() + 2 * spacing();
+    const int stepY = tile.height() + 2 * spacing();
+    const QPoint origin = visualRect(model()->index(0, modelColumn())).topLeft()
+                          + QPoint(horizontalOffset(), verticalOffset());
+    const QRect touched = area.translated(-origin);
+    if (touched.right() < 0 || touched.bottom() < 0)
+        return {};
+    // The first column or line whose tile, not only the space after it, is touched.
+    const auto firstTouched = [](int from, int step, int size) {
+        return from <= 0 ? 0 : from / step + (from % step >= size ? 1 : 0);
+    };
+    const int firstColumn = firstTouched(touched.left(), stepX, tile.width());
+    const int lastColumn = std::min(touched.right() / stepX, perRow - 1);
+    const int firstLine = firstTouched(touched.top(), stepY, tile.height());
+    const int lastLine = std::min(touched.bottom() / stepY, (tiles - 1) / perRow);
+    QList<core::FileListModel::RowRun> runs;
+    for (int line = firstLine; line <= lastLine && firstColumn <= lastColumn; ++line) {
+        const int first = line * perRow + firstColumn;
+        if (first < tiles)
+            runs.append({first, std::min(line * perRow + lastColumn, tiles - 1)});
+    }
+    return runs;
 }
 
 void IconListView::doItemsLayout()

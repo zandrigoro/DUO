@@ -8,9 +8,11 @@
 #include <QTranslator>
 
 #include "file_action_texts.h"
+#include "selection_texts.h"
 #include "transfer_texts.h"
 
 using duo::app::FileActionTexts;
+using duo::app::SelectionTexts;
 using duo::app::TransferTexts;
 using namespace duo::core;
 using Outcome = ConflictOutcome;
@@ -639,6 +641,23 @@ private:
     }
 
 private slots:
+    // Task 023: the pane status line.
+    void selectionLine()
+    {
+        use("uk");
+        const FileListModel::Selection files{12, 2, 48 * kMB + 200 * 1024};
+        QCOMPARE(SelectionTexts::status(files, 340),
+                 QStringLiteral("Вибрано 12 з 340 · ") + TransferTexts::size(files.bytes));
+        QCOMPARE(SelectionTexts::toolTip(files), QStringLiteral("Розмір папок не враховано"));
+        // Only folders: no size at all, not "0 Б".
+        QCOMPARE(SelectionTexts::status({2, 2, 0}, 5), QStringLiteral("Вибрано 2 з 5"));
+        QCOMPARE(SelectionTexts::status({1, 0, 0}, 5), QStringLiteral("Вибрано 1 з 5 · 0 Б"));
+        QCOMPARE(SelectionTexts::toolTip({1, 0, 0}), QString());
+        use("en");
+        QCOMPARE(SelectionTexts::status({3, 0, 10}, 5), QStringLiteral("Selected 3 of 5 · 10 B"));
+        QCOMPARE(SelectionTexts::toolTip(files), QStringLiteral("The size of folders is not counted"));
+    }
+
     void deleteRows()
     {
         use("uk");

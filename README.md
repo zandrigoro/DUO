@@ -33,8 +33,9 @@ DUO is built around three things:
 - Tabs in both panes:
   - new, close, and reopen closed tabs (Ctrl+Shift+T);
   - duplicate a tab to the other pane;
-  - open folders in a background tab with Ctrl+click or the middle mouse button;
+  - open folders in a background tab with the middle mouse button (in the tree and the path bar also with Ctrl+click);
   - an "All tabs" list with search.
+- Selection of several items with the mouse (Ctrl, Shift, a rubber band) and the keys (Space, Ctrl+A, Ctrl+Shift+A to invert). The status line shows the count and the size.
 - Copy (F5) and move (F6) through a transfer queue: progress, pause and cancel; safe writes through a temporary file; one clear question when files with the same names differ, with the outcome of each choice shown in numbers; replaced files go to the Recycle Bin; a short result line with details.
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - English and Ukrainian interface.

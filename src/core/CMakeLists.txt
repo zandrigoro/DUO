@@ -44,6 +44,7 @@ add_library(duo_core STATIC
     include/duo/core/list/folder_refresh.h
     list/folder_refresh.cpp
     list/file_list_model.cpp
+    list/file_list_selection.cpp
     list/file_list_columns.cpp
     list/list_settings.cpp
     list/pane_list.cpp

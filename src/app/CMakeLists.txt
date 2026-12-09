@@ -52,6 +52,9 @@ qt_add_executable(duo
     rename_editor.cpp
     resize_probe.h
     resize_probe.cpp
+    selecting_view.h
+    selection_texts.h
+    selection_texts.cpp
     segment_bar.h
     segment_bar.cpp
     start_workspace.h

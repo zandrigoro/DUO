@@ -259,6 +259,7 @@ void FileListModel::setTexts(FileListTexts texts)
 void FileListModel::setListing(PreparedListing listing, const QString &focusName,
                                Qt::CaseSensitivity nameCase)
 {
+    const bool hadSelection = m_selection.items > 0;
     beginResetModel();
     m_listing = std::move(listing);
     m_focusedItem = -1;
@@ -267,7 +268,10 @@ void FileListModel::setListing(PreparedListing listing, const QString &focusName
         m_focusedItem = shownItemNamed(focusName, nameCase);
     if (m_focusedItem < 0 && !m_rows.empty())
         m_focusedItem = m_rows.front();
+    dropSelection();
     endResetModel();
+    if (hadSelection)
+        emit selectionChanged();
 }
 
 int FileListModel::shownItemNamed(const QString &name, Qt::CaseSensitivity nameCase) const
@@ -294,7 +298,7 @@ bool FileListModel::focusItemNamed(const QString &name, Qt::CaseSensitivity name
     const int item = shownItemNamed(name, nameCase);
     if (item < 0)
         return false;
-    m_focusedItem = item;
+    m_focusedItem = m_anchorItem = item;
     emit focusMoved();
     return true;
 }
@@ -324,7 +328,11 @@ void FileListModel::setShowHidden(bool show)
     // The focused item may be hidden now: then the focus goes to the first row.
     if (focusedRow() < 0)
         m_focusedItem = m_rows.empty() ? -1 : m_rows.front();
+    const bool hadSelection = m_selection.items > 0;
+    keepShownSelected(); // nobody deletes what he does not see
     endResetModel();
+    if (hadSelection)
+        emit selectionChanged();
 }
 
 qsizetype FileListModel::hiddenNotShownCount() const
@@ -334,10 +342,7 @@ qsizetype FileListModel::hiddenNotShownCount() const
 
 int FileListModel::focusedRow() const
 {
-    if (m_focusedItem < 0)
-        return -1;
-    const auto it = std::find(m_rows.begin(), m_rows.end(), m_focusedItem);
-    return it == m_rows.end() ? -1 : static_cast<int>(it - m_rows.begin());
+    return rowOfItem(m_focusedItem);
 }
 
 void FileListModel::setFocusedRow(int row)
@@ -455,6 +460,27 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
         before[r] = oldToMerged[static_cast<std::size_t>(m_rows[r])];
     const int focusedBefore = focusedRow();
 
+    // The selection follows the items; the removed ones are not selected any more.
+    const auto movedFlags = [&](const std::vector<char> &flags) {
+        std::vector<char> moved(mergedCount, 0);
+        for (std::size_t i = 0; i < newCount && !flags.empty(); ++i) {
+            if (diff.previous[i] >= 0)
+                moved[i] = flags[static_cast<std::size_t>(diff.previous[i])];
+        }
+        return moved;
+    };
+    const bool hadSelection = m_selection.items > 0;
+    std::vector<char> selected = movedFlags(m_selected);
+    if (m_bandActive) {
+        m_bandBase = movedFlags(m_bandBase);
+        m_bandBase.resize(newCount);
+        m_bandRuns.clear(); // rows of before
+    }
+    if (m_anchorItem >= 0)
+        m_anchorItem = oldToMerged[static_cast<std::size_t>(m_anchorItem)];
+    if (m_anchorItem >= static_cast<int>(newCount))
+        m_anchorItem = -1;
+
     qsizetype hiddenCount = 0;
     std::vector<int> after = sortedRows(merged, newCount, hiddenCount);
 
@@ -514,6 +540,7 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     m_refreshing = true;
     if (sameOrder && runs <= kMaxRowRuns) {
         m_listing = std::move(merged);
+        m_selected = std::move(selected);
         m_rows = std::move(before);
         // Removals, last run first.
         int i = static_cast<int>(m_rows.size()) - 1;
@@ -562,6 +589,7 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
         merged.extRank.resize(newCount);
         merged.baseLength.resize(newCount);
         m_listing = std::move(merged);
+        m_selected = std::move(selected);
         m_rows = std::move(after);
         QModelIndexList to;
         to.reserve(from.size());
@@ -576,6 +604,8 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     }
     m_hiddenCount = hiddenCount;
     m_focusedItem = focusId >= 0 && static_cast<std::size_t>(focusId) < newCount ? focusId : -1;
+    m_selected.resize(newCount);
+    keepShownSelected();
 
     // Changed items that stay: their cells.
     int runStart = -1;
@@ -595,6 +625,8 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     flush(static_cast<int>(m_rows.size()));
     m_refreshing = false;
     emit refreshed();
+    if (hadSelection)
+        emit selectionChanged();
 }
 
 int FileListModel::rowCount(const QModelIndex &parent) const

@@ -224,7 +224,9 @@ quint64 TransferQueue::addDelete(const QStringList &sources, bool forGood)
     for (const QString &source : sources) {
         // The folder resolved, the object itself not: a link is deleted, not its target.
         const QFileInfo info(source);
-        task->realSources.append(QDir(m_fs->realPath(info.absolutePath())).filePath(info.fileName()));
+        const QString parent = info.absolutePath();
+        const QString realParent = parent == folder ? task->realTarget : m_fs->realPath(parent);
+        task->realSources.append(QDir(realParent).filePath(info.fileName()));
     }
     task->info.kind = TransferKind::Delete;
     task->info.targetFolder = folder;
@@ -243,10 +245,12 @@ quint64 TransferQueue::enqueue(std::unique_ptr<TransferTask> task, const QString
             continue;
         const QStringList &ours = task->realSources;
         const QStringList &theirs = other->realSources;
-        const bool sameSources = std::all_of(ours.begin(), ours.end(), [&theirs](const QString &s) {
-            return std::any_of(theirs.begin(), theirs.end(),
-                               [&s](const QString &their) { return samePaths(their, s); });
-        });
+        // Usually in the same order: then each of many sources is compared once.
+        const bool sameSources =
+            ours == theirs || std::all_of(ours.begin(), ours.end(), [&theirs](const QString &s) {
+                return std::any_of(theirs.begin(), theirs.end(),
+                                   [&s](const QString &their) { return samePaths(their, s); });
+            });
         if (sameSources)
             return 0;
     }
