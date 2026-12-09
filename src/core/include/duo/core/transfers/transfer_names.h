@@ -15,6 +15,10 @@ QString nameKey(const QString &name, Qt::CaseSensitivity sensitivity);
 // only starts with a dot (".profile") get the number at the end.
 QString keepBothName(const QString &folder, const QString &name, bool isFolder);
 
+// The name of a copy next to the original (task 024): keepBothName(), but the copy of a copy
+// counts on: "a (2).txt" next to "a.txt" gives "a (3).txt", not "a (2) (2).txt".
+QString copyName(const QString &folder, const QString &name, bool isFolder);
+
 // The name with number `n` ("photo.jpg", 2 -> "photo (2).jpg").
 QString numberedName(const QString &name, int n, bool isFolder);
 

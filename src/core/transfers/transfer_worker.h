@@ -199,6 +199,9 @@ private:
     std::optional<ConflictAnswer> waitForAnswer();
     void removeEmptiedFolders();
 
+    // The name an item is written under when it is a copy next to the original.
+    QString besideName(const TransferItem &item, const QFileInfo &source) const;
+
     void fail(const QFileInfo &source, const QString &targetFolder, TransferErrorKind kind,
               const QString &detail);
     // The object `path` ended in `group` (design section 7).
@@ -246,6 +249,8 @@ private:
     qint64 m_rowFiles = 0;
     QStringList m_pending; // waiting folders and files not settled yet (for "Скасовано")
     Objects m_objects;     // the objects counted
+    qint64 m_emptyThere = 0; // empty folders that are in the target already
+    QHash<QString, TransferItem> m_besideItems; // by source: a retry needs the name too
     bool m_vanished = false; // a source went away after the counting: totals may differ
     QList<Emptied> m_emptied;
     Volumes m_volumes;                  // of the item being counted or written

@@ -39,6 +39,11 @@ struct TransferItem
 {
     QString source;
     QString targetFolder;
+    // A copy next to the original (task 024, F5 with the same folder in both panes): always
+    // something new, never merged or compared, under `name`; empty, or taken meanwhile: the
+    // first free number (copyName).
+    bool beside = false;
+    QString name = {};
 
     bool operator==(const TransferItem &) const = default;
 };
@@ -149,6 +154,11 @@ struct TransferQuestion
     bool trash = true;
     bool removable = false; // the target disk is a removable one (the card says "на флешці")
     QString numberedName;   // exactly one file: the name "Зберегти обидва" gives it
+    // Nothing differs: the whole copy is there already (task 024). `files` is empty, `folders`
+    // are the chosen folders; only Separate and Existing (skip) make sense.
+    bool identical = false;
+
+    bool asks() const { return identical || !files.isEmpty(); }
 };
 
 // What to do with the different files (design section 3).
@@ -215,7 +225,8 @@ struct ConflictAnswer
 // (also a link or a pipe) or an empty folder; a folder renamed whole by a move on one disk is
 // one object. Every object is in exactly one group.
 enum class ResultGroup {
-    Done,            // copied or moved (a move: also the same file that was there already)
+    Done,            // copied or moved
+    SameRemoved,     // a move: the same file was there already, so only the source went
     ReplacedToTrash, // the new version replaced the old one, which is in the Trash
     ReplacedDeleted, // the new version replaced the old one, which is deleted (no Trash)
     ReplacedOlderToTrash, // the same two, by "Замінити лише старіші"
@@ -265,6 +276,7 @@ struct TransferProblem
 struct TransferTaskInfo
 {
     quint64 id = 0;
+    quint64 finishedOrder = 0; // 0: not finished; the task that finished last has the largest
     TransferKind kind = TransferKind::Copy;
     TransferState state = TransferState::Queued;
     QString targetFolder; // where the task was sent; Delete: the folder the objects are in
