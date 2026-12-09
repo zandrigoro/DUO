@@ -24,6 +24,12 @@ enum class SystemErrorCause {
     DiskFull,
 };
 
+// Which names a disk takes (task 022).
+enum class NameRules {
+    Windows, // no < > : " / \ | ? *, no space or dot at the end, no CON, PRN, AUX, NUL, COM1...
+    Unix,    // no "/" and no NUL character
+};
+
 struct CopyResult
 {
     CopyStatus status = CopyStatus::Copied;
@@ -82,7 +88,8 @@ public:
     // Creates at `link` a link with the same target as the link `source` (the link is copied,
     // never followed; a Windows junction stays a junction).
     virtual bool copySymbolicLink(const QString &source, const QString &link, QString *detail) = 0;
-    // Renames `from` to `to` on the same volume; never replaces: fails when `to` exists.
+    // Renames `from` to `to` on the same volume; never replaces: fails when `to` exists. `to`
+    // may be the same name in another letter case, also where the disk ignores case.
     virtual bool rename(const QString &from, const QString &to, QString *detail) = 0;
     // Renames the file `from` to `to` on the same volume, replacing the file `to` in one step.
     virtual bool replace(const QString &from, const QString &to, QString *detail) = 0;
@@ -93,8 +100,15 @@ public:
     // The disk of the existing folder `folder` has a Trash (Recycle Bin), so a replaced file
     // can go there (design section 8). False: a replaced file is deleted for good.
     virtual bool hasTrash(const QString &folder) = 0;
-    // Moves the file or link `path` to the Trash of its disk.
-    virtual bool moveToTrash(const QString &path, QString *detail) = 0;
+    // Moves the file, folder or link `path` (the link, never its target) to the Trash of its
+    // disk; never deletes it for good instead. `where`: the path it has there, or empty when
+    // the system does not tell.
+    virtual bool moveToTrash(const QString &path, QString *detail, QString *where) = 0;
+    // `path` itself (not what is inside) may be moved or deleted now. False: `detail` says why
+    // (open in another program, no access). Changes nothing.
+    virtual bool canRemove(const QString &path, QString *detail) = 0;
+    // The names the disk of the existing folder `folder` takes.
+    virtual NameRules nameRules(const QString &folder) = 0;
     // The disk of the existing folder `folder` is a removable one (a USB stick).
     virtual bool isRemovable(const QString &folder) = 0;
     // `path` is a pipe, socket or device: never opened, never copied (020-fix-12).
@@ -127,7 +141,9 @@ public:
     bool removeFile(const QString &path, QString *detail) override;
     bool removeFolder(const QString &path, QString *detail) override;
     bool hasTrash(const QString &folder) override;
-    bool moveToTrash(const QString &path, QString *detail) override;
+    bool moveToTrash(const QString &path, QString *detail, QString *where) override;
+    bool canRemove(const QString &path, QString *detail) override;
+    NameRules nameRules(const QString &folder) override;
     bool isRemovable(const QString &folder) override;
     bool isSpecialFile(const QString &path) override;
     SystemErrorCause errorCause(const QString &detail) override;

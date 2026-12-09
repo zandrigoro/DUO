@@ -375,7 +375,7 @@ public:
             QString reason = TransferTexts::error(failure.kind);
             if (!failure.detail.isEmpty())
                 reason += QStringLiteral(" (") + failure.detail.trimmed() + QLatin1Char(')');
-            m_reasons.insert(failure.item.source, reason);
+            m_reasons.insert(failure.object(), reason);
         }
     }
 
@@ -432,7 +432,7 @@ private:
     QColor m_notDone;
     QDir m_from;
     QList<core::ResultGroup> m_groups;
-    QHash<QString, QString> m_reasons; // by source path
+    QHash<QString, QString> m_reasons; // by path
 };
 
 } // namespace

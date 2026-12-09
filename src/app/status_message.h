@@ -35,7 +35,8 @@ public:
     // Reads the queue again (on its changed()).
     void refreshFromQueue();
     // Another message for `ms` milliseconds, or until the state of the transfers changes.
-    void showNotice(const QString &text, int ms);
+    // `bad`: something was not done (red).
+    void showNotice(const QString &text, int ms, bool bad = false);
     // Shows the result of task `task`, which ended well; any newer task replaces it.
     void showResult(quint64 task);
     void clearResult();
@@ -66,6 +67,7 @@ private:
     QPushButton *m_button = nullptr;
     TransferTexts::Status m_status;
     QString m_notice;
+    bool m_badNotice = false;
     QTimer m_noticeTimer;
     quint64 m_result = 0;
     QElapsedTimer m_resultClock; // started once the window is active with the result shown

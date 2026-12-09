@@ -98,6 +98,24 @@ QString TargetComparer::firstSegmentBelow(const QString &ancestor, const QString
     return np.mid(prefix.size()).section(QLatin1Char('/'), 0, 0);
 }
 
+bool TargetComparer::isAtOrInside(const QString &ancestor, const QString &path) const
+{
+    return pathsEqual(ancestor, path) || !firstSegmentBelow(ancestor, path).isEmpty();
+}
+
+QString TargetComparer::renamedPath(const QString &path, const QString &from, const QString &to) const
+{
+    if (path.isEmpty() || !isAtOrInside(from, path))
+        return {};
+    // The names below `from`, as `path` writes them (not normalized: Linux tells NFC from NFD).
+    const QStringList parts = QDir::cleanPath(path).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    const qsizetype above = QDir::cleanPath(from).split(QLatin1Char('/'), Qt::SkipEmptyParts).size();
+    QString result = QDir::cleanPath(to);
+    for (qsizetype i = above; i < parts.size(); ++i)
+        result += (result.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + parts[i];
+    return result;
+}
+
 QString TargetComparer::normalizedPath(const QString &path) const
 {
     // cleanPath: resolves "." and "..", unifies separators, drops trailing separators

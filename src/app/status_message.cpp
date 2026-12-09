@@ -72,7 +72,7 @@ void StatusMessage::showStatus()
     const bool notice = !m_notice.isEmpty();
     const TransferColors colors(palette());
     m_label->setText(notice ? m_notice : m_status.text);
-    m_label->setColor(notice                             ? colors.quiet
+    m_label->setColor(notice                             ? (m_badNotice ? colors.bad : colors.quiet)
                       : m_status.tone == Tone::Waiting ? colors.waiting
                       : m_status.tone == Tone::Failed  ? colors.bad
                                                        : colors.quiet);
@@ -81,9 +81,10 @@ void StatusMessage::showStatus()
     m_button->setVisible(!notice && !m_status.button.isEmpty());
 }
 
-void StatusMessage::showNotice(const QString &text, int ms)
+void StatusMessage::showNotice(const QString &text, int ms, bool bad)
 {
     m_notice = text;
+    m_badNotice = bad;
     m_noticeTimer.start(ms);
     showStatus();
 }

@@ -170,6 +170,11 @@ public:
     // looked up by id in both panes and their closed tabs. Not a view change: emits nothing.
     void rememberTabPlace(const QUuid &tabId, const QString &focusedName, int scrollOffset);
 
+    // The folder `from` was renamed to `to` (task 022): every tab that shows it or something
+    // inside follows, with its history; closed tabs and the stored tree branches too. Not a
+    // navigation. Emits changed() once when something followed.
+    void renameFolder(const QString &from, const QString &to);
+
     // The folder tree of a pane (shared by all its tabs).
     const TreeState &treeState(PaneSide side) const { return pane(side).tree; }
     // Emits treeStateChanged(side) once for a real change, nothing for an equal state.

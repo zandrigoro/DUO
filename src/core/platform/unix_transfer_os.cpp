@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRandomGenerator>
 
 #include <cerrno>
 #include <cstdio>
@@ -23,6 +24,29 @@ void setDetail(QString *detail)
 {
     if (detail)
         *detail = qt_error_string(errno);
+}
+
+// Renames and never replaces, in one step where the system can do that.
+bool renameExclusive(const QByteArray &from, const QByteArray &to)
+{
+#if defined(__APPLE__)
+    if (::renamex_np(from.constData(), to.constData(), RENAME_EXCL) == 0)
+        return true;
+    if (errno != ENOTSUP && errno != EINVAL)
+        return false;
+#else
+    if (::renameat2(AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), RENAME_NOREPLACE) == 0)
+        return true;
+    if (errno != ENOSYS && errno != EINVAL)
+        return false;
+#endif
+    // A file system without it: look first.
+    struct stat there{};
+    if (::lstat(to.constData(), &there) == 0) {
+        errno = EEXIST;
+        return false;
+    }
+    return ::rename(from.constData(), to.constData()) == 0;
 }
 
 } // namespace
@@ -90,11 +114,32 @@ QString realPath(const QString &path)
 
 bool renameNoReplace(const QString &from, const QString &to, QString *detail)
 {
-    // QDir::rename never copies and never replaces (renameat2 / renamex_np where there is one).
-    if (QDir().rename(from, to))
+    // The system's own call, not QDir::rename: that one refuses a broken link.
+    const QByteArray source = QFile::encodeName(from);
+    const QByteArray target = QFile::encodeName(to);
+    if (renameExclusive(source, target))
         return true;
-    if (detail)
-        *detail = qt_error_string(errno);
+    struct stat a{};
+    struct stat b{};
+    if (errno == EEXIST && QFileInfo(from).path() == QFileInfo(to).path()
+        && ::lstat(source.constData(), &a) == 0 && ::lstat(target.constData(), &b) == 0
+        && a.st_dev == b.st_dev && a.st_ino == b.st_ino) {
+        // "photo.jpg" to "Photo.jpg" on a disk that ignores case: the new name is there
+        // already, as this very file. Through a third name; back when the second step fails.
+        const QByteArray between = QFile::encodeName(
+            QFileInfo(from).path()
+            + QStringLiteral("/.duo-%1.tmp").arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
+        if (renameExclusive(source, between)) {
+            if (renameExclusive(between, target))
+                return true;
+            const int error = errno;
+            renameExclusive(between, source);
+            errno = error;
+        }
+    } else if (errno != EEXIST && ::lstat(target.constData(), &b) == 0) {
+        errno = EEXIST;
+    }
+    setDetail(detail);
     return false;
 }
 
@@ -117,6 +162,18 @@ bool removeFile(const QString &path, QString *detail)
 bool removeFolder(const QString &path, QString *detail)
 {
     if (::rmdir(QFile::encodeName(path).constData()) == 0)
+        return true;
+    setDetail(detail);
+    return false;
+}
+
+bool canRemove(const QString &path, QString *detail)
+{
+    const QFileInfo info(path);
+    struct stat itself{};
+    // Removing a name is a change of its folder; an open file does not stand in the way.
+    if (::lstat(QFile::encodeName(path).constData(), &itself) == 0
+        && ::access(QFile::encodeName(info.absolutePath()).constData(), W_OK | X_OK) == 0)
         return true;
     setDetail(detail);
     return false;

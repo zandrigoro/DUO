@@ -23,6 +23,11 @@ bool isCopy(const core::TransferTaskInfo &task)
     return task.kind == core::TransferKind::Copy;
 }
 
+bool isDelete(const core::TransferTaskInfo &task)
+{
+    return task.kind == core::TransferKind::Delete;
+}
+
 QString sourceFolder(const core::TransferTaskInfo &task)
 {
     return task.items.isEmpty() ? QString() : QFileInfo(task.items.first().source).absolutePath();
@@ -115,11 +120,82 @@ QString TransferTexts::doneCount(const core::TransferTaskInfo &task)
 
 QStringList TransferTexts::rowKinds()
 {
-    return {tr("Copying"), tr("Moving"), tr("Copied"), tr("Moved"), tr("Not copied"), tr("Not moved")};
+    return {tr("Copying"), tr("Moving"), tr("Copied"), tr("Moved"), tr("Not copied"), tr("Not moved"),
+            tr("Deleting"), tr("Deleted"), tr("Not deleted")};
+}
+
+QString TransferTexts::filesAndFolders(qint64 files, qint64 folders)
+{
+    const QString f = tr("%n file(s)", "what is deleted", static_cast<int>(files));
+    const QString d = tr("%n folder(s)", "what is deleted", static_cast<int>(folders));
+    if (files > 0 && folders > 0)
+        return tr("%1 and %2", "3 files and 1 folder").arg(f, d);
+    return folders > 0 ? d : f;
+}
+
+QString TransferTexts::deleteRoute(const core::TransferTaskInfo &task, const QString &what)
+{
+    return (task.forGood ? tr("%1 from “%2” for good") : tr("%1 from “%2” to the Trash"))
+        .arg(what, core::folderName(task.targetFolder));
+}
+
+QString TransferTexts::notDeleted(const core::TransferTaskInfo &task)
+{
+    if (task.failures.size() != 1)
+        return failureSummary(task);
+    // One object: a whole sentence, with its name.
+    using core::platform::SystemErrorCause;
+    const core::TransferFailure &failure = task.failures.first();
+    const QString name = QFileInfo(failure.object()).fileName();
+    if (failure.cause == SystemErrorCause::InUse)
+        return tr("“%1” is open in another program").arg(name);
+    if (failure.cause == SystemErrorCause::NoAccess)
+        return tr("no access to “%1”").arg(name);
+    if (failure.kind == core::TransferErrorKind::SourceMissing)
+        return tr("“%1” is no longer there").arg(name);
+    return tr("“%1”: %2", "a file and why it was not deleted").arg(name, shortReason(failure));
+}
+
+QString TransferTexts::deleteResult(const core::TransferTaskInfo &task)
+{
+    const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
+    QStringList parts;
+    if (done.objects() > 0)
+        parts << (task.forGood ? tr("Deleted for good: %1") : tr("Moved to the Trash: %1"))
+                     .arg(filesAndFolders(done.files, done.folders));
+    if (!task.failures.isEmpty())
+        parts << tr("Not deleted: %1").arg(notDeleted(task));
+    return parts.join(dot());
+}
+
+TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
+{
+    Row row;
+    row.toolTip = toolTip(task);
+    if (!core::isFinishedTransferState(task.state)) {
+        row.kind = tr("Deleting");
+        row.what = deleteRoute(task, objects(task));
+        addProgress(task, row);
+        return row;
+    }
+    const bool any = task.doneObjects() > 0;
+    row.kind = any ? tr("Deleted") : tr("Not deleted");
+    row.details = hasDetails(task);
+    row.what = any ? deleteRoute(task, doneCount(task)) : notDeleted(task);
+    if (!task.failures.isEmpty())
+        row.tone = Row::Tone::Bad;
+    if (any && !task.failures.isEmpty()) {
+        const QString why = dot() + notDeleted(task);
+        row.what += why;
+        row.tail = why.size();
+    }
+    return row;
 }
 
 TransferTexts::Row TransferTexts::row(const core::TransferTaskInfo &task)
 {
+    if (isDelete(task))
+        return deleteRow(task);
     const bool copy = isCopy(task);
     Row row;
     row.toolTip = toolTip(task);
@@ -145,13 +221,19 @@ TransferTexts::Row TransferTexts::row(const core::TransferTaskInfo &task)
     }
     row.kind = copy ? tr("Copying") : tr("Moving");
     row.what = withRoute(task, objects(task));
+    addProgress(task, row);
+    return row;
+}
+
+void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
+{
     if (task.state == TransferState::Queued) {
         const QString why =
             dot() + (task.waitsForFolders ? tr("waits: these folders are already in use") : tr("queued"));
         row.what += why;
         row.tail = why.size();
         row.tone = Row::Tone::Quiet;
-        return row;
+        return;
     }
     if (task.state == TransferState::Paused) {
         const QString why = dot() + tr("paused");
@@ -160,20 +242,20 @@ TransferTexts::Row TransferTexts::row(const core::TransferTaskInfo &task)
     }
     if (task.counting) {
         row.bytes = tr("counting…");
-        return row;
+        return;
     }
     if (task.totalBytes > 0)
         row.bytes = tr("%1 of %2", "bytes").arg(size(task.doneBytes), size(task.totalBytes));
     row.percent = tr("%1%").arg(percent(task));
-    return row;
 }
 
 QString TransferTexts::toolTip(const core::TransferTaskInfo &task)
 {
     if (task.problem && !task.problem->path.isEmpty())
         return QDir::toNativeSeparators(task.problem->path);
-    QString text = tr("%1 → %2").arg(QDir::toNativeSeparators(sourceFolder(task)),
-                                      QDir::toNativeSeparators(task.targetFolder));
+    QString text = QDir::toNativeSeparators(sourceFolder(task));
+    if (!isDelete(task))
+        text = tr("%1 → %2").arg(text, QDir::toNativeSeparators(task.targetFolder));
     if (task.state != TransferState::Running && task.state != TransferState::Paused)
         return text;
     if (!task.currentFile.isEmpty())
@@ -235,8 +317,11 @@ TransferTexts::Status TransferTexts::status(const QList<core::TransferTaskInfo> 
             state = tr("paused");
         else if (running->counting)
             state = tr("counting…");
-        status.text = (isCopy(*running) ? tr("Copying from “%1”: %2") : tr("Moving from “%1”: %2"))
-                          .arg(from(*running), state);
+        if (isDelete(*running))
+            status.text = tr("Deleting from “%1”: %2").arg(core::folderName(running->targetFolder), state);
+        else
+            status.text = (isCopy(*running) ? tr("Copying from “%1”: %2") : tr("Moving from “%1”: %2"))
+                              .arg(from(*running), state);
         status.task = running->id;
     } else if (finished) {
         status.tone = Status::Tone::Finished;
@@ -254,6 +339,8 @@ TransferTexts::Status TransferTexts::status(const QList<core::TransferTaskInfo> 
 
 QString TransferTexts::result(const core::TransferTaskInfo &task)
 {
+    if (isDelete(task))
+        return deleteResult(task);
     const bool copy = isCopy(task);
     if (task.state == TransferState::Failed) // it did not start: the reason
         return (copy ? tr("Not copied: %1") : tr("Not moved: %1")).arg(problem(task));
@@ -273,6 +360,12 @@ bool TransferTexts::hasDetails(const core::TransferTaskInfo &task)
 
 QString TransferTexts::groupTitle(const core::TransferTaskInfo &task, ResultGroup group)
 {
+    if (isDelete(task)) {
+        if (group == ResultGroup::Done)
+            return task.forGood ? tr("Deleted for good") : tr("Moved to the Trash");
+        return group == ResultGroup::Cancelled ? tr("Not deleted: you cancelled")
+                                               : tr("Not deleted: an error");
+    }
     const bool copy = isCopy(task);
     const bool one = task.group(group).objects() == 1;
     switch (group) {
@@ -361,6 +454,12 @@ QString TransferTexts::shortReason(const core::TransferFailure &failure)
         return tr("the original cannot be removed");
     case TransferErrorKind::TooLargeForFat32:
         return tr("larger than 4 GB, too large for this disk");
+    case TransferErrorKind::CannotTrash:
+        return tr("cannot go to the Trash");
+    case TransferErrorKind::CannotDelete:
+        return tr("cannot be deleted");
+    case TransferErrorKind::NoTrash:
+        return tr("this disk has no Trash");
     }
     return {};
 }
@@ -428,6 +527,12 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("The file is larger than 4 GB: a FAT32 disk cannot hold it");
     case TransferErrorKind::CannotMoveToTrash:
         return tr("The existing file could not go to the Trash, so it was kept");
+    case TransferErrorKind::CannotTrash:
+        return tr("Could not go to the Trash, so it was kept");
+    case TransferErrorKind::CannotDelete:
+        return tr("Cannot be deleted");
+    case TransferErrorKind::NoTrash:
+        return tr("This disk has no Trash, so it was kept");
     }
     return {};
 }

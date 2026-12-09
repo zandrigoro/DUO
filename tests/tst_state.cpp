@@ -77,6 +77,7 @@ SavedState fullState()
     state.layout.windowSizes.insert(QStringLiteral("conflictList"), QSize(930, 500));
     state.window = WindowGeometry{QRect(120, 80, 1300, 900), true, QStringLiteral("DISPLAY2")};
     state.showHidden = true;
+    state.askDeleteWithoutTrash = false;
     return state;
 }
 
@@ -159,6 +160,8 @@ private slots:
         QVERIFY(s.layout == original.layout);
         QVERIFY(s.window == original.window);
         QVERIFY(s.showHidden);
+        QVERIFY(!s.askDeleteWithoutTrash); // "Do not ask again" (task 022), each question by itself
+        QVERIFY(s.askDeleteForGood);
         QCOMPARE(readJson(path).value(QStringLiteral("version")).toInt(), kStateVersion);
     }
 
@@ -238,6 +241,7 @@ private slots:
         QCOMPARE(s.layout.layout, PaneLayout::SideBySide);
         QCOMPARE(s.layout.activePane, PaneSide::Left);
         QVERIFY(!s.showHidden);
+        QVERIFY(s.askDeleteWithoutTrash && s.askDeleteForGood); // a file from before task 022
 
         // A view without focus and scroll (written before task 016).
         const auto view = json::viewStateFromJson(

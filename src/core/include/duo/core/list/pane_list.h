@@ -142,6 +142,21 @@ public:
     // move to a remembered place (the history journal, task 018).
     void setFollowVanishedOnNextMove(bool follow) { m_followVanishedNextMove = follow; }
 
+    // --- Rename, new folder, delete (task 022).
+
+    // Reads the shown folder again soon: now, or after the read that runs (what it finds may
+    // be older than the change).
+    void refreshAfterChange();
+    // DUO renamed the item `oldName` of the shown folder: the re-read keeps its selection.
+    void itemRenamed(const QString &oldName, const QString &newName);
+    // DUO renamed the shown folder or one above it: the pane goes on with the same rows under
+    // the new path. Called before the state's tabs follow (WindowLayoutState::renameFolder).
+    void folderRenamed(const QString &from, const QString &to);
+    // Folders that are being renamed or deleted: while the shown folder is one of them or
+    // inside one, it is not watched (on Windows an open watch stands in the way). When that
+    // ends, it is watched and read again.
+    void setHeldFolders(const QStringList &paths);
+
     // The vanished-folder message, while it is shown.
     const std::optional<VanishedNotice> &vanishedNotice() const { return m_notice; }
     void dismissVanishedNotice();
@@ -245,6 +260,7 @@ private:
     void onPrepared();
     void applyRefreshResult(PreparedRead prepared);
     void watchFolder();
+    bool isHeld() const;
     void onHint();
     void scheduleRefresh();
     void setNotice(std::optional<VanishedNotice> notice);
@@ -288,6 +304,7 @@ private:
     platform::FolderWatcherFactory m_watcherFactory;
     std::unique_ptr<platform::FolderWatcher> m_watcher;
     bool m_watcherFailed = false;
+    QStringList m_heldFolders;
     bool m_dirty = false; // a hint came that no read has answered yet
     QList<ReportedRename> m_renames; // reported since the running or last read started
     QTimer m_hintTimer;

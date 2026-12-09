@@ -29,12 +29,21 @@ duo_add_test(tst_tabs)
 duo_add_test(tst_state)
 duo_add_test(tst_history)
 duo_add_test(tst_transfers)
+duo_add_test(tst_file_actions)
+
+# The keys (task 022): App code that needs Qt Gui (key events) but no widgets.
+duo_add_test(tst_file_keys)
+target_sources(tst_file_keys PRIVATE ${PROJECT_SOURCE_DIR}/src/app/navigation_keys.cpp)
+target_include_directories(tst_file_keys PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_file_keys PRIVATE Qt6::Gui)
 
 # The result line texts (020-fix-11). TransferTexts is App code but uses Qt Core only (no
 # widgets), so this one test compiles that file with DUO Core, and embeds the real .qm files
 # so the English plural forms and the Ukrainian translation are checked as the app shows them.
 duo_add_test(tst_transfer_texts)
-target_sources(tst_transfer_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app/transfer_texts.cpp)
+target_sources(tst_transfer_texts PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/app/file_action_texts.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/transfer_texts.cpp)
 target_include_directories(tst_transfer_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 qt_add_lrelease(
     TS_FILES ${PROJECT_SOURCE_DIR}/translations/duo_uk.ts ${PROJECT_SOURCE_DIR}/translations/duo_en.ts

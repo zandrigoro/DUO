@@ -96,8 +96,17 @@ add_library(duo_core STATIC
     transfers/transfer_names.cpp
     transfers/transfer_times.cpp
     transfers/transfer_queue.cpp
+    transfers/transfer_files.h
+    transfers/delete_worker.h
+    transfers/delete_worker.cpp
     transfers/transfer_worker.h
     transfers/transfer_worker.cpp
+
+    # Delete, rename, new folder (task 022)
+    include/duo/core/actions/item_name.h
+    include/duo/core/actions/file_actions.h
+    actions/item_name.cpp
+    actions/file_actions.cpp
 
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h

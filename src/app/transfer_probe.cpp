@@ -62,12 +62,17 @@ public:
     {
         return !folder.contains(QLatin1String("no-trash"));
     }
-    bool moveToTrash(const QString &path, QString *detail) override
+    bool moveToTrash(const QString &path, QString *detail, QString *where) override
     {
         QDir().mkpath(m_trash);
         static std::atomic<int> count{0};
-        return rename(path, QDir(m_trash).filePath(QStringLiteral("%1-%2").arg(count++).arg(QFileInfo(path).fileName())),
-                      detail);
+        const QString to =
+            QDir(m_trash).filePath(QStringLiteral("%1-%2").arg(count++).arg(QFileInfo(path).fileName()));
+        if (!rename(path, to, detail))
+            return false;
+        if (where)
+            *where = to;
+        return true;
     }
 
     bool isRemovable(const QString &folder) override { return !hasTrash(folder); }

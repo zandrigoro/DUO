@@ -16,6 +16,7 @@ namespace duo::core {
 enum class TransferKind {
     Copy,
     Move,
+    Delete, // to the Trash, or for good (task 022)
 };
 
 // The state of a transfer task (task 020, inventory section 12).
@@ -64,6 +65,10 @@ enum class TransferErrorKind {
     CannotMoveToTrash,
     // The file is 4 GiB or more and the target is FAT32: refused before writing (020-fix-9).
     TooLargeForFat32,
+    // Delete (task 022).
+    CannotTrash,  // it could not be moved to the Trash; it stays where it is
+    CannotDelete, // it could not be deleted for good
+    NoTrash,      // the disk has no Trash (any more): never deleted for good without asking
 };
 
 struct TransferFailure
@@ -72,6 +77,20 @@ struct TransferFailure
     TransferErrorKind kind = TransferErrorKind::CannotRead;
     QString detail;
     platform::SystemErrorCause cause = platform::SystemErrorCause::Other; // what `detail` means
+    // Delete: the object inside the folder `item` that stood in the way; empty: the item itself.
+    QString stuck = {};
+
+    const QString &object() const { return stuck.isEmpty() ? item.source : stuck; }
+};
+
+// One chosen object a Delete task removed (task 022).
+struct DeletedItem
+{
+    QString before; // where it was
+    QString after;  // where it is in the Trash; empty: deleted for good, or the system did not say
+    bool folder = false;
+
+    bool operator==(const DeletedItem &) const = default;
 };
 
 // Trying this object again can help (no access, in use, disk full, a read error); a source
@@ -248,7 +267,8 @@ struct TransferTaskInfo
     quint64 id = 0;
     TransferKind kind = TransferKind::Copy;
     TransferState state = TransferState::Queued;
-    QString targetFolder; // where the task was sent
+    QString targetFolder; // where the task was sent; Delete: the folder the objects are in
+    bool forGood = false; // Delete: not to the Trash
     QList<TransferItem> items;
     // What goes: the folders chosen and the folders inside them, and all the files. Before the
     // counting ends only what was chosen; a folder a move renames whole is not looked into.
@@ -293,6 +313,9 @@ struct TransferTaskInfo
     // The folders written in as "name (2)" by "Окремою папкою" (their names).
     QStringList separateFolders;
     QStringList numberedNames; // the names the objects of ResultGroup::Numbered got
+    // Delete: the chosen objects that are gone from their folder. The objects of the groups
+    // are the chosen ones (Done, Failed or Cancelled), never what is inside a folder.
+    QList<DeletedItem> deleted;
 
     const ResultGroupInfo &group(ResultGroup which) const { return groups[size_t(which)]; }
     // Copied or moved, replaced, or saved as "(2)": what the line counts as done.

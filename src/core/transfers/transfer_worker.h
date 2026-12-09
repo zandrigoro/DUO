@@ -56,7 +56,11 @@ struct TransferShared
     qint64 folderCount = 0;
     qint64 fileCount = 0;
     bool finished = false;
+    QList<DeletedItem> deleted;
     bool dirty = false; // something changed since the queue last looked
+
+    // Worker: waits while the task is paused. False when it is cancelled.
+    bool checkpoint();
 };
 
 // Runs one task on its own thread (docs/design/transfer-conflicts.md): counts and classifies

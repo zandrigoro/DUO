@@ -4,6 +4,7 @@
 
 #include <memory>
 
+#include "duo/core/actions/file_actions.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/history/history_journal.h"
 #include "duo/core/history/history_store.h"
@@ -86,11 +87,16 @@ int main(int argc, char* argv[])
     // until the first task.
     std::shared_ptr<duo::core::platform::TransferFileSystem> transferFiles =
         duo::app::transferProbeFileSystem(); // nullptr: the local disks
-    duo::core::TransferQueue transfers(
-        transferFiles ? transferFiles
-                      : std::make_shared<duo::core::platform::LocalTransferFileSystem>());
+    if (!transferFiles)
+        transferFiles = std::make_shared<duo::core::platform::LocalTransferFileSystem>();
+    duo::core::TransferQueue transfers(transferFiles);
+    // Delete, rename, new folder (task 022).
+    duo::core::FileActions fileActions(transferFiles, transfers, layoutState);
+    fileActions.addPane(&leftList, &leftTree);
+    fileActions.addPane(&rightList, &rightTree);
+    fileActions.setAsks(loaded.state.askDeleteWithoutTrash, loaded.state.askDeleteForGood);
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
-                                rightTree, historyStore, transfers);
+                                rightTree, historyStore, transfers, fileActions);
     window.applyGeometry(loaded.state.window);
     if (loaded.broken) {
         window.showNotice(QCoreApplication::translate(
@@ -109,6 +115,8 @@ int main(int argc, char* argv[])
         state.window = window.currentGeometry();
         state.showHidden = listSettings.showHidden();
         state.saveHistory = historyStore.savingEnabled();
+        state.askDeleteWithoutTrash = fileActions.asksWithoutTrash();
+        state.askDeleteForGood = fileActions.asksForGood();
         return state;
     });
     const auto changed = [&stateStore] { stateStore.markChanged(); };
@@ -121,6 +129,7 @@ int main(int argc, char* argv[])
                      changed);
     QObject::connect(&listSettings, &duo::core::ListSettings::showHiddenChanged, &stateStore,
                      changed);
+    QObject::connect(&fileActions, &duo::core::FileActions::asksChanged, &stateStore, changed);
     QObject::connect(&window, &duo::app::MainWindow::geometryChanged, &stateStore, changed);
     QObject::connect(&historyStore, &duo::core::HistoryStore::savingEnabledChanged, &stateStore,
                      changed);

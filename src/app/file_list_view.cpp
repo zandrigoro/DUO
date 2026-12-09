@@ -432,6 +432,29 @@ void FileListView::applyView()
     m_applyingView = false;
 }
 
+QRect FileListView::nameTextRect(const QModelIndex &index) const
+{
+    const QModelIndex name = index.siblingAtColumn(static_cast<int>(FileListColumn::Name));
+    const QRect cell = visualRect(name);
+    QStyleOptionViewItem option;
+    option.initFrom(this);
+    option.widget = this;
+    option.font = font();
+    option.fontMetrics = fontMetrics();
+    option.rect = cell;
+    option.features = QStyleOptionViewItem::HasDisplay | QStyleOptionViewItem::HasDecoration;
+    option.icon = listIcons().file;
+    option.decorationSize = QSize(16, 16);
+    option.displayAlignment = Qt::AlignLeft | Qt::AlignVCenter;
+    option.text = name.data().toString();
+    const QRect text = style()->subElementRect(QStyle::SE_ItemViewItemText, &option, this);
+    // The style's margin before the text is as wide as its focus frame and one pixel.
+    const int margin = style()->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, this) + 1;
+    const int left = text.left() + margin;
+    const int width = std::min(fontMetrics().horizontalAdvance(option.text), cell.right() - left);
+    return {left, cell.top(), std::max(width, 1), cell.height()};
+}
+
 void FileListView::followRefresh()
 {
     if (m_list.viewMode() != core::ViewMode::Table)

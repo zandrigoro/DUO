@@ -153,6 +153,13 @@ IconListView::IconListView(core::PaneList &list, QWidget *parent)
     restoreFocus();
 }
 
+QRect IconListView::nameTextRect(const QModelIndex &index) const
+{
+    const QRect tile = visualRect(index);
+    const int top = tile.top() + kTilePadding + kIconSize + kTilePadding;
+    return {tile.left() + kTilePadding, top, tile.width() - 2 * kTilePadding, fontMetrics().lineSpacing() + 2};
+}
+
 void IconListView::followRefresh()
 {
     if (m_list.viewMode() != core::ViewMode::Icons)

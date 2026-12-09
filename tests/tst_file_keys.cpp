@@ -1,0 +1,81 @@
+// Task 022: the keys of delete, rename and new folder, also in the Ukrainian layout.
+
+#include <QKeyEvent>
+#include <QTest>
+
+#include "navigation_keys.h"
+#include "test_support.h"
+
+using namespace duo::app;
+
+namespace {
+
+// A key press as this OS reports it: the Qt key and text of the layout, and the native codes
+// of the key's position.
+QKeyEvent press(int key, Qt::KeyboardModifiers modifiers, const PhysicalKey &at = {}, const QString &text = {})
+{
+    const quint32 scanCode = duo::tests::isLinux() ? at.xkbKeyCode : 0;
+    const quint32 virtualKey = duo::tests::isWindows() ? at.windowsVirtualKey
+                               : duo::tests::isMacOS() ? at.macKeyCode
+                                                       : 0;
+    return QKeyEvent(QEvent::KeyPress, key, modifiers, scanCode, virtualKey, 0, text);
+}
+
+constexpr int kCyrillicTe = 0x0422; // "Т": what the N key types in the Ukrainian layout
+const PhysicalKey kN{0x4E, 0x2D, 57};
+
+} // namespace
+
+class TestFileKeys : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void keys()
+    {
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+        QCOMPARE(fileActionFor(press(Qt::Key_Delete, Qt::NoModifier)), FileAction::Delete);
+        QCOMPARE(fileActionFor(press(Qt::Key_Delete, Qt::KeypadModifier)), FileAction::Delete);
+        QCOMPARE(fileActionFor(press(Qt::Key_Delete, Qt::ShiftModifier)), FileAction::DeleteForGood);
+        QCOMPARE(fileActionFor(press(Qt::Key_F2, Qt::NoModifier)), FileAction::Rename);
+        QCOMPARE(fileActionFor(press(Qt::Key_F7, Qt::NoModifier)), FileAction::NewFolder);
+        QCOMPARE(fileActionFor(press(Qt::Key_N, ctrlShift, kN)), FileAction::NewFolder);
+        // Other modifiers are other commands.
+        QVERIFY(!fileActionFor(press(Qt::Key_Delete, Qt::ControlModifier)));
+        QVERIFY(!fileActionFor(press(Qt::Key_F2, Qt::ShiftModifier)));
+        QVERIFY(!fileActionFor(press(Qt::Key_N, Qt::ControlModifier, kN)));
+        QVERIFY(!fileActionFor(press(Qt::Key_Backspace, Qt::NoModifier)));
+    }
+
+    // The Ukrainian layout: the N key types "т"; Qt reports that letter, the position is N's.
+    void ukrainianLayout()
+    {
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+        QCOMPARE(fileActionFor(press(kCyrillicTe, ctrlShift, kN, QStringLiteral("Т"))), FileAction::NewFolder);
+        // Ctrl+N stays the new tab, and "т" typed as text is nothing.
+        QCOMPARE(tabActionFor(press(kCyrillicTe, Qt::ControlModifier, kN)), TabAction::NewTab);
+        QVERIFY(!tabActionFor(press(kCyrillicTe, ctrlShift, kN)));
+        QVERIFY(!fileActionFor(press(kCyrillicTe, Qt::NoModifier, kN, QStringLiteral("т"))));
+        // Another key with Ctrl+Shift (T reopens a tab) is not a new folder.
+        QVERIFY(!fileActionFor(press(0x0415, ctrlShift, {0x54, 0x11, 28})));
+    }
+
+    // One catalog: every command has a key and a name; no key belongs to two commands.
+    void catalog()
+    {
+        for (const FileAction action : {FileAction::Delete, FileAction::DeleteForGood, FileAction::Rename,
+                                        FileAction::NewFolder})
+            QVERIFY(!fileActionName(action).isEmpty());
+        for (const FileKeyBinding &binding : fileKeyBindings()) {
+            const QKeyEvent event = press(binding.key, binding.modifiers, binding.physical);
+            QCOMPARE(fileActionFor(event), binding.action);
+            QVERIFY(!tabActionFor(event));
+            QVERIFY(!transferActionFor(event));
+            QVERIFY(!navigationActionFor(event));
+        }
+    }
+};
+
+QTEST_GUILESS_MAIN(TestFileKeys)
+
+#include "tst_file_keys.moc"

@@ -1,0 +1,240 @@
+#include "duo/core/actions/file_actions.h"
+
+#include "duo/core/targets/target_comparer.h"
+#include "duo/core/transfers/transfer_names.h"
+#include "duo/core/transfers/transfer_queue.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QThread>
+
+namespace duo::core {
+
+namespace {
+
+// A folder just read in the background (here, by an indexer) may be busy for a moment.
+constexpr int kRenameTries = 5;
+constexpr int kRenameWaitMs = 20;
+
+constexpr int kMaxFolderNumber = 10000;
+
+bool existsAt(const QString &path)
+{
+    const QFileInfo info(path);
+    return info.exists() || info.isSymbolicLink() || info.isShortcut() || info.isJunction();
+}
+
+// A folder of its own: not a link, not a shortcut to one.
+bool isRealFolder(const QFileInfo &info)
+{
+    return info.isDir() && !info.isShortcut() && !info.isSymbolicLink() && !info.isJunction();
+}
+
+} // namespace
+
+FileActions::FileActions(std::shared_ptr<platform::TransferFileSystem> fs, TransferQueue &queue,
+                         WindowLayoutState &state, QObject *parent)
+    : QObject(parent)
+    , m_fs(std::move(fs))
+    , m_queue(queue)
+    , m_state(state)
+{
+    connect(&m_queue, &TransferQueue::taskStarting, this, &FileActions::onTaskStarting);
+    connect(&m_queue, &TransferQueue::taskFinished, this, &FileActions::onTaskFinished);
+}
+
+void FileActions::addPane(PaneList *list, PaneTree *tree)
+{
+    m_panes.append({list, tree});
+}
+
+void FileActions::setAsks(bool withoutTrash, bool forGood)
+{
+    if (m_askWithoutTrash == withoutTrash && m_askForGood == forGood)
+        return;
+    m_askWithoutTrash = withoutTrash;
+    m_askForGood = forGood;
+    emit asksChanged();
+}
+
+DeleteRequest FileActions::prepareDelete(const QString &folder, const QStringList &names, bool forGood)
+{
+    DeleteRequest request;
+    if (folder.isEmpty())
+        return request;
+    for (const QString &name : names) {
+        if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")
+            || name.contains(QLatin1Char('/')) || name.contains(QDir::separator()))
+            continue;
+        const QString path = QDir(folder).filePath(name);
+        if (request.paths.contains(path))
+            continue;
+        request.paths.append(path);
+        ++(isRealFolder(QFileInfo(path)) ? request.folders : request.files);
+    }
+    if (request.isEmpty())
+        return request;
+    request.hasTrash = m_fs->hasTrash(folder);
+    request.forGood = forGood || !request.hasTrash;
+    // Shift+Delete asks its own question, also on a disk without a Trash.
+    request.ask = forGood ? m_askForGood : !request.hasTrash && m_askWithoutTrash;
+    request.withShift = forGood;
+    return request;
+}
+
+quint64 FileActions::startDelete(const DeleteRequest &request, bool doNotAskAgain)
+{
+    if (request.isEmpty())
+        return 0;
+    if (doNotAskAgain && request.ask)
+        setAsks(m_askWithoutTrash && request.withShift, m_askForGood && !request.withShift);
+    return m_queue.addDelete(request.paths, request.forGood);
+}
+
+NameCheck FileActions::checkName(const QString &path, const QString &newName)
+{
+    const QFileInfo info(path);
+    const QString folder = info.absolutePath();
+    if (newName == info.fileName())
+        return {};
+    const NameCheck check = checkItemName(newName, m_fs->nameRules(folder));
+    if (!check.ok())
+        return check;
+    const QString there = QDir(folder).filePath(newName);
+    if (!existsAt(there))
+        return {};
+    // "photo.jpg" to "Photo.jpg" on a disk that ignores case finds the file itself.
+    const bool sameName = nameKey(newName, Qt::CaseInsensitive) == nameKey(info.fileName(), Qt::CaseInsensitive);
+    if (sameName && m_fs->fileIdentity(there) == m_fs->fileIdentity(path))
+        return {};
+    return {NameProblem::Taken};
+}
+
+FileActionResult FileActions::rename(const QString &path, const QString &newName)
+{
+    FileActionResult result;
+    const QFileInfo info(path);
+    const QString folder = info.absolutePath();
+    const QString from = info.absoluteFilePath();
+    const QString to = QDir(folder).filePath(newName);
+    result.path = from;
+    if (newName == info.fileName()) {
+        result.ok = true;
+        return result;
+    }
+    result.check = checkName(path, newName);
+    if (!result.check.ok())
+        return result;
+
+    const bool isFolder = info.isDir() && !info.isShortcut(); // also a link to one: panes may be in it
+    if (isFolder)
+        hold({from});
+    for (int i = 0; i < kRenameTries && !result.ok; ++i) {
+        if (i > 0)
+            QThread::msleep(kRenameWaitMs);
+        result.detail.clear();
+        result.ok = m_fs->rename(from, to, &result.detail);
+        result.cause = result.ok ? platform::SystemErrorCause::Other : m_fs->errorCause(result.detail);
+        if (!isFolder || (result.cause != platform::SystemErrorCause::NoAccess
+                          && result.cause != platform::SystemErrorCause::InUse))
+            break;
+    }
+    if (result.ok) {
+        result.path = to;
+        for (const Pane &pane : std::as_const(m_panes)) {
+            if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), folder))
+                pane.list->itemRenamed(info.fileName(), newName);
+        }
+        if (isFolder) {
+            // The lists and trees first: when the tabs follow, they find nothing to move to.
+            for (const Pane &pane : std::as_const(m_panes)) {
+                if (pane.list)
+                    pane.list->folderRenamed(from, to);
+                if (pane.tree)
+                    pane.tree->model()->renameFolder(from, to);
+            }
+            m_state.renameFolder(from, to);
+        }
+        addRecord({FileActionRecord::Kind::Rename, {{from, to, isRealFolder(QFileInfo(to))}}});
+    }
+    if (isFolder)
+        hold();
+    return result;
+}
+
+FileActionResult FileActions::createFolder(const QString &folder, const QString &baseName)
+{
+    FileActionResult result;
+    for (int n = 1; n < kMaxFolderNumber; ++n) {
+        const QString name = n == 1 ? baseName : numberedName(baseName, n, true);
+        const QString path = QDir(folder).filePath(name);
+        if (existsAt(path))
+            continue;
+        result.detail.clear();
+        result.ok = m_fs->createFolder(path, &result.detail);
+        if (!result.ok && existsAt(path))
+            continue; // somebody else was faster
+        result.path = path;
+        break;
+    }
+    if (!result.ok) {
+        result.cause = m_fs->errorCause(result.detail);
+        return result;
+    }
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), folder))
+            pane.list->refreshAfterChange();
+    }
+    addRecord({FileActionRecord::Kind::NewFolder, {{{}, result.path, true}}});
+    return result;
+}
+
+void FileActions::onTaskStarting(quint64 id)
+{
+    const std::optional<TransferTaskInfo> task = m_queue.task(id);
+    if (!task || task->kind != TransferKind::Delete)
+        return;
+    QStringList &paths = m_deleting[id];
+    for (const TransferItem &item : task->items)
+        paths.append(item.source);
+    hold();
+}
+
+void FileActions::onTaskFinished(quint64 id)
+{
+    if (m_deleting.remove(id) == 0)
+        return; // not a Delete, or it never started
+    hold();
+    const std::optional<TransferTaskInfo> task = m_queue.task(id);
+    if (!task)
+        return;
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), task->targetFolder))
+            pane.list->refreshAfterChange();
+    }
+    if (!task->deleted.isEmpty())
+        addRecord({FileActionRecord::Kind::Delete, task->deleted, task->forGood});
+}
+
+void FileActions::addRecord(FileActionRecord record)
+{
+    m_records.append(std::move(record));
+    if (m_records.size() > kMaxRecords)
+        m_records.removeFirst();
+    emit recordAdded();
+}
+
+void FileActions::hold(const QStringList &extra)
+{
+    QStringList paths = extra;
+    for (const QStringList &deleting : std::as_const(m_deleting))
+        paths.append(deleting);
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (pane.list)
+            pane.list->setHeldFolders(paths);
+        if (pane.tree)
+            pane.tree->model()->setHeldFolders(paths);
+    }
+}
+
+} // namespace duo::core

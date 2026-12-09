@@ -445,6 +445,72 @@ void PaneList::refresh()
     }
 }
 
+void PaneList::refreshAfterChange()
+{
+    if (isReading()) {
+        onHint(); // what this read finds may be older: one more follows
+        return;
+    }
+    refresh();
+}
+
+void PaneList::itemRenamed(const QString &oldName, const QString &newName)
+{
+    m_renames.append({oldName, newName});
+    refreshAfterChange();
+}
+
+void PaneList::folderRenamed(const QString &from, const QString &to)
+{
+    for (KeptListing &kept : m_kept) {
+        const FolderTarget *folder = kept.target.as<FolderTarget>();
+        const QString path = folder ? TargetComparer::standard().renamedPath(folder->path, from, to)
+                                    : QString();
+        if (!path.isEmpty())
+            kept.target = FolderTarget{path};
+    }
+    const QString path = TargetComparer::standard().renamedPath(folderPath(), from, to);
+    if (path.isEmpty())
+        return;
+    const bool firstRead = m_status == Status::Reading;
+    const bool followVanished = m_followVanished;
+    const QString focus = m_focusAfterRead;
+    cancelRead(); // of the old path
+    m_target = FolderTarget{path};
+    m_watcher.reset();
+    if (firstRead) {
+        startRead(Target(*m_target), followVanished);
+        m_focusAfterRead = focus;
+        return;
+    }
+    watchFolder();
+    refresh();
+}
+
+bool PaneList::isHeld() const
+{
+    const QString path = folderPath();
+    return !path.isEmpty()
+           && std::any_of(m_heldFolders.begin(), m_heldFolders.end(), [&path](const QString &held) {
+                  return TargetComparer::standard().isAtOrInside(held, path);
+              });
+}
+
+void PaneList::setHeldFolders(const QStringList &paths)
+{
+    if (m_heldFolders == paths)
+        return;
+    const bool before = isHeld();
+    m_heldFolders = paths;
+    const bool now = isHeld();
+    if (now) {
+        m_watcher.reset();
+    } else if (before && m_status != Status::NoFolder) {
+        watchFolder();
+        onHint(); // what happened meanwhile
+    }
+}
+
 void PaneList::stop()
 {
     if (!m_running)
@@ -471,7 +537,7 @@ void PaneList::setWatcherFactory(platform::FolderWatcherFactory factory)
 void PaneList::watchFolder()
 {
     const QString path = folderPath();
-    if (path.isEmpty() || !m_watcherFactory)
+    if (path.isEmpty() || !m_watcherFactory || isHeld())
         return;
     if (m_watcher && m_watcher->isWatching() && !m_watcherFailed)
         return;

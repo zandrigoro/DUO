@@ -24,6 +24,7 @@
 #include "address_field.h"
 #include "duo/core/platform/path_case.h"
 #include "drop_arrow_button.h"
+#include "file_action_texts.h"
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
 #include "folder_popup.h"
@@ -34,6 +35,7 @@
 #include "navigation_keys.h"
 #include "popup_replay.h"
 #include "refresh_button.h"
+#include "rename_editor.h"
 #include "segment_bar.h"
 #include "tab_bar.h"
 #include "tab_list_popup.h"
@@ -131,12 +133,14 @@ private:
 } // namespace
 
 PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
-                       core::PaneTree &tree, core::HistoryStore &history, QWidget *parent)
+                       core::PaneTree &tree, core::HistoryStore &history,
+                       core::FileActions &actions, QWidget *parent)
     : QWidget(parent)
     , m_state(state)
     , m_list(list)
     , m_tree(tree)
     , m_history(history)
+    , m_actions(actions)
     , m_side(list.side())
     , m_navigator(state, list)
 {
@@ -341,6 +345,15 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
         });
     }
 
+    m_slowClickTimer.setSingleShot(true);
+    connect(&m_slowClickTimer, &QTimer::timeout, this, [this] {
+        const QModelIndex index = m_slowClick;
+        m_slowClick = QPersistentModelIndex();
+        if (index.isValid() && currentView()->hasFocus() && currentView()->currentIndex().row() == index.row()
+            && !QApplication::activePopupWidget())
+            startRenameAt(index);
+    });
+
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::statusChanged, this, &PaneWidget::selectWaitingNames);
     connect(m_list.model(), &core::FileListModel::refreshed, this, &PaneWidget::selectWaitingNames);
@@ -417,6 +430,7 @@ void PaneWidget::selectWaitingNames()
         return;
     if (m_selectClock.elapsed() > kSelectWaitMs) {
         m_namesToSelect.clear();
+        m_newFolder.clear();
         return;
     }
     if (m_list.status() != core::PaneList::Status::Ready)
@@ -448,6 +462,139 @@ void PaneWidget::selectWaitingNames()
     view->scrollTo(model->index(first, 0));
     if (found >= m_namesToSelect.size())
         m_namesToSelect.clear();
+    // The folder just created gets the editor, if the pane is still where it was made.
+    if (!m_newFolder.isEmpty() && !renameEditor()
+        && QDir(m_list.folderPath()).filePath(model->itemAt(first).name) == m_newFolder)
+        startRenameAt(model->index(first, 0));
+}
+
+RenameEditor *PaneWidget::renameEditor() const
+{
+    return m_renameEditor && !m_renameEditor->isFinished() ? m_renameEditor.data() : nullptr;
+}
+
+void PaneWidget::finishRename()
+{
+    if (RenameEditor *editor = renameEditor())
+        editor->leave();
+}
+
+void PaneWidget::startRename()
+{
+    if (!shownFolder().isEmpty() && currentView()->currentIndex().isValid())
+        startRenameAt(currentView()->currentIndex());
+}
+
+void PaneWidget::startRenameAt(const QModelIndex &index)
+{
+    finishRename();
+    m_slowClickTimer.stop();
+    const QString folder = shownFolder();
+    if (folder.isEmpty() || !index.isValid())
+        return;
+    const QString name = index.data(core::FileListModel::FullNameRole).toString();
+    const QString path = QDir(folder).filePath(name);
+    m_renamesNewFolder = path == m_newFolder;
+    m_newFolder.clear();
+    m_renameFolder = folder;
+    const bool icons = currentView() == m_iconView;
+    QAbstractItemView *view = currentView();
+    view->scrollTo(index.siblingAtColumn(icons ? m_iconView->modelColumn() : 0));
+    m_renameEditor = new RenameEditor(
+        view, index.siblingAtColumn(icons ? m_iconView->modelColumn() : 0), name,
+        index.data(core::FileListModel::IsFolderRole).toBool(), icons,
+        [this, icons](const QModelIndex &item) {
+            return icons ? m_iconView->nameTextRect(item) : m_listView->nameTextRect(item);
+        },
+        [this, path](const QString &text) {
+            return FileActionTexts::nameProblem(m_actions.checkName(path, text));
+        });
+    m_renameEditor->setAccessibleName(fileActionName(FileAction::Rename));
+    connect(m_renameEditor, &RenameEditor::submitted, this, [this](const QString &text) { renameTo(text, false); });
+    connect(m_renameEditor, &RenameEditor::left, this, [this](const QString &text) { renameTo(text, true); });
+}
+
+void PaneWidget::renameTo(const QString &name, bool leaving)
+{
+    RenameEditor *editor = renameEditor();
+    if (!editor)
+        return;
+    const QString old = editor->originalName();
+    if (name == old) {
+        editor->finish();
+        return;
+    }
+    const QString path = QDir(m_renameFolder).filePath(old);
+    if (leaving)
+        editor->finish(); // whatever comes: the user is elsewhere already
+    const core::FileActionResult result = m_actions.rename(path, name);
+    if (!result.ok) {
+        const QString reason = FileActionTexts::renameReason(old, result);
+        if (leaving)
+            emit notice(FileActionTexts::notRenamed(reason), true);
+        else
+            editor->showError(reason);
+        return;
+    }
+    if (!leaving) {
+        editor->finish();
+        selectNamesWhenShown({name}); // it may have another place in the list now
+    }
+    emit notice(m_renamesNewFolder ? FileActionTexts::folderCreated(name) : FileActionTexts::renamed(old, name), false);
+}
+
+void PaneWidget::createFolder()
+{
+    const QString folder = shownFolder();
+    if (folder.isEmpty())
+        return;
+    const core::FileActionResult result = m_actions.createFolder(folder, FileActionTexts::newFolderName());
+    if (!result.ok) {
+        emit notice(FileActionTexts::folderNotCreated(folder, result), true);
+        return;
+    }
+    currentView()->setFocus();
+    const QString name = QFileInfo(result.path).fileName();
+    m_newFolder = QDir(folder).filePath(name);
+    emit notice(FileActionTexts::folderCreated(name), false);
+    selectNamesWhenShown({name});
+}
+
+// A slow second click on the name of the selected item starts the rename: the item was the
+// selected one before the press, the list had the keyboard for longer than a double-click, the
+// button went up where it went down, and no second click followed in the double-click time.
+void PaneWidget::followSlowClick(QObject *watched, QEvent *event)
+{
+    QAbstractItemView *view = currentView();
+    if (event->type() == QEvent::FocusIn && watched == view)
+        m_listFocusClock.start();
+    if (event->type() == QEvent::MouseButtonRelease) {
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (watched == view->viewport() && m_slowClick.isValid() && mouse->button() == Qt::LeftButton
+            && (mouse->position().toPoint() - m_slowClickPosition).manhattanLength()
+                   < QApplication::startDragDistance())
+            m_slowClickTimer.start(QApplication::doubleClickInterval());
+        return;
+    }
+    if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonDblClick
+        && event->type() != QEvent::KeyPress && event->type() != QEvent::FocusOut && event->type() != QEvent::Wheel)
+        return;
+    m_slowClickTimer.stop(); // the user does something else
+    m_slowClick = QPersistentModelIndex();
+    if (event->type() != QEvent::MouseButtonPress || watched != view->viewport() || shownFolder().isEmpty())
+        return;
+    const auto *mouse = static_cast<QMouseEvent *>(event);
+    const QPoint position = mouse->position().toPoint();
+    const QModelIndex index = view->indexAt(position);
+    if (mouse->button() != Qt::LeftButton || mouse->modifiers() != Qt::NoModifier || !index.isValid()
+        || index.row() != view->currentIndex().row() || !view->selectionModel()->isSelected(view->currentIndex())
+        || !m_listFocusClock.isValid() || m_listFocusClock.elapsed() < QApplication::doubleClickInterval())
+        return;
+    const QRect name = view == m_iconView ? m_iconView->nameTextRect(index) : m_listView->nameTextRect(index);
+    if (!name.contains(position))
+        return;
+    m_slowClick = index;
+    m_slowClickPosition = position;
 }
 
 bool PaneWidget::isActive() const
@@ -832,6 +979,7 @@ bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)
         m_state.setActivePane(m_side);
+    followSlowClick(watched, event);
     if (watched == m_address) {
         // The list under the field while typing: ↓ ↑ PgUp PgDn, Enter on a selected row, and
         // Esc (closes the list first; a second Esc leaves edit mode) go to it.

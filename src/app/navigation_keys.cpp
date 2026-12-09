@@ -1,5 +1,6 @@
 #include "navigation_keys.h"
 
+#include <QCoreApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
 
@@ -137,6 +138,46 @@ QString tabShortcutText(TabAction action)
     for (const TabKeyBinding &binding : tabKeyBindings()) {
         if (binding.action == action)
             return QKeySequence(binding.modifiers | binding.key).toString(QKeySequence::NativeText);
+    }
+    return {};
+}
+
+const QList<FileKeyBinding> &fileKeyBindings()
+{
+    // N: see tabKeyBindings(). The other keys do not depend on the layout.
+    static const QList<FileKeyBinding> bindings{
+        {FileAction::Delete, Qt::NoModifier, Qt::Key_Delete, {}},
+        {FileAction::DeleteForGood, Qt::ShiftModifier, Qt::Key_Delete, {}},
+        {FileAction::Rename, Qt::NoModifier, Qt::Key_F2, {}},
+        {FileAction::NewFolder, Qt::NoModifier, Qt::Key_F7, {}},
+        {FileAction::NewFolder, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_N, {0x4E, 0x2D, 57}},
+    };
+    return bindings;
+}
+
+std::optional<FileAction> fileActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    for (const FileKeyBinding &binding : fileKeyBindings()) {
+        if (modifiers != binding.modifiers)
+            continue;
+        if (event.key() == binding.key || samePhysicalKey(binding.physical, event))
+            return binding.action;
+    }
+    return std::nullopt;
+}
+
+QString fileActionName(FileAction action)
+{
+    switch (action) {
+    case FileAction::Delete:
+        return QCoreApplication::translate("duo::app::FileAction", "Delete");
+    case FileAction::DeleteForGood:
+        return QCoreApplication::translate("duo::app::FileAction", "Delete for good");
+    case FileAction::Rename:
+        return QCoreApplication::translate("duo::app::FileAction", "Rename");
+    case FileAction::NewFolder:
+        return QCoreApplication::translate("duo::app::FileAction", "Create a folder");
     }
     return {};
 }

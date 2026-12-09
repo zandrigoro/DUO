@@ -1,5 +1,6 @@
 #include "main_window.h"
 
+#include <QAbstractItemView>
 #include <QActionGroup>
 #include <QApplication>
 #include <QKeyEvent>
@@ -36,6 +37,8 @@ namespace duo::app {
 namespace {
 
 constexpr int kHistoryOffNoticeMs = 5000;
+constexpr int kDoneNoticeMs = 5000;    // what was renamed or created
+constexpr int kNotDoneNoticeMs = 15000; // why something was not
 
 } // namespace
 
@@ -43,7 +46,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
                        core::PaneList &leftList, core::PaneList &rightList,
                        core::PaneTree &leftTree, core::PaneTree &rightTree,
                        core::HistoryStore &history, core::TransferQueue &transfers,
-                       QWidget *parent)
+                       core::FileActions &actions, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
@@ -53,6 +56,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_rightTree(rightTree)
     , m_history(history)
     , m_transfers(transfers)
+    , m_actions(actions)
 {
     setWindowTitle(tr("DUO"));
 
@@ -97,13 +101,31 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         || QApplication::activeModalWidget())
         return QMainWindow::eventFilter(watched, event);
     const auto *key = static_cast<QKeyEvent *>(event);
+    // An open rename ends first, as with a click elsewhere: the command finds the new name.
+    const auto finishRename = [this] {
+        m_left->finishRename();
+        m_right->finishRename();
+    };
     if (const auto transfer = transferActionFor(*key)) {
+        finishRename();
         runTransfer(*transfer);
         return true;
+    }
+    if (const auto file = fileActionFor(*key)) {
+        // Delete and F2 belong to the list that has the keyboard, not to a text field or a tree.
+        const bool inList = widget == m_left->currentView() || widget == m_right->currentView();
+        if (inList || *file == FileAction::NewFolder) {
+            if (!key->isAutoRepeat()) { // a key held down deletes once, makes one folder
+                finishRename();
+                runFileAction(*file);
+            }
+            return true;
+        }
     }
     const auto action = tabActionFor(*key);
     if (!action)
         return QMainWindow::eventFilter(watched, event);
+    finishRename();
     pane(m_state.activePane())->runTabAction(*action);
     return true;
 }
@@ -189,6 +211,12 @@ QMenu *MainWindow::createSettingsMenu(QWidget *parent)
             showNotice(tr("History cleared and no longer saved"), kHistoryOffNoticeMs);
     });
 
+    // Brings back the questions turned off with "Do not ask again" (task 022).
+    m_askBeforeDelete = menu->addAction(tr("Ask before deleting for good"));
+    m_askBeforeDelete->setCheckable(true);
+    connect(m_askBeforeDelete, &QAction::triggered, this,
+            [this](bool ask) { m_actions.setAsks(ask, ask); });
+
     connect(menu, &QMenu::aboutToShow, this, &MainWindow::syncSettingsMenu);
     return menu;
 }
@@ -210,8 +238,13 @@ QWidget *MainWindow::createPanes()
     m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
     m_panesLayout->setContentsMargins(4, 4, 4, 4);
     m_panesLayout->setSpacing(4);
-    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, panes);
-    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, panes);
+    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, m_actions, panes);
+    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, panes);
+    for (PaneWidget *shown : {m_left, m_right}) {
+        connect(shown, &PaneWidget::notice, this, [this](const QString &text, bool bad) {
+            showNotice(text, bad ? kNotDoneNoticeMs : kDoneNoticeMs, bad);
+        });
+    }
     m_panesLayout->addWidget(m_left, 1);
     m_panesLayout->addWidget(m_right, 1);
     return panes;
@@ -282,6 +315,46 @@ void MainWindow::runTransfer(TransferAction action)
         showNotice(copy ? tr("This copy is already in the queue")
                         : tr("This move is already in the queue"),
                    kNoTargetNoticeMs);
+}
+
+void MainWindow::runFileAction(FileAction action)
+{
+    switch (action) {
+    case FileAction::Delete:
+    case FileAction::DeleteForGood:
+        deleteSelected(action == FileAction::DeleteForGood);
+        break;
+    case FileAction::Rename:
+        pane(m_state.activePane())->startRename();
+        break;
+    case FileAction::NewFolder:
+        pane(m_state.activePane())->createFolder();
+        break;
+    }
+}
+
+void MainWindow::deleteSelected(bool forGood)
+{
+    const PaneWidget *from = pane(m_state.activePane());
+    const core::DeleteRequest request =
+        m_actions.prepareDelete(from->shownFolder(), from->selectedNames(), forGood);
+    if (request.isEmpty())
+        return;
+    if (!request.ask) {
+        startDelete(request, false);
+        return;
+    }
+    m_deleteQuestion = new DeleteQuestion(request, this);
+    m_deleteQuestion->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_deleteQuestion, &QDialog::accepted, this,
+            [this, request] { startDelete(request, m_deleteQuestion->doNotAskAgain()); });
+    m_deleteQuestion->open();
+}
+
+void MainWindow::startDelete(const core::DeleteRequest &request, bool doNotAskAgain)
+{
+    if (m_actions.startDelete(request, doNotAskAgain) == 0)
+        showNotice(tr("This is already being deleted"), kDoneNoticeMs);
 }
 
 void MainWindow::transfersPanelHiddenByUser()
@@ -382,9 +455,9 @@ bool MainWindow::confirmCloseWithTransfers()
     return true;
 }
 
-void MainWindow::showNotice(const QString &text, int ms)
+void MainWindow::showNotice(const QString &text, int ms, bool bad)
 {
-    m_message->showNotice(text, ms);
+    m_message->showNotice(text, ms, bad);
 }
 
 core::WindowGeometry MainWindow::currentGeometry() const
@@ -497,6 +570,7 @@ void MainWindow::syncSettingsMenu()
     m_themeDark->setChecked(theme == core::ThemeChoice::Dark);
     m_showHidden->setChecked(m_listSettings.showHidden());
     m_saveHistory->setChecked(m_history.savingEnabled());
+    m_askBeforeDelete->setChecked(m_actions.asksWithoutTrash() && m_actions.asksForGood());
 }
 
 } // namespace duo::app

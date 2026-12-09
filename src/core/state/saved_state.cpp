@@ -157,6 +157,8 @@ QJsonObject toJson(const SavedState &state)
          QJsonObject{
              {QLatin1StringView("showHidden"), state.showHidden},
              {QLatin1StringView("saveHistory"), state.saveHistory},
+             {QLatin1StringView("askDeleteWithoutTrash"), state.askDeleteWithoutTrash},
+             {QLatin1StringView("askDeleteForGood"), state.askDeleteForGood},
          }},
     };
     if (state.window) {
@@ -226,6 +228,10 @@ SavedState savedStateFromJson(const QJsonObject &o, const SavedState &defaults,
         boolOr(settings, QLatin1StringView("showHidden"), defaults.showHidden);
     state.saveHistory =
         boolOr(settings, QLatin1StringView("saveHistory"), defaults.saveHistory);
+    state.askDeleteWithoutTrash =
+        boolOr(settings, QLatin1StringView("askDeleteWithoutTrash"), defaults.askDeleteWithoutTrash);
+    state.askDeleteForGood =
+        boolOr(settings, QLatin1StringView("askDeleteForGood"), defaults.askDeleteForGood);
     if (!state.saveHistory) {
         // Not kept while history is not saved (a file edited by hand).
         state.workspace.left.closedTabs.clear();
