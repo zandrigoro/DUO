@@ -23,8 +23,7 @@ For F6 nothing changes (it is refused with the reason). For several selected ite
    copied. Should be: the 8 are copied, the one is a result group with its reason:
    "Скопійовано 8 з 9 · папку «3-Заміна і Кошик» не можна скопіювати в саму себе". The whole task is refused
    only when no item can be copied. Same for F6.
-3. **Dismiss is an icon, not the word "Закрити"** (pending the author's OK; do it unless the task file says
-   otherwise when you start): a small × right after the message text in the status bar, and next to
+3. **Dismiss is an icon, not the word "Закрити"** (author agreed 2026-12-10): a small × right after the message text in the status bar, and next to
    "Повторити" in a failed panel row; tooltip "Прибрати повідомлення" / "Прибрати з панелі". Same hover look
    as the panel toggle.
 
