@@ -65,7 +65,7 @@ class ShotsFileSystem : public core::platform::LocalTransferFileSystem
 {
 public:
     ShotsFileSystem()
-        : LocalTransferFileSystem(256 * 1024)
+        : LocalTransferFileSystem(256 * 1024, false)
         , m_trash(qEnvironmentVariable("DUO_TRANSFER_SHOTS_DATA") + QStringLiteral("/_trash"))
     {
     }

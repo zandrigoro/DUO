@@ -14,8 +14,13 @@
 #include <windows.h>
 #include <winioctl.h>
 
+#include <winternl.h> // NTSTATUS, for cfapi.h
+
+#include <cfapi.h>
+
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -41,6 +46,7 @@ constexpr DWORD kCopiedAttributes =
 struct CopyProgress
 {
     const CopyBlockCallback *onBlock = nullptr;
+    bool downloaded = false; // its bytes were reported as they came: here only pause and cancel
     qint64 reported = 0;
     bool created = false;
     bool cancelled = false;
@@ -56,7 +62,7 @@ DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER transferred, LARGE_INTE
     if (delta <= 0)
         return PROGRESS_CONTINUE;
     progress->reported = now;
-    if (*progress->onBlock && !(*progress->onBlock)(delta)) {
+    if (*progress->onBlock && !(*progress->onBlock)(progress->downloaded ? 0 : delta)) {
         progress->cancelled = true;
         return PROGRESS_CANCEL;
     }
@@ -74,10 +80,88 @@ bool canOpenForReading(const std::wstring &path)
     return true;
 }
 
+// The Cloud Files API, loaded when it is needed: DUO starts without it.
+template<typename Function>
+Function cloudFunction(const char *name)
+{
+    static const HMODULE library = LoadLibraryExW(L"cldapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    return library ? reinterpret_cast<Function>(reinterpret_cast<void *>(GetProcAddress(library, name))) : nullptr;
+}
+
+// Gets the data of the cloud-only file `path` and calls `onBlock` with the bytes as they come, with
+// 0 while none do. ERROR_REQUEST_ABORTED: `onBlock` stopped it. ERROR_NOT_A_CLOUD_FILE: the data is
+// somewhere else (an archive on tape); reading gets it.
+// Not by reading: with the settings of OneDrive already opening the file for that waits for the
+// whole of it, and nothing cancels such a wait before Windows gives up after a minute.
+DWORD download(const std::wstring &path, qint64 size, const CopyBlockCallback &onBlock)
+{
+    static const auto hydrate = cloudFunction<decltype(&CfHydratePlaceholder)>("CfHydratePlaceholder");
+    if (!hydrate)
+        return ERROR_NOT_A_CLOUD_FILE;
+    const HANDLE file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                    FILE_FLAG_OVERLAPPED, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    OVERLAPPED waiting{};
+    waiting.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    LARGE_INTEGER wholeFile{};
+    wholeFile.QuadPart = -1;
+    const HRESULT started = hydrate(file, LARGE_INTEGER{}, wholeFile, CF_HYDRATE_FLAG_NONE, &waiting);
+    DWORD error = FAILED(started) ? static_cast<DWORD>(HRESULT_CODE(started)) : ERROR_SUCCESS;
+    qint64 reported = 0;
+    if (error == ERROR_IO_PENDING) {
+        bool goOn = true;
+        while (goOn && WaitForSingleObject(waiting.hEvent, 100) == WAIT_TIMEOUT) {
+            FILE_STANDARD_INFO now{};
+            GetFileInformationByHandleEx(file, FileStandardInfo, &now, sizeof(now));
+            const qint64 here = std::clamp<qint64>(now.AllocationSize.QuadPart, reported, size);
+            goOn = !onBlock || onBlock(here - reported);
+            reported = here;
+        }
+        if (!goOn)
+            CancelIoEx(file, &waiting);
+        DWORD bytes = 0;
+        error = GetOverlappedResult(file, &waiting, &bytes, TRUE) ? ERROR_SUCCESS : GetLastError();
+        if (!goOn)
+            error = ERROR_REQUEST_ABORTED;
+    }
+    CloseHandle(waiting.hEvent);
+    CloseHandle(file);
+    if (error == ERROR_SUCCESS && onBlock && !onBlock(size - reported))
+        error = ERROR_REQUEST_ABORTED;
+    return error;
+}
+
+bool isCloudOnlyWith(DWORD attributes)
+{
+    constexpr DWORD kElsewhere =
+        FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE;
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)
+           && (attributes & kElsewhere);
+}
+
 } // namespace
 
-std::optional<CopyResult> copyFileNative(const QString &source, const QString &target,
-                                         const CopyBlockCallback &onBlock)
+bool isCloudOnly(const QString &path)
+{
+    return isCloudOnlyWith(GetFileAttributesW(windowsPath(path).c_str()));
+}
+
+QString cloudName(const QString &path)
+{
+    static const auto ask = cloudFunction<decltype(&CfGetSyncRootInfoByPath)>("CfGetSyncRootInfoByPath");
+    CF_SYNC_ROOT_PROVIDER_INFO info{};
+    DWORD bytes = 0;
+    if (!ask || FAILED(ask(windowsPath(path).c_str(), CF_SYNC_ROOT_INFO_PROVIDER, &info, sizeof(info), &bytes)))
+        return {};
+    info.ProviderName[std::size(info.ProviderName) - 1] = L'\0';
+    // "OneDrive - Personal", "OneDrive - <company>"
+    return QString::fromWCharArray(info.ProviderName).section(QLatin1String(" - "), 0, 0).trimmed();
+}
+
+CopyResult copyFile(const QString &source, const QString &target, const CopyBlockCallback &onBlock,
+                    const CopyOptions &)
 {
     const std::wstring from = windowsPath(source);
     const std::wstring to = windowsPath(target);
@@ -92,6 +176,19 @@ std::optional<CopyResult> copyFileNative(const QString &source, const QString &t
 
     CopyProgress progress;
     progress.onBlock = &onBlock;
+    if (isCloudOnlyWith(data.dwFileAttributes)) {
+        const DWORD error = download(from, result.sourceBytes, onBlock);
+        if (error == ERROR_REQUEST_ABORTED) {
+            result.status = CopyStatus::Cancelled;
+            return result;
+        }
+        if (error != ERROR_SUCCESS && error != ERROR_NOT_A_CLOUD_FILE) {
+            result.status = CopyStatus::ReadFailed;
+            result.detail = qt_error_string(static_cast<int>(error));
+            return result;
+        }
+        progress.downloaded = error == ERROR_SUCCESS;
+    }
     BOOL cancelFlag = FALSE;
     // COPY_FILE_FAIL_IF_EXISTS: the temporary name is new; never replace anything here.
     const BOOL ok = CopyFileExW(from.c_str(), to.c_str(), copyProgress, &progress, &cancelFlag,

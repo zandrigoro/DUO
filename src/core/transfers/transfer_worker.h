@@ -45,7 +45,9 @@ struct TransferShared
     qint64 leftInSource = 0;
     qint64 sameObject = 0;
     QString currentFile;
+    std::optional<QString> downloadsFrom; // TransferTaskInfo::downloadsFrom
     QList<TransferFailure> failures;
+    QList<TransferItem> toRetry; // when finished: the objects of the failures, each once
     std::optional<TransferQuestion> question; // until answered (or the task ends)
     std::optional<TrashQuestion> trashQuestion; // until the user agrees (the queue clears it)
     std::optional<TransferProblem> problem;
@@ -63,6 +65,20 @@ struct TransferShared
 
     // Worker: waits while the task is paused. False when it is cancelled.
     bool checkpoint();
+};
+
+// The objects of `failures`, each once.
+QList<TransferItem> itemsToRetry(const QList<TransferFailure> &failures);
+
+// Where a file comes from when it has to be downloaded (task 029).
+class Clouds
+{
+public:
+    // TransferTaskInfo::downloadsFrom while `file` is copied.
+    std::optional<QString> downloadsFrom(platform::TransferFileSystem &fs, const QFileInfo &file);
+
+private:
+    QHash<QString, QString> m_names; // by folder
 };
 
 // Runs one task on its own thread (docs/design/transfer-conflicts.md): counts and classifies
@@ -241,7 +257,7 @@ private:
     void addTotal(qint64 files, qint64 bytes);
     void bump(qint64 TransferShared::*counter, qint64 by = 1);
     void published(const QString &name, int depth);
-    void setCurrent(const QString &path);
+    void setCurrent(const QString &path, const std::optional<QString> &downloadsFrom = {});
 
     std::shared_ptr<TransferShared> m_shared;
     std::shared_ptr<platform::TransferFileSystem> m_fs;
@@ -281,6 +297,7 @@ private:
     QHash<std::pair<QString, QString>, Volumes> m_folderVolumes;
     QHash<std::pair<QString, QString>, bool> m_sameFolders;
     QHash<QString, QString> m_volumeIds;
+    Clouds m_clouds;
 };
 
 } // namespace duo::core::transfers_detail

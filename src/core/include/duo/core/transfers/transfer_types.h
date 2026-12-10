@@ -314,6 +314,8 @@ struct TransferTaskInfo
     // counting ends only what was chosen; a folder a move renames whole is not looked into.
     qint64 folderCount = 0;
     qint64 fileCount = 0;
+    // False: very many objects that nobody has looked at yet; fileCount is all of them (task 029).
+    bool kindsKnown = true;
     // Queued, because a started task works in the same folders.
     bool waitsForFolders = false;
 
@@ -339,6 +341,9 @@ struct TransferTaskInfo
     double bytesPerSecond = 0;           // smoothed
     std::optional<qint64> secondsLeft;   // after kTimeLeftAfterMs of running
     QString currentFile;                 // the source being copied
+    // currentFile is only in the cloud, so copying it downloads it: from where ("OneDrive"; an
+    // empty name: unknown). Nothing: it is on this computer (task 029).
+    std::optional<QString> downloadsFrom;
 
     QList<TransferFailure> failures;
     // The one question, from the end of the counting until it is answered: the task goes on

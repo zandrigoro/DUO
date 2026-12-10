@@ -1,5 +1,7 @@
 #include "transfer_os.h"
 
+#include "duo/core/platform/shortcut_file.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,9 +15,19 @@
 #include <unistd.h>
 
 #if defined(__APPLE__)
+#include <copyfile.h>
 #include <sys/mount.h>
 #include <sys/param.h>
 #endif
+
+namespace duo::core::platform {
+
+std::optional<ShortcutFile> shortcutFile(const QString &)
+{
+    return std::nullopt; // ".lnk" is a name like any other here
+}
+
+} // namespace duo::core::platform
 
 namespace duo::core::platform::transfer_os {
 
@@ -52,17 +64,16 @@ bool renameExclusive(const QByteArray &from, const QByteArray &to)
 
 } // namespace
 
-std::optional<CopyResult> copyFileNative(const QString &, const QString &,
-                                         const CopyBlockCallback &)
-{
-    return std::nullopt;
-}
-
 void copyAttributes(const QString &source, const QString &target)
 {
     struct stat from{};
     if (::lstat(QFile::encodeName(source).constData(), &from) != 0)
         return;
+#if defined(__APPLE__)
+    // The tags and comments of a folder; not its access list: that of "Documents" forbids to delete it.
+    ::copyfile(QFile::encodeName(source).constData(), QFile::encodeName(target).constData(), nullptr,
+               COPYFILE_XATTR | COPYFILE_NOFOLLOW);
+#endif
     ::chmod(QFile::encodeName(target).constData(), from.st_mode & 07777);
 }
 

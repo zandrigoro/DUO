@@ -8,11 +8,13 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QThreadPool>
 
 #include "duo/core/platform/path_case.h"
 
 #include <algorithm>
 #include <thread>
+#include <utility>
 
 namespace duo::core {
 
@@ -58,6 +60,7 @@ struct TransferTask
 {
     TransferTaskInfo info;
     std::shared_ptr<TransferShared> shared; // while a worker runs or ran
+    QList<TransferItem> toRetry; // when finished: the objects that failed, each once
     std::thread thread;
     // The folders of the sources and the target with links, junctions, alias drives and letter
     // case resolved, so the same folder under two paths is one folder here (020-fix-9).
@@ -105,6 +108,7 @@ bool pull(TransferTask &task)
     info.leftInSource = shared.leftInSource;
     info.sameObject = shared.sameObject;
     info.currentFile = shared.currentFile;
+    info.downloadsFrom = shared.downloadsFrom;
     info.failures = shared.failures;
     info.question = shared.question;
     info.trashQuestion = shared.trashQuestion;
@@ -116,10 +120,12 @@ bool pull(TransferTask &task)
     if (shared.finished) {
         info.journal = shared.journal;
         info.left = shared.left;
+        task.toRetry = shared.toRetry;
     }
     if (!shared.counting) { // until then: what was chosen
         info.folderCount = shared.folderCount;
         info.fileCount = shared.fileCount;
+        info.kindsKnown = true;
     }
     // The names behind "Подробиці" only once the task is over; until then the counts.
     for (size_t g = 0; g < info.groups.size(); ++g) {
@@ -178,41 +184,40 @@ QList<TransferItem> itemsInto(const QStringList &sources, const QString &folder)
     return items;
 }
 
+// `folders`: how many of the items are folders, when it is known.
 void resetForRun(TransferTask &task, QList<TransferItem> items, std::optional<qint64> folders = {})
 {
-    TransferTaskInfo &info = task.info;
-    info.finishedOrder = 0;
+    // Looked at here, on the window's thread; more of them would stop it (task 029).
+    constexpr qsizetype kMostLookedAt = 100;
+
+    TransferTaskInfo info;
+    info.id = task.info.id;
+    info.kind = task.info.kind;
+    info.targetFolder = task.info.targetFolder;
+    info.forGood = task.info.forGood;
+    info.step = task.info.step;
     info.items = std::move(items);
-    info.folderCount = folders ? *folders
-                               : std::count_if(info.items.cbegin(), info.items.cend(), [](const TransferItem &item) {
-                                     return transfers_detail::isRealFolder(QFileInfo(item.source));
-                                 });
-    info.fileCount = info.items.size() - info.folderCount;
     if (info.takesStep()) {
         info.folderCount = info.step.folders();
         info.fileCount = info.step.files();
+    } else {
+        info.kindsKnown = folders || info.items.size() <= kMostLookedAt;
+        if (folders)
+            info.folderCount = *folders;
+        else if (info.kindsKnown)
+            info.folderCount = std::count_if(info.items.cbegin(), info.items.cend(), [](const TransferItem &item) {
+                return transfers_detail::isRealFolder(QFileInfo(item.source));
+            });
+        info.fileCount = info.items.size() - info.folderCount;
     }
-    info.waitsForFolders = false;
-    info.state = TransferState::Queued;
-    info.counting = true;
-    info.countsObjects = false;
-    info.totalFiles = info.totalBytes = info.doneFiles = info.doneBytes = info.copiedFiles = 0;
-    info.alreadyThere = info.savedAsNumbered = info.keptExisting = info.leftInSource = 0;
-    info.sameObject = info.copiedFolders = 0;
-    info.bytesPerSecond = 0;
-    info.secondsLeft.reset();
-    info.currentFile.clear();
-    info.failures.clear();
-    info.question.reset();
-    info.trashQuestion.reset();
-    info.problem.reset();
-    info.publishedNames.clear();
-    info.totalObjects = 0;
-    info.groups = {};
-    info.separateFolders.clear();
-    info.numberedNames.clear();
-    info.journal.clear();
-    info.left.clear();
+    // The lists of the last run may be long: they are freed on another thread.
+    if (task.shared) {
+        auto last = std::make_shared<std::pair<TransferTaskInfo, std::shared_ptr<TransferShared>>>(
+            std::move(task.info), std::move(task.shared));
+        QThreadPool::globalInstance()->start([last = std::move(last)]() mutable { last.reset(); });
+    }
+    task.info = std::move(info);
+    task.toRetry.clear();
     task.shared.reset();
     task.lastBytes = 0;
     task.runningMs = 0;
@@ -495,12 +500,7 @@ void TransferQueue::retryFailed(quint64 id)
     if (!task || task->thread.joinable() || task->info.failures.isEmpty()
         || (task->info.state != TransferState::Done && task->info.state != TransferState::Cancelled))
         return;
-    QList<TransferItem> items;
-    for (const TransferFailure &failure : std::as_const(task->info.failures)) {
-        if (!items.contains(failure.item))
-            items.append(failure.item);
-    }
-    resetForRun(*task, std::move(items));
+    resetForRun(*task, std::exchange(task->toRetry, {}));
     m_dirty = true;
     m_waitingOutdated = true;
     startNext();

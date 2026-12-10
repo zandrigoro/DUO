@@ -41,7 +41,8 @@ class FakeFileSystem : public LocalTransferFileSystem
 {
 public:
     // 1 MB blocks, about the chunk size of the Windows copy call, so both paths stop alike.
-    FakeFileSystem() : LocalTransferFileSystem(1024 * 1024) {}
+    // Never shared data, which would come as one block.
+    FakeFileSystem() : LocalTransferFileSystem(1024 * 1024, false) {}
 
     QString volumeId(const QString &path) override
     {
