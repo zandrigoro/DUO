@@ -1160,6 +1160,18 @@ private slots:
         request.hasRest = true;
         QCOMPARE(question(2, 1), QStringLiteral("1 папка, 2 файли не вміщаються в Кошик і буде <b>видалено назавжди</b>. "
                                                 "Решта потрапить у Кошик."));
+        request.tooLong = true;
+        request.hasRest = false;
+        QCOMPARE(question(5, 0), QStringLiteral("5 файлів не вміщаються в Кошик або мають задовгий для нього шлях і буде "
+                                                "<b>видалено назавжди</b>."));
+        request.tooLarge = false;
+        QCOMPARE(question(5, 0),
+                 QStringLiteral("5 файлів мають задовгий шлях для Кошика і буде <b>видалено назавжди</b>."));
+        request.paths = {QStringLiteral("C:/звіт.txt")};
+        QCOMPARE(question(1, 0),
+                 QStringLiteral("Файл «звіт.txt» має задовгий шлях для Кошика і буде <b>видалено назавжди</b>."));
+        request.tooLong = false;
+        request.tooLarge = true;
         request.paths = {QStringLiteral("C:/фільм.mkv")};
         request.hasRest = false;
         QCOMPARE(question(1, 0),
@@ -1188,6 +1200,8 @@ private slots:
         QCOMPARE(TransferTexts::error(failure.kind), QStringLiteral("Назва недопустима на цьому диску"));
         failure.kind = TransferErrorKind::TooLargeForTrash;
         QCOMPARE(TransferTexts::shortReason(failure), QStringLiteral("не вміщається в Кошик"));
+        failure.kind = TransferErrorKind::PathTooLongForTrash;
+        QCOMPARE(TransferTexts::shortReason(failure), QStringLiteral("шлях задовгий для Кошика"));
         failure.kind = TransferErrorKind::CannotWrite;
         failure.leftOver = QStringLiteral("E:/Фото/1.jpg.duo-0123abcd.tmp");
         QCOMPARE(TransferTexts::shortReason(failure),

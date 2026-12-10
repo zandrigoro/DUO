@@ -8,6 +8,7 @@ function(duo_add_test name)
     # the totals (the plain text logger of Qt 6.12 prints nothing on Windows here).
     add_test(NAME ${name} COMMAND ${name} -o -,tap)
     if(WIN32)
+        target_sources(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src/app/duo.manifest) # as DUO itself
         # Let the test find the Qt DLLs without copying them.
         set_tests_properties(${name} PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

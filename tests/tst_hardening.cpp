@@ -40,6 +40,7 @@ class FakeFileSystem : public LocalTransferFileSystem
 public:
     bool hasTrash(const QString &) override { return true; }
     std::optional<qint64> trashLimit(const QString &) override { return limit; }
+    bool trashTakesPath(const QString &path) override { return path.size() <= longestForTrash; }
     bool moveToTrash(const QString &path, QString *detail, QString *where) override
     {
         const QString to = QDir(trashFolder).filePath(QString::number(trashed++));
@@ -104,6 +105,7 @@ public:
     QString unplugAs;
     bool keepsTemporary = false; // an unfinished copy can neither get its name nor go
     std::optional<qint64> limit;
+    qsizetype longestForTrash = 100000;
     std::optional<qint64> free;
     std::optional<NameRules> rules;
     qint64 cluster = 0;
@@ -206,12 +208,6 @@ private slots:
         QVERIFY(!set.touches(PathSet()));
         QVERIFY(!PathSet().touches(QStringLiteral("/d")));
 
-        // A root is an object too (a step of the history in "C:/").
-        for (const char *root : {"/", "C:/"}) {
-            QVERIFY(other(root).holds(QString::fromLatin1(root) + QStringLiteral("a/b")));
-            QVERIFY(other(root).holds(QString::fromLatin1(root)));
-        }
-        QVERIFY(!other("C:/").touches(QStringLiteral("D:/a")));
 
         const PathSet oneFolder =
             PathSet::ofFolder(QStringLiteral("/d"), {QStringLiteral("/d/two"), QStringLiteral("/d/one")});
@@ -229,6 +225,40 @@ private slots:
         both.add(other("/e/x/three"));
         QVERIFY(both.sameAs(set));
         QVERIFY(both.holds(QStringLiteral("/d/two")));
+    }
+
+    // A root is an object too (a step of the history in it).
+    void pathSetOfARoot_data()
+    {
+        QTest::addColumn<QString>("root");
+        QTest::newRow("/") << QStringLiteral("/");
+        if (isWindows()) // elsewhere "C:/" is no root but a folder "C:" in the current one
+            QTest::newRow("C:/") << QStringLiteral("C:/");
+    }
+    void pathSetOfARoot()
+    {
+        QFETCH(QString, root);
+        const PathSet set(QStringList{root});
+        QVERIFY2(set.holds(root), qPrintable(root));
+        QVERIFY2(set.holds(root + QStringLiteral("a")), qPrintable(root));
+        QVERIFY2(set.holds(root + QStringLiteral("a/b")), qPrintable(root));
+        const PathSet inRoot(QStringList{root + QStringLiteral("a")});
+        QVERIFY2(inRoot.holds(root + QStringLiteral("a/b")), qPrintable(root));
+        QVERIFY2(inRoot.touches(root) && inRoot.touches(set) && set.touches(inRoot), qPrintable(root));
+        QVERIFY2(!inRoot.holds(root + QStringLiteral("b")), qPrintable(root));
+        if (isWindows())
+            QVERIFY2(!PathSet(QStringList{QStringLiteral("C:/")}).touches(QStringLiteral("D:/a")), "D:/");
+    }
+
+    // Linux and macOS allow "Notes:", which is no disk.
+    void pathSetOfAFolderWithAColon()
+    {
+        const PathSet set(QStringList{QStringLiteral("/d/Notes:/one")});
+        QVERIFY(set.holds(QStringLiteral("/d/Notes:/one")));
+        QVERIFY(set.holds(QStringLiteral("/d/Notes:/one/deep")));
+        QVERIFY(!set.holds(QStringLiteral("/d/Notes:/two")));
+        QVERIFY(set.touches(QStringLiteral("/d/Notes:")));
+        QVERIFY(PathSet(QStringList{QStringLiteral("/d/Notes:")}).holds(QStringLiteral("/d/Notes:/one")));
     }
 
     // The window asks the disk about the folders, never about each of the objects.
@@ -493,28 +523,125 @@ private slots:
         QCOMPARE(readFile(in(deep, "folder/2.txt")), "two");
         QVERIFY(run(m_queue->addDelete(sources, true)));
         QCOMPARE(listed(deep), QStringList());
+    }
 
+    // The system's own Trash. The Recycle Bin takes a long path only by its 8.3 form, which many
+    // disks do not keep: then DUO asks, and nothing goes before the answer (028-fix-1).
+    void longPathToTheRealTrash()
+    {
         if (!qEnvironmentVariableIsSet("CI"))
-            return;
-        LocalTransferFileSystem real; // the system's own Trash
-        if (!real.hasTrash(deep))
-            return;
-        QVERIFY(writeFile(in(deep, "1.txt"), "one"));
-        QString detail;
-        QString where;
-        QVERIFY2(real.moveToTrash(in(deep, "1.txt"), &detail, &where), qPrintable(detail));
-        QCOMPARE(listed(deep), QStringList());
-        if (!where.isEmpty()) {
-            QVERIFY2(real.restoreFromTrash(where, in(deep, "1.txt"), &detail), qPrintable(detail));
-            QCOMPARE(readFile(in(deep, "1.txt")), "one");
+            QSKIP("puts objects into the real Trash: only on the CI machines");
+        auto fs = std::make_shared<LocalTransferFileSystem>();
+        if (!fs->hasTrash(m_root))
+            QSKIP("the disk of the temporary folder has no Trash here");
+        use(fs);
+        QString deep = at("a/top"); // a short path with a long one inside
+        while (deep.size() < 300)
+            deep += QLatin1Char('/') + QString(50, QLatin1Char('d'));
+        const QString inside = deep + QStringLiteral("/1.txt");
+        const QString alone = deep + QStringLiteral("/2.txt");
+        QVERIFY(writeFile(inside, "one"));
+        QVERIFY(writeFile(alone, "two"));
+        QVERIFY(writeFile(at("a/short.txt"), "short"));
+        const bool takes = fs->trashTakesPath(alone);
+        if (isWindows()) {
+            const QSettings system(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\FileSystem"),
+                                   QSettings::NativeFormat);
+            qInfo("LongPathsEnabled %s, disk %s, the Recycle Bin takes %d characters: %s",
+                  qPrintable(system.value(QStringLiteral("LongPathsEnabled"), QStringLiteral("not set")).toString()),
+                  qPrintable(QStorageInfo(m_root).rootPath()), int(alone.size()), takes ? "yes" : "no");
+        } else {
+            QVERIFY(takes);
         }
+
+        const auto remove = [this, takes](const QStringList &paths, qsizetype tooLong) {
+            const quint64 id = m_queue->addDelete(paths, false);
+            if (!takes) {
+                if (!QTest::qWaitFor([&] { return m_queue->task(id)->trashQuestion.has_value(); }, kWaitMs))
+                    qWarning("no question");
+                const TrashQuestion question = m_queue->task(id)->trashQuestion.value_or(TrashQuestion());
+                const bool right = question.tooLong && !question.tooLarge && question.paths.size() == tooLong;
+                for (const QString &path : paths) {
+                    if (!right || !QFileInfo::exists(path))
+                        qWarning("the question is wrong or came too late: %s", qPrintable(path));
+                }
+                m_queue->agreeToDelete(id);
+            }
+            return done(id);
+        };
+        // What says that it is in the Trash is there, and comes back by Ctrl+Z.
+        for (const QStringList &paths : {QStringList{alone}, QStringList{at("a/top"), at("a/short.txt")}}) {
+            const TransferTaskInfo task = remove(paths, 1);
+            QVERIFY2(task.failures.isEmpty(), qPrintable(task.failures.value(0).detail));
+            QCOMPARE(task.group(ResultGroup::DeletedForGood).objects(), takes ? 0 : 1);
+            QCOMPARE(task.group(ResultGroup::Done).objects(), paths.size() - (takes ? 0 : 1));
+            for (const QString &path : paths)
+                QVERIFY2(!QFileInfo::exists(path), qPrintable(path));
+            for (const DoneObject &object : task.journal) {
+                if (object.trashed.isEmpty())
+                    continue; // the system does not tell
+                QVERIFY2(QFileInfo::exists(object.trashed), qPrintable(object.trashed));
+                QString detail;
+                QVERIFY2(fs->restoreFromTrash(object.trashed, object.path, &detail), qPrintable(detail));
+                QVERIFY(QFileInfo::exists(object.path));
+            }
+        }
+    }
+
+    // The same question on every system, with a Trash that takes no long path.
+    void tooLongForTrash()
+    {
+        m_fs->limit = 1000;
+        m_fs->longestForTrash = at("a/a folder/inside").size();
+        QVERIFY(writeFile(at("a/a folder/inside")));
+        QVERIFY(writeFile(at("a/b folder/inside too")));
+        QVERIFY(writeFile(at("a/c folder/another folder/x")));
+        QVERIFY(writeFile(at("a/the file with the long name")));
+        const QStringList names = listed(at("a"));
+        const auto ask = [&] {
+            const quint64 id = m_actions->startDelete(m_actions->prepareDelete(at("a"), names, false));
+            return QTest::qWaitFor([&] { return m_queue->task(id)->trashQuestion.has_value(); }, kWaitMs) ? id : 0;
+        };
+        const quint64 refused = ask();
+        QVERIFY(refused != 0);
+        const DeleteRequest question = FileActions::questionFor(*m_queue->task(refused));
+        QVERIFY(question.tooLong && !question.tooLarge && question.hasRest);
+        QCOMPARE(question.paths.size(), 3);
+        m_queue->cancel(refused);
+        QCOMPARE(done(refused).state, TransferState::Cancelled);
+        QCOMPARE(listed(at("a")), names);
+
+        m_fs->limit = 5; // now one is too large as well
+        QVERIFY(writeFile(at("a/a folder/inside"), "123456"));
+        const quint64 agreed = ask();
+        QVERIFY(agreed != 0);
+        QVERIFY(m_queue->task(agreed)->trashQuestion->tooLarge && m_queue->task(agreed)->trashQuestion->tooLong);
+        QVERIFY(m_queue->agreeToDelete(agreed));
+        QVERIFY(done(agreed).failures.isEmpty());
+        QCOMPARE(listed(at("a")), QStringList());
+    }
+
+    // A file that would be replaced stays when the Trash does not take its path.
+    void replacedStaysWhenTooLong()
+    {
+        QVERIFY(writeFile(at("a/1"), "new"));
+        QVERIFY(writeFile(at("b/1"), "the old one"));
+        m_fs->longestForTrash = 1;
+        const quint64 id = m_queue->add(TransferKind::Copy, {at("a/1")}, at("b"));
+        QTRY_VERIFY_WITH_TIMEOUT(m_queue->task(id)->question, kWaitMs);
+        QVERIFY(m_queue->answer(id, ConflictAnswer::all(ConflictOutcome::Incoming)));
+        const TransferTaskInfo task = done(id);
+        QCOMPARE(task.failures.size(), 1);
+        QCOMPARE(task.failures.first().kind, Kind::PathTooLongForTrash);
+        QVERIFY(!task.canRetry());
+        QCOMPARE(readFile(at("b/1")), "the old one");
     }
 
     // The unfinished copy of a file with the longest name has a name the disk takes too.
     void longestName()
     {
         const bool bytes = isLinux();
-        const QString name = QString(bytes ? 127 : 255, QChar(0x0457)); // "ї": two bytes in UTF-8
+        const QString name = QString(bytes ? 127 : 255, QChar(0x0436)); // "ж": two bytes in UTF-8
         if (!writeFile(at("a/") + name, "long"))
             QSKIP("this disk does not take the name");
         const TransferTaskInfo task = done(m_queue->add(TransferKind::Copy, {at("a/") + name}, at("b")));
