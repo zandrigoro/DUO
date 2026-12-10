@@ -14,17 +14,17 @@ QString filterKey(const QString &text)
     return text.normalized(QString::NormalizationForm_C).toCaseFolded();
 }
 
-QString folderPathOf(const Tab &tab)
+} // namespace
+
+QString tabFolderPath(const Tab &tab)
 {
     const FolderTarget *folder = tab.target().as<FolderTarget>();
     return folder ? folder->path : QString();
 }
 
-} // namespace
-
 QString tabTitle(const Tab &tab)
 {
-    return folderTitle(folderPathOf(tab));
+    return folderTitle(tabFolderPath(tab));
 }
 
 QString folderTitle(const QString &path)
@@ -41,7 +41,7 @@ QString folderTitle(const QString &path)
 
 QString tabDisplayPath(const Tab &tab)
 {
-    return QDir::toNativeSeparators(folderPathOf(tab));
+    return QDir::toNativeSeparators(tabFolderPath(tab));
 }
 
 TabListModel::TabListModel(const WindowLayoutState &state, PaneSide side, QObject *parent)

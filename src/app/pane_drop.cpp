@@ -2,7 +2,7 @@
 
 #include <QAbstractItemView>
 #include <QDir>
-#include <QDropEvent>
+#include <QDrag>
 #include <QFileInfo>
 #include <QLocale>
 #include <QPainter>
@@ -10,50 +10,26 @@
 
 #include <algorithm>
 
-#include "drop_hint.h"
-#include "duo/core/platform/platform_os.h"
+#include "duo/core/tabs/tab_list.h"
 #include "file_list_view.h"
+#include "folder_tree_view.h"
 #include "icon_list_view.h"
 #include "list_icons.h"
-#include "system_drop.h"
+#include "segment_bar.h"
+#include "tab_bar.h"
 
 namespace duo::app {
 
-namespace {
-
-core::DropWish wishOf(const QDropEvent &event)
-{
-    const Qt::KeyboardModifiers keys = event.modifiers();
-    const Qt::DropActions offered = event.possibleActions();
-    core::DropWish wish;
-    if (core::platform::currentOs() == core::platform::PlatformOs::MacOS) {
-        // As in Finder: Option copies, Command (Qt's "Control") moves. The system offers only that one then.
-        wish.forceCopy = keys & Qt::AltModifier;
-        wish.forceMove = keys & (Qt::ControlModifier | Qt::ShiftModifier);
-    } else {
-        wish.forceCopy = keys & Qt::ControlModifier;
-        wish.forceMove = keys & Qt::ShiftModifier;
-    }
-    wish.mayCopy = offered & Qt::CopyAction;
-    wish.mayMove = offered & Qt::MoveAction;
-    return wish;
-}
-
-} // namespace
-
 PaneDrop::PaneDrop(core::PaneList &list, core::FileDrag &drag, FileListView &table, IconListView &icons,
                    QObject *parent)
-    : QObject(parent)
+    : DropTarget(drag, parent)
     , m_list(list)
     , m_drag(drag)
     , m_table(table)
     , m_icons(icons)
 {
-    for (QAbstractItemView *each : {static_cast<QAbstractItemView *>(&table),
-                                    static_cast<QAbstractItemView *>(&icons)}) {
-        each->viewport()->setAcceptDrops(true);
-        each->viewport()->installEventFilter(this);
-    }
+    watch(*table.viewport());
+    watch(*icons.viewport());
 }
 
 QAbstractItemView *PaneDrop::view() const
@@ -63,107 +39,137 @@ QAbstractItemView *PaneDrop::view() const
     return &m_table;
 }
 
-void PaneDrop::setDropRow(int row)
+void PaneDrop::mark(const QVariant &key)
 {
+    const int row = key.isValid() ? key.toInt() : -1;
     const bool icons = m_list.viewMode() == core::ViewMode::Icons;
     m_icons.setDropRow(icons ? row : -1);
     m_table.setDropRow(icons ? -1 : row);
 }
 
-PaneDrop::Place PaneDrop::placeFor(const QDropEvent &event)
+DropTarget::Spot PaneDrop::spotAt(QWidget &, const QPoint &position)
 {
-    Place place;
+    Spot spot;
     if (m_list.status() != core::PaneList::Status::Ready || m_list.folderPath().isEmpty())
-        return place;
-    place.folder = m_list.folderPath();
-    const QModelIndex index = view()->indexAt(event.position().toPoint());
+        return spot;
+    const QString folder = m_list.folderPath();
+    const QModelIndex index = view()->indexAt(position);
     if (index.isValid()) {
         const core::FolderItem &item = m_list.model()->itemAt(index.row());
-        if (m_drag.isDragged(place.folder, item.name))
-            return place; // onto itself
+        if (m_drag.isDragged(folder, item.name))
+            return spot; // onto itself
         if (item.isFolder) {
-            place.folder = QDir(place.folder).filePath(item.name);
-            place.row = index.row();
+            spot.folder = QDir(folder).filePath(item.name);
+            spot.name = item.name;
+            spot.mark = index.row();
+            return spot;
         }
     }
-    place.effect = m_drag.effectAt(place.folder, wishOf(event));
-    return place;
+    spot.folder = folder;
+    return spot;
 }
 
-void PaneDrop::show(const QDropEvent &event, const Place &place)
+TabDrop::TabDrop(core::WindowLayoutState &state, core::PaneSide side, core::FileDrag &drag, TabBar &tabs,
+                 QObject *parent)
+    : DropTarget(drag, parent)
+    , m_state(state)
+    , m_side(side)
+    , m_tabs(tabs)
 {
-    const bool allowed = place.effect != core::DropEffect::None;
-    setDropRow(allowed ? place.row : -1);
-    const QString name = allowed && place.row >= 0 ? QFileInfo(place.folder).fileName() : QString();
-    // The system says it under the picture: one text is enough. Explorer may start showing its text
-    // only after a few moves, so a hint that was already up goes away then.
-    if (showSystemDropHint(*event.mimeData(), place.effect, name) || !allowed) {
-        if (m_hint)
-            m_hint->hide();
-        return;
-    }
-    if (!m_hint)
-        m_hint = new DropHint(view()->window());
-    m_hint->showAt(view()->viewport()->mapTo(view()->window(), event.position().toPoint()), place.effect, name);
+    watch(tabs);
 }
 
-void PaneDrop::end()
+DropTarget::Spot TabDrop::spotAt(QWidget &, const QPoint &position)
 {
-    setDropRow(-1);
-    delete m_hint;
-    if (m_data) // the text was for this list only
-        showSystemDropHint(*m_data, core::DropEffect::None, {});
-    m_data.clear();
+    Spot spot;
+    const int index = m_tabs.tabAt(position);
+    const std::vector<core::Tab> &tabs = m_state.tabs(m_side);
+    if (index < 0 || index >= static_cast<int>(tabs.size()))
+        return spot;
+    const core::Tab &tab = tabs[static_cast<std::size_t>(index)];
+    spot.folder = core::tabFolderPath(tab);
+    if (spot.folder.isEmpty())
+        return spot; // a tab that shows no folder
+    spot.name = core::tabTitle(tab);
+    spot.mark = index;
+    spot.springs = index != m_state.activeTabIndex(m_side);
+    return spot;
 }
 
-bool PaneDrop::eventFilter(QObject *watched, QEvent *event)
+void TabDrop::mark(const QVariant &key)
 {
-    switch (event->type()) {
-    case QEvent::DragEnter: {
-        // Taken wherever the mouse comes in: without that Qt sends no moves. The move says the effect.
-        auto *enter = static_cast<QDragEnterEvent *>(event);
-        if (m_drag.enter(*enter->mimeData())) {
-            m_data = enter->mimeData();
-            enter->acceptProposedAction();
-        } else {
-            enter->ignore();
-        }
-        return true;
-    }
-    case QEvent::DragMove: {
-        auto *move = static_cast<QDragMoveEvent *>(event);
-        const Place place = placeFor(*move);
-        show(*move, place);
-        if (place.effect == core::DropEffect::None) {
-            move->ignore();
-        } else {
-            move->setDropAction(place.effect == core::DropEffect::Move ? Qt::MoveAction : Qt::CopyAction);
-            move->accept();
-        }
-        return true;
-    }
-    case QEvent::DragLeave: // also after Esc
-        end();
-        m_drag.leave();
-        return true;
-    case QEvent::Drop: {
-        auto *drop = static_cast<QDropEvent *>(event);
-        const Place place = placeFor(*drop);
-        end();
-        if (place.effect == core::DropEffect::None) {
-            m_drag.leave();
-            drop->ignore();
-            return true;
-        }
-        // DUO moves the files itself: "TargetMove" tells the other program not to delete them.
-        drop->setDropAction(place.effect == core::DropEffect::Move ? Qt::TargetMoveAction : Qt::CopyAction);
-        drop->accept();
-        emit dropped(m_drag.drop(place.folder, place.effect));
-        return true;
-    }
-    default:
-        return QObject::eventFilter(watched, event);
-    }
+    m_tabs.setDropTab(key.isValid() ? key.toInt() : -1);
+}
+
+void TabDrop::spring(const QVariant &key)
+{
+    const int index = key.toInt();
+    if (index >= 0 && index < static_cast<int>(m_state.tabs(m_side).size()))
+        m_state.setActiveTabIndex(m_side, index);
+}
+
+TreeDrop::TreeDrop(core::PaneTree &tree, core::FileDrag &drag, FolderTreeView &view, QObject *parent)
+    : DropTarget(drag, parent)
+    , m_tree(tree)
+    , m_view(view)
+{
+    watch(*view.viewport());
+}
+
+DropTarget::Spot TreeDrop::spotAt(QWidget &, const QPoint &position)
+{
+    Spot spot;
+    const QModelIndex index = m_view.indexAt(position);
+    if (!index.isValid() || index.data(core::FolderTreeModel::IsPlaceholderRole).toBool())
+        return spot;
+    spot.folder = index.data(core::FolderTreeModel::PathRole).toString();
+    if (spot.folder.isEmpty())
+        return spot;
+    spot.name = index.data(Qt::DisplayRole).toString();
+    spot.mark = spot.folder;
+    const core::FolderTreeModel *model = m_tree.model();
+    spot.springs = model->hasChildren(index) && !model->isExpanded(index);
+    return spot;
+}
+
+void TreeDrop::mark(const QVariant &key)
+{
+    m_view.setDropPath(key.toString());
+}
+
+void TreeDrop::spring(const QVariant &key)
+{
+    core::FolderTreeModel *model = m_tree.model();
+    const QModelIndex index = model->indexForPath(key.toString());
+    if (index.isValid())
+        model->expand(index);
+}
+
+SegmentDrop::SegmentDrop(core::PaneNavigator &navigator, core::FileDrag &drag, SegmentBar &segments,
+                         QObject *parent)
+    : DropTarget(drag, parent)
+    , m_navigator(navigator)
+    , m_segments(segments)
+{
+    watch(segments);
+}
+
+DropTarget::Spot SegmentDrop::spotAt(QWidget &, const QPoint &position)
+{
+    Spot spot;
+    const int index = m_segments.segmentAt(position);
+    const QList<core::AddressSegment> segments = m_navigator.segments();
+    if (index < 0 || index >= segments.size())
+        return spot;
+    spot.folder = segments[index].path;
+    spot.name = segments[index].name;
+    spot.mark = index;
+    return spot;
+}
+
+void SegmentDrop::mark(const QVariant &key)
+{
+    m_segments.setDropSegment(key.isValid() ? key.toInt() : -1);
 }
 
 QPixmap dragPicture(bool isFolder, qsizetype count, const QWidget &widget)
@@ -195,6 +201,19 @@ QPixmap dragPicture(bool isFolder, qsizetype count, const QWidget &widget)
         painter.drawText(badge, Qt::AlignCenter, number);
     }
     return picture;
+}
+
+void dragFiles(QWidget &source, const core::platform::ClipboardFiles &files, bool seizedFolder)
+{
+    if (files.isEmpty())
+        return;
+    auto *drag = new QDrag(&source); // Qt deletes it
+    drag->setMimeData(core::platform::makeDraggedFiles(files).release());
+    const QPixmap picture = dragPicture(seizedFolder, files.paths.size(), source);
+    drag->setPixmap(picture);
+    const QSizeF size = picture.deviceIndependentSize();
+    drag->setHotSpot(QPoint(qRound(size.width() / 2), qRound(size.height()) + 2)); // over the mouse
+    drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
 }
 
 } // namespace duo::app

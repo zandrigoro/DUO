@@ -1,5 +1,7 @@
 #include "segment_bar.h"
 
+#include "selection_look.h"
+
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -177,6 +179,20 @@ SegmentBar::Hit SegmentBar::hitAt(const QPoint &position) const
     return {};
 }
 
+int SegmentBar::segmentAt(const QPoint &position) const
+{
+    const Hit hit = hitAt(position);
+    return hit.part == Part::Name || hit.part == Part::Arrow ? hit.index : -1;
+}
+
+void SegmentBar::setDropSegment(int index)
+{
+    if (index == m_dropSegment)
+        return;
+    m_dropSegment = index;
+    update();
+}
+
 void SegmentBar::setHover(Hit hit)
 {
     // The current folder's name is not a button: no hover.
@@ -228,6 +244,10 @@ void SegmentBar::paintEvent(QPaintEvent *)
         painter.setRenderHint(QPainter::Antialiasing, true);
         drawChevron(painter, QRectF(m_arrowRects[s]).center(), i == m_openArrow ? 90 : 0);
         painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+    if (m_dropSegment >= m_first && m_dropSegment < count()) {
+        const auto s = static_cast<std::size_t>(m_dropSegment);
+        paintDropTarget(&painter, m_nameRects[s].united(m_arrowRects[s]), pal);
     }
 }
 

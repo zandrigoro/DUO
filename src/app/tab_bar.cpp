@@ -1,5 +1,7 @@
 #include "tab_bar.h"
 
+#include "selection_look.h"
+
 #include <QContextMenuEvent>
 #include <QHelpEvent>
 #include <QLinearGradient>
@@ -57,6 +59,7 @@ void TabBar::setTabs(const QList<Item> &items, int active, bool paneActive)
         m_items = items;
         m_hover = {};
         m_pressed = {};
+        m_dropTab = -1;
         measure();
         setScrollOffset(m_scroll); // clamped to the new width
     }
@@ -156,6 +159,14 @@ TabBar::Hit TabBar::hitAt(const QPoint &position) const
     return {};
 }
 
+void TabBar::setDropTab(int index)
+{
+    if (index == m_dropTab)
+        return;
+    m_dropTab = index;
+    update();
+}
+
 void TabBar::setHover(Hit hit)
 {
     if (hit == m_hover)
@@ -210,6 +221,9 @@ void TabBar::paintEvent(QPaintEvent *)
             painter.restore();
         }
     }
+
+    if (m_dropTab >= 0 && m_dropTab < count())
+        paintDropTarget(&painter, tabRect(m_dropTab).intersected(rect()), colors);
 
     // Fades at the edges that hide tabs.
     QColor transparent = rowColor;

@@ -3,7 +3,9 @@
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QHeaderView>
+#include <QApplication>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QFontMetricsF>
 #include <QPainterPath>
@@ -12,6 +14,7 @@
 #include <QTimer>
 
 #include "cell_pixmap_cache.h"
+#include "selection_look.h"
 
 
 namespace duo::app {
@@ -214,6 +217,63 @@ void FolderTreeView::keyPressEvent(QKeyEvent *event)
         return;
     }
     QTreeView::keyPressEvent(event);
+}
+
+void FolderTreeView::mousePressEvent(QMouseEvent *event)
+{
+    m_dragged = false;
+    m_pressed = QPersistentModelIndex();
+    const QPoint position = event->position().toPoint();
+    const QModelIndex index = indexAt(position);
+    // From the name only: a press on the arrow opens or closes the node.
+    if (event->button() == Qt::LeftButton && index.isValid() && visualRect(index).contains(position)) {
+        m_pressed = index;
+        m_pressPosition = position;
+    }
+    QTreeView::mousePressEvent(event);
+}
+
+void FolderTreeView::mouseMoveEvent(QMouseEvent *event)
+{
+    if (!(event->buttons() & Qt::LeftButton))
+        m_pressed = QPersistentModelIndex(); // its release went elsewhere
+    if (m_pressed.isValid() && onDrag
+        && (event->position().toPoint() - m_pressPosition).manhattanLength() >= QApplication::startDragDistance()) {
+        const QModelIndex index = m_pressed;
+        m_pressed = QPersistentModelIndex();
+        m_dragged = true;
+        onDrag(index);
+        return;
+    }
+    if (m_dragged)
+        return; // the button is still down after the drag: nothing to select on the way
+    QTreeView::mouseMoveEvent(event);
+}
+
+void FolderTreeView::mouseReleaseEvent(QMouseEvent *event)
+{
+    m_pressed = QPersistentModelIndex();
+    if (m_dragged && event->button() == Qt::LeftButton) {
+        m_dragged = false;
+        event->accept(); // not a click: the folder does not open
+        return;
+    }
+    QTreeView::mouseReleaseEvent(event);
+}
+
+void FolderTreeView::setDropPath(const QString &path)
+{
+    if (path == m_dropPath)
+        return;
+    m_dropPath = path;
+    viewport()->update();
+}
+
+void FolderTreeView::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    QTreeView::drawRow(painter, option, index);
+    if (!m_dropPath.isEmpty() && index.data(FolderTreeModel::PathRole).toString() == m_dropPath)
+        paintDropTarget(painter, visualRect(index).intersected(viewport()->rect()), palette());
 }
 
 void FolderTreeView::drawBranches(QPainter *painter, const QRect &rect,

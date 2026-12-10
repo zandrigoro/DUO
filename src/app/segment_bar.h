@@ -38,6 +38,11 @@ public:
     QRect nameRect(int index) const;
     QRect arrowRect(int index) const;
     QRect overflowRect() const { return m_overflowRect; }
+    // The shown segment whose name or arrow is at `position`, or -1.
+    int segmentAt(const QPoint &position) const;
+    // The segment files dragged over the bar would be dropped into, highlighted; -1: none (task 032).
+    void setDropSegment(int index);
+    int dropSegment() const { return m_dropSegment; }
 
 signals:
     // A click on a name with the left or the middle button. Sent for the last segment (the
@@ -97,6 +102,7 @@ private:
     Hit m_hover;
     Hit m_pressed;
     Qt::MouseButton m_pressedButton = Qt::NoButton;
+    int m_dropSegment = -1;
 };
 
 } // namespace duo::app
