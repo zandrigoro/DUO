@@ -1,6 +1,6 @@
 # 028-fix-1: pathSet() fails on Linux and macOS; long path to the Recycle Bin fails on Windows CI
 
-Status: open
+Status: done (PR #90, accepted 2026-12-10)
 Fixes: task 028 (PR #90). Push to the same branch `task/028-hardening`; no new pull request.
 
 ## Problem

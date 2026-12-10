@@ -43,6 +43,7 @@ DUO is built around three things:
 - Undo and redo of file actions (Ctrl+Z / Ctrl+Y, 50 steps): copies go to the Recycle Bin, moved files go back, deleted files come back from the Recycle Bin.
 - Copy, cut and paste files with Ctrl+C / Ctrl+X / Ctrl+V, also with Explorer and other file managers; "Copy as…" copies names and paths.
 - Enter or a double-click opens a file in its program; "New file" (text, Markdown, any name) with Shift+F4.
+- Large and unusual cases stay safe: 100,000 files do not freeze the window, nothing is deleted for good without a question (also when a file does not fit in the Recycle Bin), long paths and names a disk cannot hold are handled.
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - English and Ukrainian interface.
 
