@@ -758,9 +758,10 @@ private slots:
         QVERIFY(d.enterOn(viewport, bottom));
         QCOMPARE(d.moveOn(viewport, bottom), Qt::MoveAction);
         QTRY_VERIFY_WITH_TIMEOUT(bar->value() > 0, kWaitMs);
-        // The folder under the mouse follows the scrolling.
-        const int under = d.view(R)->indexAt(bottom).row();
-        QTRY_VERIFY_WITH_TIMEOUT(d.dropRow(R) >= 0 && d.dropRow(R) != under, kWaitMs);
+        // To the end; the folder highlighted is the one under the mouse there (or none, between tiles).
+        QTRY_COMPARE_WITH_TIMEOUT(bar->value(), bar->maximum(), kWaitMs);
+        QCOMPARE(d.dropRow(R), d.view(R)->indexAt(bottom).row());
+        QVERIFY(d.dropRow(R) < 0 || d.dropRow(R) > 100);
         // In the middle it stops.
         const QPoint middle(viewport->width() / 2, viewport->height() / 2);
         d.moveOn(viewport, middle);
