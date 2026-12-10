@@ -18,7 +18,6 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSet>
-#include <QStatusBar>
 #include <QTableView>
 #include <QTextStream>
 #include <QThread>
@@ -32,6 +31,7 @@
 #include <vector>
 
 #include "after_first_paint.h"
+#include "copy_name_box.h"
 #include "delete_question.h"
 #include "duo/core/list/file_list_model.h"
 #include "duo/core/window_metrics.h"
@@ -44,6 +44,8 @@
 #include "selection_texts.h"
 #include "status_message.h"
 #include "tab_bar.h"
+#include "transfer_line.h"
+#include "transfer_looks.h"
 #include "transfer_texts.h"
 #include "transfer_windows.h"
 #include "transfers_panel.h"
@@ -53,7 +55,7 @@ namespace duo::app {
 namespace {
 
 // Slow blocks, fake read failures ("unreadable" in the name) and a removable disk without a
-// Trash ("no-trash" in the target path), so the scenes look the same on every run.
+// Trash ("no-trash" in the target path) or without room ("no-space"), so the scenes look the same on every run.
 class ShotsFileSystem : public core::platform::LocalTransferFileSystem
 {
 public:
@@ -90,6 +92,12 @@ public:
     }
 
     bool isRemovable(const QString &folder) override { return !hasTrash(folder); }
+    std::optional<qint64> freeBytes(const QString &folder) override
+    {
+        if (folder.contains(QLatin1String("no-space")))
+            return 100;
+        return LocalTransferFileSystem::freeBytes(folder);
+    }
     core::platform::SystemErrorCause errorCause(const QString &detail) override
     {
         if (detail == QLatin1String(kInUse))
@@ -106,8 +114,10 @@ public:
             result.detail = QString::fromLatin1(kNoAccess);
             return result;
         }
-        return LocalTransferFileSystem::copyFile(source, target, [&onBlock](qint64 bytes) {
-            QThread::msleep(40);
+        // Long enough for all the pictures of a scene.
+        const int ms = source.contains(QStringLiteral("довгий")) ? 150 : 40;
+        return LocalTransferFileSystem::copyFile(source, target, [&onBlock, ms](qint64 bytes) {
+            QThread::msleep(ms);
             return onBlock(bytes);
         });
     }
@@ -125,7 +135,6 @@ class TransferProbe : public QObject
 public:
     TransferProbe(MainWindow &window, core::TransferQueue &queue, const QString &logPath)
         : QObject(&window)
-        , m_window(window)
         , m_queue(queue)
         , m_log(logPath)
         , m_keep(qEnvironmentVariableIsSet("DUO_TRANSFER_PROBE_KEEP"))
@@ -163,10 +172,6 @@ private:
                 ++m_gapsOver16;
             ++m_ticks;
         });
-        if (!qEnvironmentVariableIsSet("DUO_TRANSFER_PROBE_NO_LIST")) {
-            m_window.transfersPanel()->show();
-            m_window.transfersPanel()->refreshFromQueue();
-        }
         m_clock.start();
         m_gapClock.start();
         m_tick.start();
@@ -206,7 +211,6 @@ private:
         m_log.flush();
     }
 
-    MainWindow &m_window;
     core::TransferQueue &m_queue;
     QFile m_log;
     bool m_keep = false;
@@ -243,7 +247,7 @@ public:
 
 private:
     using Outcome = core::ConflictOutcome;
-    using Tone = TransferTexts::Status::Tone;
+    using State = TransferTexts::State;
 
     void run()
     {
@@ -254,7 +258,7 @@ private:
         m_window.pane(core::PaneSide::Left)->openFolder(m_data); // only the scenes' own names
         m_window.pane(core::PaneSide::Right)->openFolder(path("Резерв"));
         wait(800);
-        m_barHeight = m_window.statusBar()->height();
+        m_barHeight = message()->height();
         if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("actions")) {
             renameScenes();
             newFolderScenes();
@@ -269,7 +273,13 @@ private:
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
             return;
         }
-        statusShot(QStringLiteral("ready"), Tone::Ready);
+        if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("status")) {
+            mockupScenes();
+            m_queue.cancelAllAndWait();
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
+        statusShot(QStringLiteral("ready"), State::Idle);
         photographer();
         backup();
         noTrash();
@@ -278,7 +288,7 @@ private:
         severalRows();
         results();
         sameKeyManyTimes();
-        check(QStringLiteral("status bar: every state seen"), m_tones.size() == 5);
+        check(QStringLiteral("status bar: every state seen"), m_states.size() == 5);
         m_queue.cancelAllAndWait(); // no "transfers are running" question on exit
         QTimer::singleShot(200, qApp, &QCoreApplication::quit);
     }
@@ -295,22 +305,22 @@ private:
         check(QStringLiteral("3.1: the buttons"),
               buttons(card) == QList{Outcome::Existing, Outcome::Incoming, Outcome::Both, Outcome::Separate});
         check(QStringLiteral("3.1: nothing goes in before the answer"), files(path("a/Мальви/9.12.2026")) == 20);
-        statusShot(QStringLiteral("waiting"), Tone::Waiting);
         shoot(QStringLiteral("01-card-folder"));
         card->setFocus();
         sendKey(card, Qt::Key_Return);
         wait(300);
         check(QStringLiteral("Enter does nothing"), m_queue.task(id) && m_queue.task(id)->question);
 
-        // ⌄ hides it; the status bar still says why, and its button brings it back.
-        sendClick(panel()->findChild<HideChevron *>());
-        check(QStringLiteral("⌄ hides the panel, the question stays"),
-              !panel()->isVisible() && message()->status().tone == Tone::Waiting);
+        // The toggle hides it; the status bar still says why, and the toggle brings it back.
+        sendClick(message()->toggle());
+        check(QStringLiteral("the toggle hides the panel, the question stays"),
+              !panel()->isVisible() && message()->status().state == State::Waiting);
+        statusShot(QStringLiteral("waiting"), State::Waiting);
         wait(400);
         check(QStringLiteral("a hidden question does not open the panel again"), !panel()->isVisible());
-        sendClick(message()->button());
+        sendClick(message()->toggle());
         wait(200);
-        check(QStringLiteral("“Вирішити” brings the panel back"), panel()->isVisible() && inView(panel()->row(id)));
+        check(QStringLiteral("the toggle brings the panel back"), panel()->isVisible() && inView(panel()->row(id)));
 
         // The lists open in windows: the panel keeps its height.
         const int height = panel()->height();
@@ -404,18 +414,14 @@ private:
                   && done->group(core::ResultGroup::KeptExisting).objects() == 17,
               done ? TransferTexts::result(*done) : QString());
         check(QStringLiteral("the panel the program opened closes by itself"), !panel()->isVisible());
-        statusShot(QStringLiteral("finished-details"), Tone::Finished);
-        sendClick(message()->button());
-        wait(300);
-        check(QStringLiteral("“Переглянути” opens the panel at the task"),
-              panel()->isVisible() && panel()->row(id) && panel()->row(id)->detailsLink()->isVisible());
-        shoot(QStringLiteral("06-row-finished"));
-        const int finishedHeight = panel()->height();
-        panel()->openDetails(id);
+        statusShot(QStringLiteral("finished-details"), State::Done);
+        check(QStringLiteral("three groups: “Подробиці” in the status bar, no toggle for one task"),
+              message()->detailsLink()->isVisible() && !message()->toggle()->isVisible());
+        shoot(QStringLiteral("06-finished"));
+        message()->detailsLink()->click();
         wait(300);
         DetailsWindow *details = panel()->details(id);
-        check(QStringLiteral("details: a window, the panel as high as before"),
-              details && panel()->height() == finishedHeight);
+        check(QStringLiteral("details: a window, the panel stays closed"), details && !panel()->isVisible());
         if (details) {
             details->tree()->expand(details->tree()->model()->index(1, 0));
             wait(200);
@@ -423,7 +429,6 @@ private:
             check(QStringLiteral("details: three groups"), details->tree()->model()->rowCount() == 3);
         }
         reset();
-        check(QStringLiteral("hiding the panel: finished tasks leave it"), m_queue.tasks().isEmpty());
     }
 
     // 3.2: a backup with the same, changed and new files.
@@ -475,7 +480,7 @@ private:
         sendKey(card, Qt::Key_Escape);
         waitFor([this, id] { return finished(id); });
         check(QStringLiteral("Escape on the card cancels the task, nothing changes"),
-              files(path("no-trash/Мальви/9.12.2026")) == 20 && !panel()->row(id));
+              files(path("no-trash/Мальви/9.12.2026")) == 20 && !panel()->isVisible(), message()->shownText());
         reset();
     }
 
@@ -527,7 +532,7 @@ private:
         reset();
     }
 
-    // Done in part, failed, not started, running, queued behind it: five rows.
+    // Running, queued behind it, and of the three finished ones the two that failed: four rows.
     void severalRows()
     {
         QStringList shots;
@@ -547,7 +552,7 @@ private:
         QDir().mkpath(path("e/Флешка-копія/Флешка-копія"));
         QDir().mkpath(path("e/Архів"));
         for (int i = 0; i < 4; ++i)
-            writeTimed(path("e/Відео/Літо/фільм %1.mp4").arg(i), 12 * 1024 * 1024, newer());
+            writeTimed(path("e/Відео/Літо/фільм %1.mp4").arg(i), 30 * 1024 * 1024, newer());
         for (int i = 0; i < 5; ++i)
             writeTimed(path("e/Telegram Desktop/Архіви/файл %1.zip").arg(i), 40 * 1024, newer());
 
@@ -560,20 +565,31 @@ private:
               failedTask && TransferTexts::failureSummary(*failedTask).startsWith(QLatin1Char('2'))
                   && failedTask->canRetry(),
               failedTask ? TransferTexts::result(*failedTask) : QString());
-        statusShot(QStringLiteral("failed-objects"), Tone::Failed);
+        statusShot(QStringLiteral("failed-objects"), State::Failed);
+        check(QStringLiteral("no access: “Повторити”"), message()->retryLink()->isVisible());
+        TextLink *retry = message()->retryLink();
+        const bool under = retry->testAttribute(Qt::WA_UnderMouse);
+        retry->setAttribute(Qt::WA_UnderMouse, false);
+        const QColor still = retry->color();
+        retry->setAttribute(Qt::WA_UnderMouse, true);
+        const QColor hot = retry->color();
+        retry->setAttribute(Qt::WA_UnderMouse, under);
+        check(QStringLiteral("no access: the link has the colour of the text, blue under the mouse"),
+              still == message()->palette().color(QPalette::WindowText)
+                  && hot == message()->palette().color(QPalette::Active, QPalette::Accent),
+              still.name() + QLatin1Char(' ') + hot.name());
         const quint64 notStarted =
             m_queue.add(core::TransferKind::Copy, {path("e/Флешка-копія")}, path("e/Флешка-копія/Флешка-копія"));
         waitFor([this, notStarted] { return finished(notStarted); });
         wait(300);
-        statusShot(QStringLiteral("not-started"), Tone::Failed);
-        sendClick(message()->button());
-        wait(300);
-        check(QStringLiteral("“Переглянути” opens the panel at the failed task"),
-              panel()->isVisible() && inView(panel()->row(notStarted)));
-        check(QStringLiteral("into itself: no “Повторити”"),
-              panel()->row(notStarted) && !panel()->row(notStarted)->button()->isVisible());
-        check(QStringLiteral("no access: “Повторити”"),
-              panel()->row(failed) && panel()->row(failed)->button()->isVisible());
+        statusShot(QStringLiteral("not-started"), State::Failed);
+        check(QStringLiteral("a failure does not open the panel"), !panel()->isVisible());
+        check(QStringLiteral("both failed tasks have a row and nothing else, so the toggle is there"),
+              panel()->rows().size() == 2 && panel()->row(failed) && panel()->row(notStarted)
+                  && message()->toggle()->isVisible());
+        check(QStringLiteral("into itself: no “Повторити”, no progress line"),
+              !message()->retryLink()->isVisible() && panel()->row(notStarted)
+                  && panel()->row(notStarted)->bar()->isHidden());
 
         const quint64 running = m_queue.add(core::TransferKind::Copy, {path("e/Відео/Літо")}, path("e/Архів"));
         const quint64 queued = m_queue.add(core::TransferKind::Move, {path("e/Telegram Desktop/Архіви")}, path("e/Архів"));
@@ -583,16 +599,23 @@ private:
         });
         const auto waiting = m_queue.task(queued);
         check(QStringLiteral("queued behind the same folders"), waiting && waiting->waitsForFolders);
+        check(QStringLiteral("progress does not open the panel, the toggle is there"),
+              !panel()->isVisible() && message()->toggle()->isVisible());
+        sendClick(message()->toggle());
+        wait(200);
         QSet<int> lengths;
-        for (const TransferRow *row : panel()->rows())
-            lengths << row->bar()->width();
-        check(QStringLiteral("five rows, bars of one length"), panel()->rows().size() == 5 && lengths.size() == 1,
+        for (const TransferRow *row : panel()->rows()) {
+            if (!row->bar()->isHidden())
+                lengths << row->bar()->width();
+        }
+        check(QStringLiteral("four rows, bars of one length"), panel()->rows().size() == 4 && lengths.size() == 1,
               QStringLiteral("%1 rows").arg(panel()->rows().size()));
         shoot(QStringLiteral("13-rows"));
-        sendClick(panel()->findChild<HideChevron *>());
+        sendClick(message()->toggle());
         wait(300);
-        check(QStringLiteral("⌄: the seen results leave, the work goes on"), m_queue.tasks().size() == 2);
-        statusShot(QStringLiteral("running"), Tone::Running);
+        check(QStringLiteral("the toggle: the panel closes, the work goes on"),
+              !panel()->isVisible() && m_queue.activeTaskCount() == 2);
+        statusShot(QStringLiteral("running"), State::Running);
         m_queue.cancelAllAndWait();
         wait(300);
         reset();
@@ -607,8 +630,10 @@ private:
         const quint64 id = m_queue.add(core::TransferKind::Copy, {path("f/Листи")}, path("f/Копія"));
         waitFor([this, id] { return finished(id); });
         wait(200);
-        statusShot(QStringLiteral("finished"), Tone::Finished);
-        check(QStringLiteral("nothing to look at: no button"), !message()->button()->isVisible());
+        statusShot(QStringLiteral("finished"), State::Done);
+        check(QStringLiteral("nothing to look at: no links, no toggle"),
+              !message()->detailsLink()->isVisible() && !message()->retryLink()->isVisible()
+                  && !message()->toggle()->isVisible());
         QWidget *list = m_window.pane(core::PaneSide::Left)->listView();
         if (m_window.isActiveWindow()) {
             sendKey(list, Qt::Key_Down);
@@ -616,8 +641,8 @@ private:
             wait(StatusMessage::kResultMinMs + 200);
             sendKey(list, Qt::Key_Down);
             wait(200);
-            check(QStringLiteral("the next key: “Готово”"),
-                  message()->status().tone == Tone::Ready && m_queue.tasks().isEmpty());
+            check(QStringLiteral("the next key: the bar is empty"),
+                  message()->status().state == State::Idle && message()->shownText().isEmpty());
         } else {
             log(QStringLiteral("SKIP the result and the next key: another program is in front"));
         }
@@ -667,7 +692,7 @@ private:
     {
         check(QStringLiteral("status bar: ") + name, message()->shownText() == text, message()->shownText());
         checkBarHeight(name);
-        save(QStringLiteral("status-") + name, m_window.statusBar());
+        save(QStringLiteral("status-") + name, message());
     }
     bool errorInView(const RenameEditor *editor) const
     {
@@ -803,7 +828,7 @@ private:
         waitFor([folder] { return !QFile::exists(folder + QStringLiteral("/План.pdf")); });
         wait(400);
         check(QStringLiteral("Delete: no question, no panel"), !m_window.deleteQuestion() && !panel()->isVisible());
-        shootNotice(QStringLiteral("deleted"), TransferTexts::tr("Moved to the Trash: %1").arg(TransferTexts::filesAndFolders(1, 0)));
+        shootNotice(QStringLiteral("deleted"), TransferTexts::tr("Deleted to the Trash: %1").arg(TransferTexts::tr("“%1”", "a name in quotation marks").arg(QStringLiteral("План.pdf"))));
         reset();
 
         // The row: one folder and 120 files.
@@ -816,22 +841,21 @@ private:
         left()->openFolder(path("Маки"));
         wait(500);
         const quint64 id = m_queue.addDelete(paths, false);
-        panel()->show();
         wait(2600); // the list follows within 2 seconds
         shoot(QStringLiteral("05-delete-row"));
         check(QStringLiteral("the delete is still at work in the picture"), !finished(id));
-        statusShot(QStringLiteral("deleting"), Tone::Running);
+        statusShot(QStringLiteral("deleting"), State::Running);
         waitFor([this, id] { return finished(id); });
         wait(300);
-        statusShot(QStringLiteral("deleted-many"), Tone::Finished);
+        statusShot(QStringLiteral("deleted-many"), State::Done);
         reset();
 
         // Open in another program.
         writeTimed(path("Звіти/звіт.pdf"), 1000, newer());
         showIn(path("Звіти"), QStringLiteral("звіт.pdf"));
         sendKey(left()->currentView(), Qt::Key_Delete);
-        waitFor([this] { return message()->button()->isVisible(); });
-        check(QStringLiteral("in use: the reason and a button"), QFile::exists(path("Звіти/звіт.pdf")), message()->shownText());
+        waitFor([this] { return message()->retryLink()->isVisible(); });
+        check(QStringLiteral("in use: the reason and “Повторити”"), QFile::exists(path("Звіти/звіт.pdf")), message()->shownText());
         checkBarHeight(QStringLiteral("not deleted"));
         shoot(QStringLiteral("06-not-deleted"));
         reset();
@@ -865,7 +889,7 @@ private:
         waitFor([this] { return !QFile::exists(path("no-trash/a.txt")); });
         wait(300);
         check(QStringLiteral("deleted for good"), !QFile::exists(path("no-trash/a.txt")), message()->shownText());
-        save(QStringLiteral("status-deleted-for-good"), m_window.statusBar());
+        save(QStringLiteral("status-deleted-for-good"), message());
         reset();
 
         // Shift+Delete on a disk with a Trash.
@@ -1033,6 +1057,432 @@ private:
         reset();
     }
 
+    // ---- Task 024: every scenario of the mockup, its texts word for word (in Ukrainian)
+
+    void expectText(const QString &name, const char *text)
+    {
+        check(name + QStringLiteral(": the text of the mockup"), message()->shownText() == QString::fromUtf8(text),
+              message()->shownText());
+    }
+    // A question has opened the panel: the bar repeats nothing. Closed, the bar says it, in orange
+    // up to the toggle.
+    void expectQuestion(const QString &name, const char *text)
+    {
+        check(name + QStringLiteral(": the toggle, orange"), message()->toggle()->isVisible() && toggleIsOrange());
+        sendClick(message()->toggle());
+        wait(200);
+        expectText(name + QStringLiteral(", panel closed"), text);
+        check(name + QStringLiteral(", panel closed: the toggle is still orange"), toggleIsOrange());
+        statusShot(name, State::Waiting);
+        sendClick(message()->toggle());
+        wait(300);
+    }
+    bool toggleIsOrange() const
+    {
+        return message()->toggle()->color() == TransferColors(message()->palette()).waiting;
+    }
+    void showPanes(const QString &leftFolder, const QString &rightFolder)
+    {
+        m_state.setActivePane(core::PaneSide::Left);
+        left()->openFolder(leftFolder);
+        m_window.pane(core::PaneSide::Right)->openFolder(rightFolder);
+        wait(500);
+    }
+    // Answers the card of `id`, then the result is in the status bar and the panel is closed.
+    void answer(quint64 id, QuestionCard *card, Outcome outcome, const QString &name, const char *text)
+    {
+        card->button(outcome)->click();
+        waitFor([this, id] { return finished(id); });
+        wait(300);
+        expectText(name, text);
+        check(name + QStringLiteral(": the panel closed by itself, no toggle"),
+              !panel()->isVisible() && !message()->toggle()->isVisible());
+        shoot(name);
+        reset();
+    }
+    void mockupPhotos(const QString &name, const QString &place, const char *replaced)
+    {
+        const quint64 id = addPhotos(place, QStringLiteral("Мальви"));
+        showPanes(QDir(m_data).filePath(place + QStringLiteral("/Маки")), QDir(m_data).filePath(place + QStringLiteral("/Мальви")));
+        QuestionCard *card = waitForCard(id);
+        if (!card)
+            return;
+        expectQuestion(name, "Чекає на вашу відповідь: копіювання з «Маки», файли з однаковими іменами");
+        shoot(name);
+        answer(id, card, Outcome::Incoming, name + QStringLiteral("-result"), replaced);
+    }
+
+    void mockupScenes()
+    {
+        mockupPhotos(QStringLiteral("maky"), QStringLiteral("m1"),
+                     "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, старі в Кошику");
+        mockupPhotos(QStringLiteral("usb"), QStringLiteral("m2 no-trash"),
+                     "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, старі видалено назавжди");
+        mockupBackup();
+        mockupOne();
+        mockupSame();
+        mockupBig();
+        mockupMany();
+        longNames();
+        mockupSmall();
+        mockupSameFolder();
+        check(QStringLiteral("the columns were compared"), m_columnChecks > 0, QString::number(m_columnChecks));
+    }
+
+    void mockupBackup()
+    {
+        for (int i = 0; i < 5000; ++i) {
+            const QString name = QStringLiteral("Фото/%1/IMG_%2.jpg").arg(i % 11).arg(5000 + i);
+            writeTimed(path("m3/") + name, 90, older());
+            writeTimed(path("m3/Резерв/") + name, 90, older());
+        }
+        for (int i = 0; i < 12; ++i) {
+            const QString name = QStringLiteral("Фото/0/IMG_%1.jpg").arg(2040 + i);
+            writeTimed(path("m3/") + name, 2500 + 100 * (i % 3), i < 3 ? older() : newer());
+            writeTimed(path("m3/Резерв/") + name, 2600, i < 3 ? newer() : older());
+        }
+        for (int i = 0; i < 40; ++i)
+            writeTimed(path("m3/Фото/1/IMG_%1.jpg").arg(3001 + i), 1800, newer());
+        showPanes(path("m3"), path("m3/Резерв"));
+        const quint64 id = m_queue.add(core::TransferKind::Copy, {path("m3/Фото")}, path("m3/Резерв"));
+        QuestionCard *card = waitForCard(id);
+        if (!card)
+            return;
+        shoot(QStringLiteral("backup"));
+        card->button(Outcome::Newer)->click();
+        waitFor([this, id] { return finished(id); });
+        wait(300);
+        expectText(QStringLiteral("backup-result"), "Скопійовано 49 з 5052 · 5000 уже були такі самі, 3 там новіші");
+        check(QStringLiteral("backup-result: “Подробиці”"), message()->detailsLink()->isVisible());
+        shoot(QStringLiteral("backup-result"));
+        reset();
+    }
+
+    void mockupOne()
+    {
+        writeTimed(path("m4/Завантаження/звіт.pdf"), 1200 * 1024, newer());
+        writeTimed(path("m4/Documents/звіт.pdf"), 1100 * 1024, older());
+        showPanes(path("m4/Завантаження"), path("m4/Documents"));
+        const QStringList sources{path("m4/Завантаження/звіт.pdf")};
+        quint64 id = m_queue.add(core::TransferKind::Copy, sources, path("m4/Documents"));
+        QuestionCard *card = waitForCard(id);
+        if (!card)
+            return;
+        expectQuestion(QStringLiteral("one"), "Чекає на вашу відповідь: копіювання «звіт.pdf», файл з такою назвою вже є");
+        shoot(QStringLiteral("one"));
+        answer(id, card, Outcome::Existing, QStringLiteral("one-skipped"), "Не скопійовано «звіт.pdf»: ви пропустили");
+        id = m_queue.add(core::TransferKind::Copy, sources, path("m4/Documents"));
+        if ((card = waitForCard(id)))
+            answer(id, card, Outcome::Both, QStringLiteral("one-both"), "Скопійовано «звіт.pdf» як «звіт (2).pdf»");
+        // (the fake Trash refuses "звіт.pdf", so "Замінити" is not shown here)
+    }
+
+    void mockupSame()
+    {
+        for (int i = 0; i < 396; ++i) {
+            writeTimed(path("m5/AZ/03/%1.jpg").arg(i), 400, newer());
+            writeTimed(path("m5/7777/03/%1.jpg").arg(i), 400, newer());
+        }
+        showPanes(path("m5/AZ"), path("m5/7777"));
+        quint64 id = m_queue.add(core::TransferKind::Copy, {path("m5/AZ/03")}, path("m5/7777"));
+        QuestionCard *card = waitForCard(id);
+        if (!card)
+            return;
+        check(QStringLiteral("same: the buttons"), buttons(card) == QList{Outcome::Separate, Outcome::Existing});
+        expectQuestion(QStringLiteral("same"), "Чекає на вашу відповідь: копіювання з «AZ», папка вже є");
+        shoot(QStringLiteral("same"));
+        answer(id, card, Outcome::Existing, QStringLiteral("same-skipped"),
+               "Не скопійовано: «03» уже є в «7777», усе точно таке саме");
+        id = m_queue.add(core::TransferKind::Copy, {path("m5/AZ/03")}, path("m5/7777"));
+        if ((card = waitForCard(id)))
+            answer(id, card, Outcome::Separate, QStringLiteral("same-separate"),
+                   "Скопійовано 396 файлів у нову папку «03 (2)»");
+    }
+
+    void mockupBig()
+    {
+        for (int i = 0; i < 24; ++i)
+            writeTimed(path("m6/AZ/Фільми/%1/фільм %2.mp4").arg(i % 5).arg(i), 5 * 1024 * 1024, newer());
+        QDir().mkpath(path("m6/DUO-test"));
+        showPanes(path("m6/AZ"), path("m6/DUO-test"));
+        const quint64 id = m_queue.add(core::TransferKind::Copy, {path("m6/AZ/Фільми")}, path("m6/DUO-test"));
+        waitFor([this, id] {
+            const auto task = m_queue.task(id);
+            return !task || (TransferTexts::percent(*task) >= 20 && task->secondsLeft);
+        });
+        check(QStringLiteral("big: at work, every column filled, no panel, no toggle"),
+              message()->line()->isVisible() && !message()->status().row.left.isEmpty() && !panel()->isVisible()
+                  && !message()->toggle()->isVisible(),
+              message()->shownText());
+        const QString shown = message()->line()->what()->shownText();
+        check(QStringLiteral("big 780: from where and where to"),
+              shown.startsWith(QStringLiteral("з «AZ» у «DUO-test»")), shown);
+        shoot(QStringLiteral("big"));
+        sendClick(message()->line()->cancelButton());
+        waitFor([this, id] { return finished(id); });
+        wait(300);
+        check(QStringLiteral("big: “Скасувати” in the bar cancels"),
+              m_queue.task(id) && m_queue.task(id)->state == core::TransferState::Cancelled, message()->shownText());
+        check(QStringLiteral("big: what the user cancelled is no failure"),
+              message()->status().state == State::Done && !message()->dismissButton()->isVisible());
+        shoot(QStringLiteral("big-cancelled"));
+        reset();
+    }
+
+    void mockupMany()
+    {
+        for (int i = 0; i < 250; ++i)
+            writeTimed(path("m7/Робота/Документи/%1%2.docx")
+                           .arg(i < 2 ? QStringLiteral("unreadable-") : QString())
+                           .arg(i),
+                       1000, newer());
+        for (int i = 0; i < 24; ++i)
+            writeTimed(path("m7/Відео/Літо/%1/довгий фільм %2.mp4").arg(i % 3).arg(i), 5 * 1024 * 1024, newer());
+        for (int i = 0; i < 67; ++i)
+            writeTimed(path("m7/Telegram Desktop/Архіви/файл %1.zip").arg(i), 3000, newer());
+        QDir().mkpath(path("m7/Флешка"));
+        QDir().mkpath(path("m7/Архів"));
+        showPanes(path("m7/Відео"), path("m7/Архів"));
+        const quint64 failed = m_queue.add(core::TransferKind::Copy, {path("m7/Робота/Документи")}, path("m7/Флешка"));
+        waitFor([this, failed] { return finished(failed); });
+        wait(300);
+        check(QStringLiteral("many: a failure does not open the panel"), !panel()->isVisible(), message()->shownText());
+        shoot(QStringLiteral("many-failed"));
+        const quint64 running = m_queue.add(core::TransferKind::Copy, {path("m7/Відео/Літо")}, path("m7/Архів"));
+        m_queue.add(core::TransferKind::Move, {path("m7/Telegram Desktop/Архіви")}, path("m7/Архів"));
+        waitFor([this, running] {
+            const auto task = m_queue.task(running);
+            return !task || (TransferTexts::percent(*task) >= 15 && task->secondsLeft);
+        });
+        check(QStringLiteral("many: progress does not open the panel"),
+              !panel()->isVisible() && message()->toggle()->isVisible());
+        check(QStringLiteral("many: what runs and what waits"),
+              message()->status().row.kind == QStringLiteral("2 завдання")
+                  && message()->status().row.what == QStringLiteral("з «Відео» у «Архів» · копіювання; переміщення чекає"),
+              message()->shownText());
+        check(QStringLiteral("many: nobody waits for an answer, the toggle is not orange"), !toggleIsOrange());
+        const QList<QList<int>> bar = barColumns();
+        const QPoint corner = message()->toggle()->mapTo(&m_window, QPoint(0, 0));
+        sendClick(message()->toggle());
+        wait(300);
+        check(QStringLiteral("many: the toggle opens three rows and stays in its place"),
+              panel()->isVisible() && panel()->rows().size() == 3
+                  && message()->toggle()->mapTo(&m_window, QPoint(0, 0)) == corner);
+        compareColumns(bar, QStringLiteral("many"));
+        shoot(QStringLiteral("many"));
+
+        // "×": the row goes; the panel stays for the others.
+        sendClick(panel()->row(failed)->line()->dismissButton());
+        wait(400);
+        check(QStringLiteral("many: “×” takes the failed row out"),
+              !panel()->row(failed) && !m_queue.task(failed) && panel()->isVisible() && panel()->rows().size() == 2,
+              QStringLiteral("%1 rows, row %2, task %3").arg(panel()->rows().size()).arg(panel()->row(failed) != nullptr).arg(m_queue.task(failed).has_value()));
+        // A task that ends well leaves at once, and with it the second row and the panel.
+        waitFor([this, running] { return finished(running); });
+        wait(300);
+        check(QStringLiteral("many: a finished copy has no row"), !panel()->row(running));
+        m_queue.cancelAllAndWait();
+        wait(300);
+        reset();
+    }
+
+    // Names of 30 characters, and not enough space (024-fix-1).
+    void longNames()
+    {
+        const QString from = path("m12/Нові знімки з відпустки в 2026");
+        const QString to = path("m12/Архів родинних фотографій 2026");
+        for (int i = 0; i < 24; ++i)
+            writeTimed(QStringLiteral("%1/Море/%2/довгий фільм %3.mp4").arg(from).arg(i % 5).arg(i), 5 * 1024 * 1024, newer());
+        writeTimed(from + QStringLiteral("/Гори/a.jpg"), 1000, newer());
+        QDir().mkpath(to);
+        showPanes(from, to);
+        const quint64 id = m_queue.add(core::TransferKind::Copy, {from + QStringLiteral("/Море")}, to);
+        waitFor([this, id] {
+            const auto task = m_queue.task(id);
+            return !task || (TransferTexts::percent(*task) >= 5 && task->secondsLeft);
+        });
+        checkShortNames(QStringLiteral("long-names 780: the bar"), message()->line()->what());
+        shoot(QStringLiteral("long-names"));
+        m_queue.add(core::TransferKind::Move, {from + QStringLiteral("/Гори")}, to);
+        wait(400);
+        checkShortNames(QStringLiteral("long-names 780: the bar, two tasks"), message()->line()->what());
+        sendClick(message()->toggle());
+        wait(300);
+        if (panel()->row(id))
+            checkShortNames(QStringLiteral("long-names 780: the row"), panel()->row(id)->line()->what());
+        shoot(QStringLiteral("long-names-panel"));
+        check(QStringLiteral("long-names: still at work in the pictures"), panel()->isVisible() && !finished(id));
+        m_queue.cancelAllAndWait();
+        wait(300);
+        reset();
+
+        writeTimed(path("m13/AZ/Фільми/a.mp4"), 1000, newer());
+        writeTimed(path("m13/AZ/Музика/a.mp3"), 1000, newer());
+        writeTimed(path("m13/AZ/лист.txt"), 1000, newer());
+        QDir().mkpath(path("m13/no-space/03"));
+        QDir().mkpath(path("m13/DUO-test"));
+        showPanes(path("m13/AZ"), path("m13/no-space/03"));
+        const quint64 failed = m_queue.add(core::TransferKind::Copy, {path("m13/AZ/Фільми"), path("m13/AZ/Музика")},
+                                           path("m13/no-space/03"));
+        waitFor([this, failed] { return finished(failed); });
+        wait(300);
+        check(QStringLiteral("no-space: what, from where, where to and why"),
+              message()->shownText().startsWith(QStringLiteral("Не скопійовано 2 папки"))
+                  && message()->shownText().contains(QStringLiteral(" з «AZ» у «03»: не вистачає місця"))
+                  && message()->status().state == State::Failed,
+              message()->shownText());
+        check(QStringLiteral("no-space: “Повторити” and “×” in the bar"),
+              message()->retryLink()->isVisible() && message()->dismissButton()->isVisible()
+                  && !message()->toggle()->isVisible());
+        shoot(QStringLiteral("no-space"));
+
+        // A later copy that ends well: its line in the bar, the failure waits in the panel.
+        const quint64 done = m_queue.add(core::TransferKind::Copy, {path("m13/AZ/лист.txt")}, path("m13/DUO-test"));
+        waitFor([this, done] { return finished(done); });
+        wait(300);
+        check(QStringLiteral("no-space: the failure stays through a later copy, which has no row"),
+              panel()->row(failed) && !panel()->row(done) && message()->toggle()->isVisible()
+                  && message()->shownText() == QStringLiteral("Скопійовано «лист.txt» у «DUO-test»"),
+              message()->shownText());
+        sendClick(message()->toggle());
+        wait(300);
+        check(QStringLiteral("no-space: the toggle shows it, with “Повторити” and “×”"),
+              panel()->isVisible() && panel()->row(failed)
+                  && panel()->row(failed)->line()->retryButton()->isVisible()
+                  && panel()->row(failed)->line()->dismissButton()->isVisible());
+        if (panel()->row(failed)) {
+            const QString shown = panel()->row(failed)->line()->what()->shownText();
+            check(QStringLiteral("no-space 780: the row says from where, where to and why"),
+                  shown.startsWith(QStringLiteral("з «AZ» у «03»")) && shown.contains(QStringLiteral("не вистачає місця")), shown);
+        }
+        shoot(QStringLiteral("no-space-panel"));
+        sendClick(message()->toggle());
+        wait(300);
+        check(QStringLiteral("no-space: seen, so it is gone with the panel"),
+              !panel()->row(failed) && !panel()->isVisible() && !message()->toggle()->isVisible());
+        reset();
+    }
+    void checkShortNames(const QString &name, const ElidedLabel *label)
+    {
+        const QString shown = label->shownText();
+        check(name + QStringLiteral(": both names, without their middles"),
+              shown.startsWith(QStringLiteral("з «Нові зні")) && shown.contains(QStringLiteral("2026» у «Архів ро"))
+                  && shown.count(QStringLiteral("2026»")) == 2,
+              shown);
+    }
+
+    void mockupSmall()
+    {
+        const QString folder = path("m8/DUO-test");
+        writeTimed(QDir(folder).filePath(QStringLiteral("ПРОЧИТАЙ МЕНЕ.txt")), 1000, newer());
+        writeTimed(QDir(folder).filePath(QStringLiteral("план.txt")), 1000, newer());
+        showIn(folder, QStringLiteral("ПРОЧИТАЙ МЕНЕ.txt"));
+        sendKey(left()->currentView(), Qt::Key_Delete);
+        waitFor([this] { return message()->showsResult(); });
+        expectText(QStringLiteral("del"), "Видалено в Кошик: «ПРОЧИТАЙ МЕНЕ.txt»");
+        shoot(QStringLiteral("del"));
+        reset();
+
+        for (const char *name : {"m9/Осінь/Фото 4.jpg", "m9/Літо/Фото 4.jpg"})
+            writeTimed(path(name), 3000, newer());
+        showPanes(path("m9/Осінь"), path("m9/Літо"));
+        m_queue.add(core::TransferKind::Move, {path("m9/Осінь/Фото 4.jpg")}, path("m9/Літо"));
+        waitFor([this] { return message()->showsResult(); });
+        expectText(QStringLiteral("movesame"),
+                   "Переміщено «Фото 4.jpg» · такий самий файл уже був у «Літо», зайву копію прибрано");
+        shoot(QStringLiteral("movesame"));
+        reset();
+
+        writeTimed(path("m10/Big catalog/Image/a.jpg"), 1000, newer());
+        showPanes(path("m10/Big catalog"), path("m10/Big catalog/Image"));
+        m_queue.add(core::TransferKind::Copy, {path("m10/Big catalog/Image")}, path("m10/Big catalog/Image"));
+        waitFor([this] { return message()->showsResult(); });
+        expectText(QStringLiteral("self"), "Не скопійовано: папку «Image» не можна скопіювати в саму себе");
+        shoot(QStringLiteral("self"));
+        // "×" in the bar.
+        sendClick(message()->dismissButton());
+        wait(400);
+        check(QStringLiteral("self: “×” empties the bar"),
+              message()->shownText().isEmpty() && m_queue.tasks().isEmpty() && !message()->toggle()->isVisible());
+        reset();
+
+        // Nine folders, and the other pane is inside one of them (024-fix-2).
+        QStringList nine;
+        for (int i = 1; i <= 9; ++i) {
+            nine << path("m14/DUO-test/") + (i == 3 ? QStringLiteral("3-Заміна і Кошик") : QStringLiteral("%1-Папка").arg(i));
+            for (int f = 0; f < 4; ++f)
+                writeTimed(QStringLiteral("%1/%2.txt").arg(nine.last()).arg(f), 1000, newer());
+        }
+        const QString inside = nine.at(2) + QStringLiteral("/Куди");
+        QDir().mkpath(inside);
+        showPanes(path("m14/DUO-test"), inside);
+        m_queue.add(core::TransferKind::Copy, nine, inside);
+        waitFor([this] { return message()->showsResult(); });
+        expectText(QStringLiteral("self-of-nine"),
+                   "Скопійовано 8 з 9 · папку «3-Заміна і Кошик» не можна скопіювати в саму себе");
+        check(QStringLiteral("self-of-nine: eight folders are there"),
+              QDir(inside).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 8);
+        shoot(QStringLiteral("self-of-nine"));
+        reset();
+    }
+
+    void mockupSameFolder()
+    {
+        const QString folder = path("m11/DUO-test");
+        writeTimed(QDir(folder).filePath(QStringLiteral("6-Переміщення/a.txt")), 1000, newer());
+        writeTimed(QDir(folder).filePath(QStringLiteral("лист.txt")), 1000, newer());
+        m_window.pane(core::PaneSide::Right)->openFolder(folder);
+        showIn(folder, QStringLiteral("6-Переміщення"));
+        sendKey(left()->currentView(), Qt::Key_F5);
+        wait(200);
+        CopyNameBox *box = left()->copyNameBox();
+        check(QStringLiteral("samefolder: F5 asks for the name, the name selected"),
+              box && box->edit()->text() == QStringLiteral("6-Переміщення (2)") && !box->edit()->selectedText().isEmpty(),
+              box ? box->edit()->selectedText() : QString());
+        if (!box)
+            return;
+        QStringList texts;
+        for (const QLabel *label : box->findChildren<QLabel *>())
+            texts << label->text();
+        for (const ElidedLabel *label : box->findChildren<ElidedLabel *>())
+            texts << label->shownText();
+        check(QStringLiteral("samefolder: the title and whose name"),
+              texts.contains(QStringLiteral("Копіювання в поточну папку"))
+                  && texts.contains(QStringLiteral("Нова назва для «6-Переміщення»:")),
+              texts.join(QStringLiteral(" | ")));
+        shoot(QStringLiteral("samefolder"));
+        sendKey(box->edit(), Qt::Key_Escape);
+        wait(200);
+        check(QStringLiteral("samefolder: Escape closes it"), !left()->copyNameBox());
+        expectText(QStringLiteral("samefolder-cancelled"), "Не скопійовано: ви скасували");
+        shoot(QStringLiteral("samefolder-cancelled"));
+
+        showIn(folder, QStringLiteral("6-Переміщення"));
+        sendKey(left()->currentView(), Qt::Key_F5);
+        wait(200);
+        box = left()->copyNameBox();
+        if (!box)
+            return;
+        box->edit()->setText(QStringLiteral("лист.txt"));
+        sendKey(box->edit(), Qt::Key_Return);
+        check(QStringLiteral("samefolder: a taken name: the red line, nothing starts"),
+              left()->copyNameBox() == box && !box->error().isEmpty() && m_queue.tasks().isEmpty(), box->error());
+        shoot(QStringLiteral("samefolder-taken"));
+        box->edit()->setText(QStringLiteral("6-Переміщення (2)"));
+        sendKey(box->edit(), Qt::Key_Return);
+        waitFor([this] { return message()->showsResult(); });
+        expectText(QStringLiteral("samefolder-done"),
+                   "Скопійовано «6-Переміщення» як «6-Переміщення (2)» у «DUO-test»");
+        check(QStringLiteral("samefolder: the copy is there"),
+              QFile::exists(QDir(folder).filePath(QStringLiteral("6-Переміщення (2)/a.txt"))));
+        shoot(QStringLiteral("samefolder-done"));
+        reset();
+        sendKey(left()->currentView(), Qt::Key_F6);
+        wait(200);
+        expectText(QStringLiteral("samefolder-move"), "Не переміщено: це та сама папка");
+        shoot(QStringLiteral("samefolder-move"));
+    }
+
     // ---- The steps
 
     // 50 photos into a folder that has 20 others with the same names.
@@ -1057,7 +1507,6 @@ private:
         m_queue.clearFinished();
         message()->clearResult();
         wait(300);
-        panel()->hide();
     }
 
     QuestionCard *waitForCard(quint64 id)
@@ -1169,10 +1618,53 @@ private:
                     check(QStringLiteral("%1 %2: the card wholly in view").arg(name, size), inView(row));
             }
             checkBarHeight(name);
+            if (panel()->isVisible() && message()->inOpenPanel())
+                check(QStringLiteral("%1 %2: the bar repeats nothing of the open panel").arg(name, size),
+                      message()->shownText().isEmpty() && !message()->line()->isVisible()
+                          && message()->toggle()->isVisible());
             save(name + QLatin1Char('-') + size, &m_window);
         }
         m_window.resize(core::minimumWindowSize());
         wait(200);
+    }
+
+    // The columns of the status bar, at 780 px and wide. The open panel hides them, so they are
+    // read before it opens.
+    QList<QList<int>> barColumns()
+    {
+        QList<QList<int>> edges;
+        for (const bool wide : {true, false}) {
+            m_window.resize(wide ? QSize(1280, 820) : core::minimumWindowSize());
+            wait(300);
+            edges.prepend(message()->line()->isVisible() ? message()->line()->columnEdges() : QList<int>());
+        }
+        return edges;
+    }
+    // Those of the rows at work stand at the same places, within a pixel.
+    void compareColumns(const QList<QList<int>> &bars, const QString &name)
+    {
+        for (const bool wide : {true, false}) {
+            m_window.resize(wide ? QSize(1280, 820) : core::minimumWindowSize());
+            wait(300);
+            const QList<int> &bar = bars.at(wide ? 1 : 0);
+            for (const TransferRow *row : panel()->rows()) {
+                if (!core::isActiveTransferState(row->info().state))
+                    continue;
+                const QList<int> edges = row->line()->columnEdges();
+                QStringList seen;
+                bool same = !bar.isEmpty() && bar.size() == edges.size();
+                for (qsizetype i = 0; same && i < bar.size(); ++i) {
+                    if (edges[i] < 0)
+                        continue; // nothing there: the text of a queued row goes on
+                    same = std::abs(bar[i] - edges[i]) <= 1;
+                    seen << QStringLiteral("%1/%2").arg(bar[i] - bar[0]).arg(edges[i] - bar[0]);
+                }
+                check(QStringLiteral("%1 %2: the columns of the bar and of the row line up")
+                          .arg(name, wide ? QStringLiteral("wide") : QStringLiteral("780")),
+                      same, seen.join(QLatin1Char(' ')));
+                ++m_columnChecks;
+            }
+        }
     }
 
     void shootWindow(const QString &name, QWidget *window)
@@ -1182,19 +1674,19 @@ private:
     }
 
     // The status bar alone, and its height.
-    void statusShot(const QString &name, Tone tone)
+    void statusShot(const QString &name, State state)
     {
-        check(QStringLiteral("status bar %1: the state").arg(name), message()->status().tone == tone,
+        check(QStringLiteral("status bar %1: the state").arg(name), message()->status().state == state,
               message()->shownText());
-        m_tones << int(tone);
+        m_states << int(state);
         checkBarHeight(name);
-        save(QStringLiteral("status-") + name, m_window.statusBar());
+        save(QStringLiteral("status-") + name, message());
     }
 
     void checkBarHeight(const QString &name)
     {
         check(QStringLiteral("status bar %1: the same height").arg(name),
-              m_window.statusBar()->height() == m_barHeight, QString::number(m_window.statusBar()->height()));
+              message()->height() == m_barHeight, QString::number(message()->height()));
     }
 
     void save(const QString &name, QWidget *widget)
@@ -1246,7 +1738,8 @@ private:
     QString m_data;
     QString m_theme;
     int m_barHeight = 0;
-    QSet<int> m_tones;
+    int m_columnChecks = 0;
+    QSet<int> m_states;
 };
 
 // ---------------------------------------------------------------- the conflict list, 100,000 rows

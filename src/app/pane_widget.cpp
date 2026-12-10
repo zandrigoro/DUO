@@ -1,6 +1,7 @@
 #include "pane_widget.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <algorithm>
 #include <functional>
 #include <QApplication>
@@ -23,7 +24,9 @@
 
 #include "address_field.h"
 #include "duo/core/platform/path_case.h"
+#include "duo/core/transfers/transfer_names.h"
 #include "drop_arrow_button.h"
+#include "copy_name_box.h"
 #include "file_action_texts.h"
 #include "duo/core/window_metrics.h"
 #include "file_list_view.h"
@@ -40,6 +43,7 @@
 #include "selection_texts.h"
 #include "tab_bar.h"
 #include "tab_list_popup.h"
+#include "transfer_texts.h"
 #include "tree_button.h"
 #include "view_mode_button.h"
 
@@ -523,6 +527,42 @@ void PaneWidget::renameTo(const QString &name, bool leaving)
     emit notice(m_renamesNewFolder ? FileActionTexts::folderCreated(name) : FileActionTexts::renamed(old, name), false);
 }
 
+CopyNameBox *PaneWidget::copyNameBox() const
+{
+    return m_copyNameBox;
+}
+
+void PaneWidget::askCopyName(const QString &source)
+{
+    closeCopyName();
+    const QFileInfo info(source);
+    const QString folder = info.absolutePath();
+    const bool isFolder = info.isDir() && !info.isSymLink();
+    m_copyNameBox = new CopyNameBox(m_listArea, source, core::copyName(folder, info.fileName(), isFolder), isFolder,
+                                    [this, folder](const QString &name) {
+                                        return FileActionTexts::nameProblem(m_actions.checkNewName(folder, name));
+                                    });
+    connect(m_copyNameBox, &CopyNameBox::submitted, this, [this, source](const QString &name) {
+        closeCopyName();
+        currentView()->setFocus();
+        emit copyNamed(source, name);
+    });
+    connect(m_copyNameBox, &CopyNameBox::cancelled, this, [this] {
+        closeCopyName();
+        currentView()->setFocus();
+        emit notice(TransferTexts::notCopied(TransferTexts::youCancelled()), false); // no failure: not red
+    });
+}
+
+void PaneWidget::closeCopyName()
+{
+    if (!m_copyNameBox)
+        return;
+    m_copyNameBox->hide();
+    m_copyNameBox->deleteLater();
+    m_copyNameBox.clear();
+}
+
 void PaneWidget::createFolder()
 {
     const QString folder = shownFolder();
@@ -853,6 +893,8 @@ void PaneWidget::refreshStatus()
 void PaneWidget::refreshList()
 {
     refreshStatus();
+    if (m_copyNameBox && QDir::cleanPath(m_list.folderPath()) != QFileInfo(m_copyNameBox->source()).absolutePath())
+        closeCopyName(); // another folder is shown: the question was about the old one
     if (m_list.status() == core::PaneList::Status::Unavailable) {
         QString reason;
         switch (m_list.unavailableReason().value_or(core::UnavailableReason::IoError)) {

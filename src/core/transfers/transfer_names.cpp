@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 
 namespace duo::core {
 
@@ -40,6 +41,20 @@ QString keepBothName(const QString &folder, const QString &name, bool isFolder)
         if (!existsIn(folder, candidate))
             return candidate;
     }
+}
+
+QString copyName(const QString &folder, const QString &name, bool isFolder)
+{
+    const qsizetype dot = isFolder ? -1 : name.lastIndexOf(QLatin1Char('.'));
+    const QString base = dot <= 0 ? name : name.left(dot);
+    static const QRegularExpression number(QStringLiteral("^(.+) \\(\\d+\\)$"));
+    const QRegularExpressionMatch match = number.match(base);
+    if (match.hasMatch()) {
+        const QString original = match.captured(1) + name.mid(base.size());
+        if (existsIn(folder, original)) // else the number is a part of the name: "Звіт (2026)"
+            return keepBothName(folder, original, isFolder);
+    }
+    return keepBothName(folder, name, isFolder);
 }
 
 namespace {

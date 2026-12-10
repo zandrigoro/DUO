@@ -36,7 +36,7 @@ DUO is built around three things:
   - open folders in a background tab with the middle mouse button (in the tree and the path bar also with Ctrl+click);
   - an "All tabs" list with search.
 - Selection of several items with the mouse (Ctrl, Shift, a rubber band) and the keys (Space, Ctrl+A, Ctrl+Shift+A to invert). The status line shows the count and the size.
-- Copy (F5) and move (F6) through a transfer queue: progress, pause and cancel; safe writes through a temporary file; one clear question when files with the same names differ, with the outcome of each choice shown in numbers; replaced files go to the Recycle Bin; a short result line with details.
+- Copy (F5) and move (F6) through a transfer queue: progress, pause and cancel; safe writes through a temporary file; one clear question when files with the same names differ, with the outcome of each choice shown in numbers; replaced files go to the Recycle Bin; a short result line with details. With the same folder in both panes F5 makes a copy next to the original.
 - Delete to the Recycle Bin (Delete), or for good after a question (Shift+Delete); rename in place (F2); new folder (F7).
 - Select several items: Ctrl+click, Shift+click, a rubber band, Space, Ctrl+A, invert (Ctrl+Shift+A); the count and size in the pane status line.
 - A calm transfer panel: it opens by itself only for a question; the status bar shows progress and says in one line what happened and why.

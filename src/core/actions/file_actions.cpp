@@ -113,6 +113,14 @@ NameCheck FileActions::checkName(const QString &path, const QString &newName)
     return {NameProblem::Taken};
 }
 
+NameCheck FileActions::checkNewName(const QString &folder, const QString &name) const
+{
+    const NameCheck check = checkItemName(name, m_fs->nameRules(folder));
+    if (!check.ok())
+        return check;
+    return existsAt(QDir(folder).filePath(name)) ? NameCheck{NameProblem::Taken} : NameCheck{};
+}
+
 FileActionResult FileActions::rename(const QString &path, const QString &newName)
 {
     FileActionResult result;

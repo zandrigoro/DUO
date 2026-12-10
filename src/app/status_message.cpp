@@ -1,36 +1,111 @@
 #include "status_message.h"
 
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QMenu>
+#include <QPainter>
 #include <QPushButton>
 
 #include <algorithm>
 
+#include "transfer_line.h"
 #include "transfer_looks.h"
+#include "transfers_panel.h"
 
 namespace duo::app {
 
-using Tone = TransferTexts::Status::Tone;
+using State = TransferTexts::State;
+
+// ---------------------------------------------------------------- PanelToggle
+
+PanelToggle::PanelToggle(QWidget *parent)
+    : FlatIconButton(parent)
+{
+    set(false, false);
+}
+
+void PanelToggle::set(bool open, bool waiting)
+{
+    m_open = open;
+    m_waiting = waiting;
+    const QString text = open ? tr("Collapse the panel") : tr("Expand the panel");
+    setToolTip(text);
+    setAccessibleName(text);
+    update();
+}
+
+QColor PanelToggle::color() const
+{
+    return m_waiting ? TransferColors(palette()).waiting : palette().color(QPalette::WindowText);
+}
+
+void PanelToggle::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QColor ground;
+    if (m_waiting) {
+        ground = color();
+        ground.setAlpha(60);
+    }
+    paintGround(painter, ground);
+    const QPointF centre = QRectF(rect()).center();
+    const qreal tip = m_open ? 1.75 : -1.75;
+    const QPointF points[] = {centre + QPointF(-3.5, -tip), centre + QPointF(0, tip), centre + QPointF(3.5, -tip)};
+    painter.setPen(QPen(color(), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPolyline(points, 3);
+}
+
+// ---------------------------------------------------------------- StatusMessage
 
 StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
     : QWidget(parent)
     , m_queue(queue)
 {
+    setFont(withTabularDigits(font()));
+    const int buttonHeight = std::max(kButtonHeight, fontMetrics().height() + 4);
+    setFixedHeight(std::max(kBarHeight, buttonHeight + 10)); // one height in every state
+
+    // The toggle is not in the layout: its corner stays free when it is hidden.
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(10, 0, 10, 0);
-    layout->setSpacing(10);
-    layout->addStretch(1);
-    m_label = new ElidedLabel(this);
-    layout->addWidget(m_label);
-    m_button = new QPushButton(this);
-    m_button->setFocusPolicy(Qt::NoFocus);
-    m_button->setAutoDefault(false);
-    m_button->setFixedHeight(std::max(kButtonHeight, fontMetrics().height() + 2));
-    m_button->hide();
-    layout->addWidget(m_button);
-    connect(m_button, &QPushButton::clicked, this, [this] { emit taskWanted(m_status.task); });
-    connect(m_label, &ElidedLabel::clicked, this, &StatusMessage::listToggled);
+    layout->setContentsMargins(TransferLine::kLeftMargin, 1, TransferLine::kRightMargin, 0);
+    layout->setSpacing(0);
+    m_line = new TransferLine(buttonHeight, this);
+    layout->addWidget(m_line, 1);
+    m_textPage = new QWidget(this);
+    auto *text = new QHBoxLayout(m_textPage);
+    text->setContentsMargins(0, 0, 0, 0);
+    text->setSpacing(0);
+    m_label = new ElidedLabel(m_textPage);
+    text->addWidget(m_label);
+    m_details = new TextLink(TransferTexts::detailsLink(), m_textPage);
+    m_retry = new TextLink(TransferTexts::retryLink(), m_textPage);
+    m_dismiss = new DismissButton(tr("Remove the message"), m_textPage);
+    text->addWidget(m_details);
+    text->addWidget(m_retry);
+    text->addSpacing(4);
+    text->addWidget(m_dismiss);
+    for (QWidget *action : std::initializer_list<QWidget *>{m_details, m_retry, m_dismiss})
+        action->hide();
+    text->addStretch(1);
+    layout->addWidget(m_textPage, 1);
+    layout->addStretch(0);
+
+    m_toggle = new PanelToggle(this);
+    m_toggle->hide();
+
+    connect(m_line, &TransferLine::cancelClicked, this, [this] {
+        if (m_status.active > 1)
+            m_queue.cancelAll();
+        else
+            m_queue.cancel(m_status.task);
+    });
+    connect(m_details, &QAbstractButton::clicked, this, [this] { emit detailsWanted(m_status.task); });
+    connect(m_retry, &QAbstractButton::clicked, this, [this] { retryTransfer(m_queue, m_status.task); });
+    connect(m_dismiss, &QAbstractButton::clicked, this, [this] { m_queue.remove(m_status.task); });
+    connect(m_toggle, &QAbstractButton::clicked, this, &StatusMessage::panelToggled);
     m_noticeTimer.setSingleShot(true);
     connect(&m_noticeTimer, &QTimer::timeout, this, [this] {
         m_notice.clear();
@@ -41,7 +116,26 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
 
 QString StatusMessage::shownText() const
 {
-    return m_label->text();
+    if (m_line->isHidden())
+        return m_textPage->isHidden() ? QString() : m_label->text();
+    const TransferTexts::Row &row = m_status.row;
+    QStringList texts{row.kind, row.what, row.bytes, row.percent, row.left};
+    texts.removeAll(QString());
+    return texts.join(QStringLiteral(" | "));
+}
+
+void StatusMessage::setPanel(const Panel &panel)
+{
+    m_panel = panel;
+    m_toggle->set(panel.open, panel.question);
+    m_toggle->setVisible(panel.toggleShown);
+    showStatus();
+}
+
+bool StatusMessage::inOpenPanel() const
+{
+    // The result of a task that ended well has no row: it stays here.
+    return m_panel.open && m_status.task != 0 && (m_status.active > 0 || m_panel.rows.contains(m_status.task));
 }
 
 void StatusMessage::refreshFromQueue()
@@ -53,13 +147,14 @@ void StatusMessage::refreshFromQueue()
         const bool newer = std::any_of(tasks.begin(), tasks.end(), [this](const core::TransferTaskInfo &task) {
             return task.id > m_result || core::isActiveTransferState(task.state);
         });
-        if (newer) {
+        const bool gone = !m_queue.task(m_result); // dismissed
+        if (newer || gone) {
             clearResult();
             return; // it has looked again
         }
     }
     const TransferTexts::Status status = TransferTexts::status(tasks, m_result);
-    if (status.tone != m_status.tone || status.task != m_status.task) {
+    if (status.state != m_status.state || status.task != m_status.task) {
         m_notice.clear(); // the news matters more
         m_noticeTimer.stop();
     }
@@ -70,21 +165,37 @@ void StatusMessage::refreshFromQueue()
 void StatusMessage::showStatus()
 {
     const bool notice = !m_notice.isEmpty();
+    const bool hidden = !notice && inOpenPanel();
+    const bool columns = m_status.columns && !notice && !hidden;
+    m_line->setVisible(columns);
+    m_textPage->setVisible(!columns && !hidden);
+    update(); // the progress line
+    if (hidden)
+        return;
+    if (columns) {
+        m_line->setAtWork(m_status.row);
+        m_line->cancelButton()->setToolTip(m_status.active > 1 ? tr("Cancel all tasks") : QString());
+        return;
+    }
+    const TransferTexts::Line line = notice ? TransferTexts::Line::of(m_notice) : m_status.line;
+    const State state = notice ? m_noticeState : m_status.state;
     const TransferColors colors(palette());
-    m_label->setText(notice ? m_notice : m_status.text);
-    m_label->setColor(notice                             ? (m_badNotice ? colors.bad : colors.quiet)
-                      : m_status.tone == Tone::Waiting ? colors.waiting
-                      : m_status.tone == Tone::Failed  ? colors.bad
-                                                       : colors.quiet);
-    m_label->setClickable(!notice && m_status.task != 0);
-    m_button->setText(m_status.button);
-    m_button->setVisible(!notice && !m_status.button.isEmpty());
+    m_label->setText(TextToFit{.text = line.text(),
+                               .head = line.head.size(),
+                               .names = notice ? QStringList() : m_status.names});
+    m_label->setToolTip(notice ? QString() : m_status.toolTip);
+    m_label->setHeadColor(state == State::Failed    ? colors.bad
+                          : state == State::Waiting ? colors.waiting
+                                                    : QColor());
+    m_details->setVisible(!notice && m_status.details);
+    m_retry->setVisible(!notice && m_status.retry);
+    m_dismiss->setVisible(!notice && m_status.close);
 }
 
-void StatusMessage::showNotice(const QString &text, int ms, bool bad)
+void StatusMessage::showNotice(const QString &text, int ms, TransferTexts::State state)
 {
     m_notice = text;
-    m_badNotice = bad;
+    m_noticeState = state;
     m_noticeTimer.start(ms);
     showStatus();
 }
@@ -98,6 +209,7 @@ void StatusMessage::showResult(quint64 task)
     if (window()->isActiveWindow())
         m_resultClock.start();
     refreshFromQueue();
+    emit resultShown(m_result);
 }
 
 void StatusMessage::clearResult()
@@ -107,13 +219,41 @@ void StatusMessage::clearResult()
     m_result = 0;
     qApp->removeEventFilter(this);
     refreshFromQueue();
+    emit resultShown(0);
 }
 
 void StatusMessage::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange && m_button)
+    if (event->type() == QEvent::PaletteChange && m_toggle)
         showStatus();
+}
+
+void StatusMessage::contextMenuEvent(QContextMenuEvent *event)
+{
+    // With one task there is no panel to open: pause and the rest are here too.
+    const std::optional<core::TransferTaskInfo> task =
+        m_notice.isEmpty() && m_status.active <= 1 && !inOpenPanel() ? m_queue.task(m_status.task) : std::nullopt;
+    if (task)
+        showTransferMenu(m_queue, *task, this, event->globalPos(),
+                         [this](const QString &folder) { emit showFolder(folder); });
+}
+
+void StatusMessage::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    const TransferColors colors(palette());
+    const QColor ground = palette().color(QPalette::Window);
+    painter.fillRect(rect(), ground.darker(ground.lightness() < 128 ? 110 : 103));
+    painter.fillRect(QRect(0, 0, width(), 1), colors.track);
+    if (m_status.columns && m_status.progress > 0 && !inOpenPanel())
+        painter.fillRect(QRect(0, 0, width() * m_status.progress / 100, 2), colors.running);
+}
+
+void StatusMessage::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    m_toggle->move(width() - 6 - m_toggle->width(), (height() - m_toggle->height()) / 2);
 }
 
 namespace {
@@ -145,12 +285,11 @@ bool StatusMessage::eventFilter(QObject *watched, QEvent *event)
             m_resultClock.start();
         return false;
     }
-    // A click on the message or its button does its own job: it shows the list.
-    if (type == QEvent::WindowActivate || widget == this || isAncestorOf(widget)
+    // A click on the message does its own job; a failure waits for it.
+    if (type == QEvent::WindowActivate || widget == this || isAncestorOf(widget) || m_status.close
         || m_resultClock.elapsed() < kResultMinMs)
         return false;
     clearResult();
-    emit resultSeen();
     return false; // the click or key still does its own job
 }
 

@@ -26,6 +26,7 @@ class QStackedWidget;
 namespace duo::app {
 
 class AddressField;
+class CopyNameBox;
 class FileListView;
 class FolderPopup;
 class NavigationButton;
@@ -114,12 +115,19 @@ public:
     void createFolder();
     // The open editor, or nullptr.
     RenameEditor *renameEditor() const;
+    // F5 with the same folder in both panes (task 024): asks over the list for the name of the
+    // copy of `source`.
+    void askCopyName(const QString &source);
+    // The open question, or nullptr.
+    CopyNameBox *copyNameBox() const;
     // Ends an open edit as a click elsewhere does (before another command).
     void finishRename();
 
 signals:
     // What was done or not (`bad`), for the window status bar.
     void notice(const QString &text, bool bad);
+    // The name for the copy of `source` was given.
+    void copyNamed(const QString &source, const QString &name);
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -129,6 +137,7 @@ protected:
 
 private:
     void refreshList();
+    void closeCopyName();
     void selectWaitingNames();
     void refreshStatus();
     // At most ten times a second, however fast the selection changes (a rubber band).
@@ -221,6 +230,7 @@ private:
     QStringList m_namesToSelect;
     QElapsedTimer m_selectClock;
     QPointer<RenameEditor> m_renameEditor;
+    QPointer<CopyNameBox> m_copyNameBox;
     QString m_renameFolder; // the folder of the edited item
     QString m_newFolder;    // just created: edited once the list shows it
     bool m_renamesNewFolder = false;

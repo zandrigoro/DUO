@@ -562,6 +562,11 @@ private slots:
         // Windows and macOS ignore case: "taken.TXT" is taken too.
         QCOMPARE(m_actions->checkName(at("a.txt"), QStringLiteral("taken.TXT")).problem,
                  isLinux() ? NameProblem::None : NameProblem::Taken);
+        // A copy next to the original (task 024): the original's own name is taken as well.
+        QVERIFY(m_actions->checkName(at("a.txt"), QStringLiteral("a.txt")).ok());
+        QCOMPARE(m_actions->checkNewName(m_work, QStringLiteral("a.txt")).problem, NameProblem::Taken);
+        QCOMPARE(m_actions->checkNewName(m_work, QStringLiteral("x/y")).problem, NameProblem::BadCharacter);
+        QVERIFY(m_actions->checkNewName(m_work, QStringLiteral("a (2).txt")).ok());
         // And should somebody take it at the last moment, the system call never replaces.
         QString detail;
         QVERIFY(!m_fs->rename(at("a.txt"), at("Taken.txt"), &detail));

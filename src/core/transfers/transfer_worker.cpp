@@ -101,6 +101,7 @@ void TransferWorker::run()
     QList<TransferConflict> directFiles;
     QList<std::pair<ConflictFolder, QList<TransferConflict>>> merged; // waiting folders
     QList<qsizetype> mergedItems; // the item of each of them
+    QList<std::pair<ConflictFolder, qsizetype>> identical; // merges with nothing different or new
     for (qsizetype i = 0; i < m_items.size(); ++i) {
         const TransferItem &item = m_items[i];
         Mode mode = Mode::Copy;
@@ -118,8 +119,15 @@ void TransferWorker::run()
         const Objects objectsBefore = m_objects;
         const QFileInfo source(item.source);
         // The folder it is in, under another path or the same one: nothing to do (A1).
-        selves.append(sameObject(source.absolutePath(), item.targetFolder));
-        if (selves.last()) {
+        selves.append(!item.beside && sameObject(source.absolutePath(), item.targetFolder));
+        m_intoItself.append(isIntoItself(item));
+        if (m_intoItself.last()) { // not walked: one object, with its reason (024-fix-2)
+            ++m_rowFolders;
+            ++m_objects.folders;
+        } else if (item.beside) { // always something new: compared with nothing (task 024)
+            m_besideItems.insert(source.absoluteFilePath(), item);
+            plan(source, item.targetFolder, {}, mode, direct, directFiles);
+        } else if (selves.last()) {
             const Counts counts = selfCounts(source, mode);
             addToRow(source, mode, counts);
             m_totals.files += counts.files;
@@ -145,6 +153,8 @@ void TransferWorker::run()
                     folder.existingFiles = objectsIn(*existing).files;
                     merged.append({folder, files});
                     mergedItems.append(i);
+                } else if (folder.sameFiles > 0) {
+                    identical.append({folder, i});
                 }
             } else {
                 if (direct.targetPath.isEmpty())
@@ -176,6 +186,16 @@ void TransferWorker::run()
         m_question.files.append(merged[m].second);
         m_pending.append(folder.source);
     }
+    // A copy that would do nothing, because all of it is there already, asks too (task 024).
+    if (m_kind == TransferKind::Copy && m_question.files.isEmpty() && !identical.isEmpty()
+        && m_objects.total() - m_intoItself.count(true) == m_question.sameFiles + m_emptyThere) {
+        m_question.identical = true;
+        for (const auto &[folder, item] : std::as_const(identical)) {
+            m_itemFolder[item] = static_cast<int>(m_question.folders.size());
+            m_question.folders.append(folder);
+            m_pending.append(folder.source);
+        }
+    }
     if (!m_items.isEmpty())
         m_question.trash = m_itemVolumes.value(0).trash;
     describeQuestion(m_question);
@@ -200,7 +220,7 @@ void TransferWorker::run()
             return;
         }
         // The one question, at once: everything else goes on while it waits (section 2).
-        if (!m_question.files.isEmpty() && !m_cancelled)
+        if (m_question.asks() && !m_cancelled)
             m_shared->question = m_question;
     }
 
@@ -209,6 +229,10 @@ void TransferWorker::run()
         const TransferItem &item = m_items[i];
         const QFileInfo source(item.source);
         m_volumes = m_itemVolumes[i];
+        if (m_intoItself[i]) {
+            record(ResultGroup::IntoItself, source.absoluteFilePath(), 0, 1);
+            continue;
+        }
         if (selves[i]) {
             const Counts counts = selfCounts(source, m_modes[i]);
             const Objects objects = selfObjects(source, m_modes[i]);
@@ -219,6 +243,10 @@ void TransferWorker::run()
         }
         if (m_itemFolder[i] >= 0)
             continue; // waits as a whole for the answer
+        if (item.beside) {
+            processItem(source, item.targetFolder, besideName(item, source), m_modes[i], 0, {});
+            continue;
+        }
         if (!targets.contains(item.targetFolder))
             targets.insert(item.targetFolder, indexOf(item.targetFolder));
         processItem(source, item.targetFolder, source.fileName(), m_modes[i], 0,
@@ -357,6 +385,14 @@ QString TransferWorker::numbered(const QString &folder, const QString &name, boo
     const std::lock_guard lock(m_shared->mutex);
     m_shared->numberedNames.append(result);
     return result;
+}
+
+QString TransferWorker::besideName(const TransferItem &item, const QFileInfo &source) const
+{
+    if (!item.name.isEmpty() && !existsAt(QFileInfo(QDir(item.targetFolder).filePath(item.name))))
+        return item.name;
+    return copyName(item.targetFolder, item.name.isEmpty() ? source.fileName() : item.name,
+                    isRealFolder(source));
 }
 
 TransferWorker::Counts TransferWorker::selfCounts(const QFileInfo &source, Mode mode)
@@ -512,8 +548,10 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
         const QString inside = existing->absoluteFilePath();
         const Index inner = indexOf(inside);
         const QFileInfoList children = childrenOf(source.absoluteFilePath());
-        if (children.isEmpty()) // an empty folder that is there already: one object
+        if (children.isEmpty()) { // an empty folder that is there already: one object
             ++m_objects.folders;
+            ++m_emptyThere;
+        }
         for (const QFileInfo &child : children) {
             plan(child, inside, inner, mode, folder, files);
             if (m_cancelled)
@@ -546,25 +584,28 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
     }
 }
 
+bool TransferWorker::isIntoItself(const TransferItem &item) const
+{
+    // Real paths on both sides: a junction or link into the source is the source (A2).
+    return isRealFolder(QFileInfo(item.source))
+           && isWithin(m_fs->realPath(item.targetFolder), m_fs->realPath(item.source));
+}
+
 std::optional<TransferProblem> TransferWorker::checkBeforeStart(qint64 neededBytes)
 {
-    for (qsizetype i = 0; i < m_items.size(); ++i) {
-        const TransferItem &item = m_items[i];
+    for (const TransferItem &item : std::as_const(m_items)) {
         if (!QFileInfo(item.targetFolder).isDir()) {
             TransferProblem problem;
             problem.kind = TransferProblem::Kind::TargetMissing;
             problem.path = item.targetFolder;
             return problem;
         }
-        const QFileInfo source(item.source);
-        // Real paths on both sides: a junction or link into the source is the source (A2).
-        if (isRealFolder(source)
-            && isWithin(m_fs->realPath(item.targetFolder), m_fs->realPath(item.source))) {
-            TransferProblem problem;
-            problem.kind = TransferProblem::Kind::IntoItself;
-            problem.path = item.source;
-            return problem;
-        }
+    }
+    if (!m_items.isEmpty() && !m_intoItself.contains(false)) { // nothing is left to do
+        TransferProblem problem;
+        problem.kind = TransferProblem::Kind::IntoItself;
+        problem.path = m_items.first().source;
+        return problem;
     }
     if (neededBytes > 0 && !m_items.isEmpty()) {
         const std::optional<qint64> free = m_fs->freeBytes(m_items.first().targetFolder);
@@ -712,7 +753,7 @@ void TransferWorker::sameFile(const QFileInfo &source, const QString &targetFold
     QString detail;
     if (m_fs->removeFile(source.absoluteFilePath(), &detail)) {
         bump(&TransferShared::copiedFiles);
-        recordFile(ResultGroup::Done, source.absoluteFilePath());
+        recordFile(ResultGroup::SameRemoved, source.absoluteFilePath());
     } else {
         fail(source, targetFolder, TransferErrorKind::CannotRemoveMovedFile, detail);
     }
@@ -1155,8 +1196,10 @@ void TransferWorker::fail(const QFileInfo &source, const QString &targetFolder,
                           TransferErrorKind kind, const QString &detail)
 {
     const platform::SystemErrorCause cause = m_fs->errorCause(detail);
+    const TransferItem item =
+        m_besideItems.value(source.absoluteFilePath(), TransferItem{source.absoluteFilePath(), targetFolder});
     const std::lock_guard lock(m_shared->mutex);
-    m_shared->failures.append({{source.absoluteFilePath(), targetFolder}, kind, detail, cause});
+    m_shared->failures.append({item, kind, detail, cause});
     // In "Помилка": one object (a source folder that could not be removed is a folder). A
     // folder that could not be made counts what it holds (copyFolder).
     ResultGroupInfo &failed = m_shared->groups[size_t(ResultGroup::Failed)];

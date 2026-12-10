@@ -32,6 +32,12 @@ bool isRetryableFailure(const TransferFailure &failure)
            && failure.kind != TransferErrorKind::NoTrash;
 }
 
+bool TransferTaskInfo::hasFailed() const
+{
+    return state == TransferState::Failed || (isFinishedTransferState(state)
+               && (!failures.isEmpty() || group(ResultGroup::IntoItself).objects() > 0));
+}
+
 bool TransferTaskInfo::canRetry() const
 {
     if (state == TransferState::Failed)
@@ -147,9 +153,19 @@ bool isFinished(const TransferShared &shared)
     return shared.finished;
 }
 
+QList<TransferItem> itemsInto(const QStringList &sources, const QString &folder)
+{
+    QList<TransferItem> items;
+    items.reserve(sources.size());
+    for (const QString &source : sources)
+        items.append({source, folder});
+    return items;
+}
+
 void resetForRun(TransferTask &task, QList<TransferItem> items)
 {
     TransferTaskInfo &info = task.info;
+    info.finishedOrder = 0;
     info.items = std::move(items);
     info.folderCount = std::count_if(info.items.cbegin(), info.items.cend(), [](const TransferItem &item) {
         const QFileInfo source(item.source);
@@ -183,6 +199,17 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
 
 } // namespace
 
+PaneTransfer paneTransfer(TransferKind kind, const QString &from, const QString &to, qsizetype count)
+{
+    if (from.isEmpty() || to.isEmpty())
+        return PaneTransfer::NoTarget;
+    if (!samePaths(from, to))
+        return PaneTransfer::ToFolder;
+    if (kind != TransferKind::Copy)
+        return PaneTransfer::SameFolder;
+    return count == 1 ? PaneTransfer::AskName : PaneTransfer::CopyBeside;
+}
+
 TransferQueue::TransferQueue(QObject *parent)
     : TransferQueue(std::make_shared<platform::LocalTransferFileSystem>(), parent)
 {
@@ -211,7 +238,26 @@ quint64 TransferQueue::add(TransferKind kind, const QStringList &sources,
     task->realTarget = m_fs->realPath(targetFolder);
     task->info.kind = kind;
     task->info.targetFolder = targetFolder;
-    return enqueue(std::move(task), sources);
+    return enqueue(std::move(task), itemsInto(sources, targetFolder));
+}
+
+quint64 TransferQueue::addCopyBeside(const QStringList &sources, const QString &name)
+{
+    if (sources.isEmpty())
+        return 0;
+    auto task = std::make_unique<TransferTask>();
+    for (const QString &source : sources)
+        task->realSources.append(m_fs->realPath(source));
+    const QString folder = QFileInfo(sources.first()).absolutePath();
+    task->realTarget = m_fs->realPath(folder);
+    task->info.kind = TransferKind::Copy;
+    task->info.targetFolder = folder;
+    QList<TransferItem> items = itemsInto(sources, folder);
+    for (TransferItem &item : items)
+        item.beside = true;
+    if (items.size() == 1)
+        items.first().name = name;
+    return enqueue(std::move(task), std::move(items));
 }
 
 quint64 TransferQueue::addDelete(const QStringList &sources, bool forGood)
@@ -231,18 +277,21 @@ quint64 TransferQueue::addDelete(const QStringList &sources, bool forGood)
     task->info.kind = TransferKind::Delete;
     task->info.targetFolder = folder;
     task->info.forGood = forGood;
-    return enqueue(std::move(task), sources);
+    return enqueue(std::move(task), itemsInto(sources, folder));
 }
 
-quint64 TransferQueue::enqueue(std::unique_ptr<TransferTask> task, const QStringList &sources)
+quint64 TransferQueue::enqueue(std::unique_ptr<TransferTask> task, QList<TransferItem> items)
 {
     // The same task pressed again (F5 many times) is not added twice (020-fix-7).
     for (const auto &other : m_tasks) {
         const TransferTaskInfo &info = other->info;
         if (!isActiveTransferState(info.state) || info.kind != task->info.kind
             || info.forGood != task->info.forGood || !samePaths(other->realTarget, task->realTarget)
-            || info.items.size() != sources.size())
+            || info.items.size() != items.size())
             continue;
+        if (!items.isEmpty() && (info.items.first().beside != items.first().beside
+                                 || info.items.first().name != items.first().name))
+            continue; // another name: another copy
         const QStringList &ours = task->realSources;
         const QStringList &theirs = other->realSources;
         // Usually in the same order: then each of many sources is compared once.
@@ -255,9 +304,6 @@ quint64 TransferQueue::enqueue(std::unique_ptr<TransferTask> task, const QString
             return 0;
     }
     task->info.id = m_nextId++;
-    QList<TransferItem> items;
-    for (const QString &source : sources)
-        items.append({source, task->info.targetFolder});
     resetForRun(*task, std::move(items));
     const quint64 id = task->info.id;
     m_tasks.push_back(std::move(task));
@@ -332,7 +378,7 @@ void TransferQueue::cancel(quint64 id)
         if (task->shared)
             break; // just started: the worker stops at once
         task->info.state = TransferState::Cancelled;
-        m_finishedToAnnounce.append(id);
+        noteFinished(*task);
         m_dirty = true;
         ensureTicking();
         return;
@@ -360,6 +406,12 @@ void TransferQueue::cancel(quint64 id)
     }
     task->shared->wake.notify_all();
     ensureTicking();
+}
+
+void TransferQueue::noteFinished(TransferTask &task)
+{
+    task.info.finishedOrder = ++m_finishedCount;
+    m_finishedToAnnounce.append(task.info.id);
 }
 
 void TransferQueue::cancelAll()
@@ -622,7 +674,7 @@ void TransferQueue::tick()
             m_waitingOutdated = true;
             task.info.bytesPerSecond = 0;
             task.info.secondsLeft.reset();
-            m_finishedToAnnounce.append(task.info.id);
+            noteFinished(task);
             changedNow = true;
             continue;
         }
@@ -673,16 +725,22 @@ void TransferQueue::tick()
 
 void TransferQueue::trimFinished()
 {
-    qsizetype finished = std::count_if(m_tasks.begin(), m_tasks.end(), [](const auto &task) {
-        return isFinishedTransferState(task->info.state) && !task->thread.joinable();
-    });
-    for (auto it = m_tasks.begin(); finished > kKeptFinished && it != m_tasks.end();) {
-        if (isFinishedTransferState((*it)->info.state) && !(*it)->thread.joinable()) {
-            it = m_tasks.erase(it);
-            --finished;
-            m_dirty = true;
-        } else {
-            ++it;
+    // The failed ones apart: a failure waits until the user has seen it, however many tasks end
+    // well after it (024-fix-1).
+    for (const bool failed : {false, true}) {
+        const auto counts = [failed](const std::unique_ptr<TransferTask> &task) {
+            return isFinishedTransferState(task->info.state) && !task->thread.joinable()
+                   && task->info.hasFailed() == failed;
+        };
+        qsizetype finished = std::count_if(m_tasks.begin(), m_tasks.end(), counts);
+        for (auto it = m_tasks.begin(); finished > kKeptFinished && it != m_tasks.end();) {
+            if (counts(*it)) {
+                it = m_tasks.erase(it);
+                --finished;
+                m_dirty = true;
+            } else {
+                ++it;
+            }
         }
     }
 }

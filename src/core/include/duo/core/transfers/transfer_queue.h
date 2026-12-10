@@ -17,6 +17,18 @@ struct TransferShared;
 struct TransferTask;
 } // namespace transfers_detail
 
+// What F5 / F6 do with `count` objects of the folder `from` when the other pane shows `to`
+// (empty: no folder there). The same folder: a copy goes next to the original, one object under
+// a name the user is asked for; a move is refused (task 024).
+enum class PaneTransfer {
+    NoTarget,
+    ToFolder,
+    AskName,    // a copy of one object into its own folder
+    CopyBeside, // of several: each gets its number without asking
+    SameFolder, // a move: nothing to do
+};
+PaneTransfer paneTransfer(TransferKind kind, const QString &from, const QString &to, qsizetype count);
+
 // The background transfer queue (task 020, inventory sections 5 and 12): one per app, shared
 // by every window. A copy or a move becomes a task; tasks run one at a time in the order they
 // were added, each on its own worker thread, so the window never waits. "One at a time" means
@@ -65,13 +77,17 @@ public:
     // when the same task (kind, sources, target) is not finished yet: it is not added twice.
     quint64 add(TransferKind kind, const QStringList &sources, const QString &targetFolder);
 
+    // A new task: copies `sources` (objects of one folder) next to themselves (task 024). `name`:
+    // the name for a single source; empty: the first free number for each. Returns 0 as add() does.
+    quint64 addCopyBeside(const QStringList &sources, const QString &name = {});
+
     // A new task: deletes `sources` (files, folders, links of one folder), to the Trash or for
     // good (task 022). A disk without a Trash needs forGood = true, after the user said so:
     // otherwise its objects stay and fail with NoTrash. Returns 0 as add() does.
     quint64 addDelete(const QStringList &sources, bool forGood);
 
     // All tasks in list order: running and queued in their order, finished ones too (at most
-    // kKeptFinished; the oldest goes first).
+    // kKeptFinished that failed and as many others; the oldest goes first).
     QList<TransferTaskInfo> tasks() const;
     std::optional<TransferTaskInfo> task(quint64 id) const;
     // Some task is queued, running, paused or waits for a decision.
@@ -116,7 +132,8 @@ signals:
     void taskFinished(quint64 id);
 
 private:
-    quint64 enqueue(std::unique_ptr<transfers_detail::TransferTask> task, const QStringList &sources);
+    quint64 enqueue(std::unique_ptr<transfers_detail::TransferTask> task, QList<TransferItem> items);
+    void noteFinished(transfers_detail::TransferTask &task);
     // `task` is queued and may not start yet because of another one.
     bool isBlocked(const transfers_detail::TransferTask &task) const;
     void tick();
@@ -139,6 +156,7 @@ private:
     bool m_dirty = false;
     bool m_waitingOutdated = false; // a task came, started or ended: waitsForFolders again
     QList<quint64> m_finishedToAnnounce;
+    quint64 m_finishedCount = 0;
     int m_notifications = 0;
 };
 

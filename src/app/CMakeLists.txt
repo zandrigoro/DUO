@@ -8,6 +8,8 @@ qt_add_executable(duo
     cell_pixmap_cache.cpp
     click_probe.h
     click_probe.cpp
+    copy_name_box.h
+    copy_name_box.cpp
     delete_question.h
     delete_question.cpp
     file_action_texts.h
@@ -73,7 +75,11 @@ qt_add_executable(duo
     state_probe.cpp
     transfer_probe.h
     transfer_probe.cpp
+    text_fit.h
+    text_fit.cpp
     transfer_attention.h
+    transfer_line.h
+    transfer_line.cpp
     transfer_looks.h
     transfer_looks.cpp
     transfer_texts.h
@@ -82,6 +88,8 @@ qt_add_executable(duo
     transfer_windows.cpp
     transfers_panel.h
     transfers_panel.cpp
+    transfers_panel_state.h
+    transfers_panel_state.cpp
     titlebar_fonts.h
     titlebar_fonts.cpp
     tree_button.h

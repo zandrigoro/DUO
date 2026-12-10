@@ -88,6 +88,8 @@ public:
 
     // The name `newName` for the existing object `path`, against its folder and disk.
     NameCheck checkName(const QString &path, const QString &newName);
+    // The name `name` for a copy of something in `folder`: also never the original's own.
+    NameCheck checkNewName(const QString &folder, const QString &name) const;
     FileActionResult rename(const QString &path, const QString &newName);
     // Creates `baseName` in `folder`, or "baseName (2)", "(3)"... when it is taken.
     FileActionResult createFolder(const QString &folder, const QString &baseName);
