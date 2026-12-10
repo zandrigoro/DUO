@@ -71,7 +71,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     m_transfersPanel->hide();
     layout->addWidget(m_transfersPanel);
     // Not a QStatusBar: its margins would move the columns from those of the panel.
-    m_message = new StatusMessage(m_transfers, central);
+    m_message = new StatusMessage(m_transfers, m_actions.history(), central);
     layout->addWidget(m_message);
     setCentralWidget(central);
 
@@ -90,6 +90,10 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     connect(m_message, &StatusMessage::resultShown, m_transfersPanel, &TransfersPanel::setResultShown);
     connect(m_message, &StatusMessage::panelToggled, m_transfersPanel, &TransfersPanel::toggle);
     connect(m_message, &StatusMessage::detailsWanted, m_transfersPanel, &TransfersPanel::openDetails);
+    connect(m_message, &StatusMessage::stepWanted, this,
+            [this](bool redo) { runHistoryAction(redo ? HistoryAction::Redo : HistoryAction::Undo); });
+    connect(&m_actions.history(), &core::ActionHistory::changed, this, &MainWindow::syncMainMenu);
+    syncMainMenu();
     const auto showFolder = [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); };
     connect(m_transfersPanel, &TransfersPanel::showFolder, this, showFolder);
     connect(m_message, &StatusMessage::showFolder, this, showFolder);
@@ -127,6 +131,22 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
     }
+    if (const auto history = historyActionFor(*key)) {
+        // In a text field it is the field's own. Done here, because in another layout the field
+        // does not know the key and would let it through.
+        auto *edit = qobject_cast<QLineEdit *>(watched);
+        if (!edit)
+            edit = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+        if (edit) {
+            if (*history == HistoryAction::Undo)
+                edit->undo();
+            else
+                edit->redo();
+        } else if (!key->isAutoRepeat()) { // one press, one step
+            runHistoryAction(*history);
+        }
+        return true;
+    }
     const auto action = tabActionFor(*key);
     if (!action)
         return QMainWindow::eventFilter(watched, event);
@@ -142,8 +162,10 @@ QWidget *MainWindow::createTopBar()
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(4);
 
-    // Menu and command search have no content yet (later tasks).
-    layout->addWidget(new QPushButton(tr("Menu"), bar));
+    auto *menu = new QPushButton(tr("Menu"), bar);
+    menu->setMenu(createMainMenu(menu));
+    layout->addWidget(menu);
+    // The command search has no content yet (a later task).
     layout->addWidget(new QPushButton(tr("Search commands"), bar));
 
     m_workspaceButton = new QPushButton(bar);
@@ -178,6 +200,31 @@ QWidget *MainWindow::createTopBar()
     settings->setMenu(createSettingsMenu(settings));
     layout->addWidget(settings);
     return bar;
+}
+
+QMenu *MainWindow::createMainMenu(QWidget *parent)
+{
+    m_mainMenu = new QMenu(parent);
+    m_mainMenu->setToolTipsVisible(true);
+    m_undo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Undo); });
+    m_redo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Redo); });
+    return m_mainMenu;
+}
+
+void MainWindow::syncMainMenu()
+{
+    const auto sync = [this](QAction *action, bool redo) {
+        const core::ActionStep *step = m_actions.history().next(redo);
+        const QString text = TransferTexts::stepCommand(step, redo);
+        QString label = text;
+        label.replace(QLatin1Char('&'), QLatin1String("&&")); // a name is no shortcut
+        action->setText(label + QLatin1Char('\t')
+                        + historyShortcutText(redo ? HistoryAction::Redo : HistoryAction::Undo));
+        action->setToolTip(step ? text : TransferTexts::nothingToDo(redo));
+        action->setEnabled(step != nullptr);
+    };
+    sync(m_undo, false);
+    sync(m_redo, true);
 }
 
 QMenu *MainWindow::createSettingsMenu(QWidget *parent)
@@ -247,8 +294,10 @@ QWidget *MainWindow::createPanes()
     m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, panes);
     for (PaneWidget *shown : {m_left, m_right}) {
         connect(shown, &PaneWidget::notice, this, [this](const QString &text, bool bad) {
+            // What a pane tells of is a rename or a new folder it has just done: the last step.
+            const core::ActionStep *step = bad ? nullptr : m_actions.history().next(false);
             showNotice(text, bad ? kNotDoneNoticeMs : kDoneNoticeMs,
-                       bad ? TransferTexts::State::Failed : TransferTexts::State::Done);
+                       bad ? TransferTexts::State::Failed : TransferTexts::State::Done, step ? step->id : 0);
         });
         connect(shown, &PaneWidget::copyNamed, this, [this](const QString &source, const QString &name) {
             if (m_transfers.addCopyBeside({source}, name) == 0)
@@ -327,6 +376,31 @@ void MainWindow::runFileAction(FileAction action)
     }
 }
 
+void MainWindow::runHistoryAction(HistoryAction action)
+{
+    const bool redo = action == HistoryAction::Redo;
+    core::ActionHistory &history = m_actions.history();
+    const core::StepRequest request = history.prepare(redo);
+    switch (request.state) {
+    case core::StepRequest::State::Nothing:
+        showNotice(TransferTexts::nothingToDo(redo), kDoneNoticeMs);
+        return;
+    case core::StepRequest::State::Busy:
+        showNotice(TransferTexts::stepBusy(redo), kDoneNoticeMs);
+        return;
+    case core::StepRequest::State::Ready:
+        break;
+    }
+    if (!request.asks()) {
+        history.start(request);
+        return;
+    }
+    m_deleteQuestion = new DeleteQuestion(core::FileActions::questionFor(request), this);
+    m_deleteQuestion->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_deleteQuestion, &QDialog::accepted, this, [this, request] { m_actions.history().start(request); });
+    m_deleteQuestion->open();
+}
+
 void MainWindow::deleteSelected(bool forGood)
 {
     const PaneWidget *from = pane(m_state.activePane());
@@ -396,9 +470,9 @@ bool MainWindow::confirmCloseWithTransfers()
     return true;
 }
 
-void MainWindow::showNotice(const QString &text, int ms, TransferTexts::State state)
+void MainWindow::showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step)
 {
-    m_message->showNotice(text, ms, state);
+    m_message->showNotice(text, ms, state, step);
 }
 
 core::WindowGeometry MainWindow::currentGeometry() const
