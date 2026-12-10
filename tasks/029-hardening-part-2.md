@@ -6,17 +6,18 @@ Depends on: 028 (PR #90).
 Branch: `task/029-hardening-2`, new pull request.
 
 ## Goal
-Copying never downloads gigabytes from the cloud by surprise, keeps what macOS stores beside a file, uses the
+Copying says plainly when it downloads files from the cloud, keeps what macOS stores beside a file, uses the
 fast copy the disk offers, and the window stays alive when 100,000 files are pasted.
 
 ## Problems
 1. **Cloud placeholders (B9).** OneDrive "Files On-Demand", iCloud, Dropbox: reading a cloud-only file downloads it.
    Counting, the conflict scan and the free-space check must read names, sizes and times only, and that must not
-   start a download. Before a copy or move that would download more than 100 MB of cloud-only files, the card asks,
-   in plain words, for example: "Ці файли зберігаються лише в OneDrive: буде завантажено 2,4 ГБ з інтернету."
-   Buttons: [Завантажити й копіювати] [Скасувати]. Windows marks such files with
-   `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (and `…_OFFLINE` / `…_RECALL_ON_OPEN`); macOS and Linux: say what you
-   found and what you did. A move inside the same cloud folder downloads nothing and asks nothing.
+   start a download. **No question** (the status bar already shows the size and the time):
+   while cloud-only files are being downloaded, the task's line in the status bar and the panel says so in plain
+   words, for example "Завантаження з OneDrive · 1,2 з 2,4 ГБ · залишилось 3 хв", so the user understands why it
+   is slower and can cancel. Windows marks such files with `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (and
+   `…_OFFLINE` / `…_RECALL_ON_OPEN`); macOS and Linux: say what you found and what you did.
+   A move inside the same cloud folder downloads nothing.
 2. **macOS metadata (B8).** The block copy drops extended attributes (Finder tags, comments, quarantine flag,
    resource forks). On macOS copy with `copyfile(3)` (`COPYFILE_DATA | COPYFILE_XATTR | COPYFILE_SECURITY`, and
    `COPYFILE_CLONE` on APFS) behind the Platform layer, keeping progress and cancel.
@@ -32,7 +33,7 @@ Network disks and FTP; the transfer panel look; drag and drop (C7).
 
 ## Acceptance criteria
 1. Tests with a fake cloud-only file (the Platform layer says "cloud-only"): counting and the scan do not open
-   its content; over 100 MB the card asks; Cancel copies nothing; under 100 MB no question.
+   its content; the line names the download while such files are copied; Cancel stops it.
 2. On the worker's Windows: a real OneDrive folder if there is one (say if not); then the author's manual check.
 3. macOS CI: a copied file keeps an extended attribute (for example `com.apple.metadata:_kMDItemUserTags`);
    progress and cancel still work.
@@ -46,4 +47,4 @@ Network disks and FTP; the transfer panel look; drag and drop (C7).
 
 ## Manual checks for the author
 1. If you use OneDrive: in File Explorer right-click a big folder → "Звільнити місце" (Free up space), then copy
-   it with F5 in DUO: DUO says how much will be downloaded and asks first.
+   it with F5 in DUO: the status bar says that the files are downloaded from OneDrive, with the size and time.
