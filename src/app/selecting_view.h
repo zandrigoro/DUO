@@ -66,6 +66,8 @@ protected:
                          });
         QObject::connect(m_list.model(), &core::FileListModel::selectionChanged, this,
                          [this] { followSelection(); });
+        QObject::connect(m_list.model(), &core::FileListModel::cutChanged, this,
+                         [this] { this->viewport()->update(); });
     }
 
     // As `change`, but the list does not scroll to the new current row.

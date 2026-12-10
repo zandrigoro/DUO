@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "duo/core/actions/file_actions.h"
+#include "duo/core/actions/file_clipboard.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
@@ -39,7 +40,8 @@ public:
     MainWindow(core::WindowLayoutState &state, core::ListSettings &listSettings,
                core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
                core::PaneTree &rightTree, core::HistoryStore &history,
-               core::TransferQueue &transfers, core::FileActions &actions, QWidget *parent = nullptr);
+               core::TransferQueue &transfers, core::FileActions &actions, core::FileClipboard &clipboard,
+               QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
     {
@@ -69,6 +71,10 @@ public:
     // Ctrl+Z, Ctrl+Y (task 025): the next step of the history of file actions. Asks first when
     // copies would be deleted for good; says so when there is nothing to do or one still runs.
     void runHistoryAction(HistoryAction action);
+    // Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+C (task 026) in the active pane.
+    void runClipboardAction(ClipboardAction action);
+    // "Копіювати як…": the selection of the active pane as text.
+    void copyAs(core::CopyAs as);
     QMenu *mainMenu() const { return m_mainMenu; }
     // The open question before deleting for good, or nullptr.
     DeleteQuestion *deleteQuestion() const { return m_deleteQuestion; }
@@ -93,6 +99,12 @@ protected:
 private:
     void deleteSelected(bool forGood);
     void startDelete(const core::DeleteRequest &request, bool doNotAskAgain);
+    void putFiles(bool cut);
+    void paste();
+    // An open rename ends, as with a click elsewhere.
+    void finishRename();
+    // The key belongs to a text field or the tree, or it is done; true: nobody else gets it.
+    bool handleClipboardKey(ClipboardAction action, QWidget *watched, bool autoRepeat);
 
     QWidget *createTopBar();
     QWidget *createActionBar();
@@ -105,6 +117,8 @@ private:
     void applyTheme();
     void syncSettingsMenu();
     void syncMainMenu();
+    // What can be copied and pasted, read when the menu opens.
+    void syncClipboardMenu();
     void onTransfersChanged();
     void onTransferFinished(quint64 id);
     // The exit question while transfers run; true when the window may close.
@@ -119,6 +133,7 @@ private:
     core::HistoryStore &m_history;
     core::TransferQueue &m_transfers;
     core::FileActions &m_actions;
+    core::FileClipboard &m_clipboard;
     QPointer<DeleteQuestion> m_deleteQuestion;
     TransfersPanel *m_transfersPanel = nullptr;
     QPushButton *m_workspaceButton = nullptr;
@@ -130,6 +145,10 @@ private:
     QMenu *m_mainMenu = nullptr;
     QAction *m_undo = nullptr;
     QAction *m_redo = nullptr;
+    QAction *m_copy = nullptr;
+    QAction *m_cut = nullptr;
+    QAction *m_paste = nullptr;
+    QMenu *m_copyAs = nullptr;
     QAction *m_themeSystem = nullptr;
     QAction *m_themeLight = nullptr;
     QAction *m_themeDark = nullptr;

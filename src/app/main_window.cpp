@@ -24,6 +24,8 @@
 
 #include "duo/core/window_metrics.h"
 #include "copy_name_box.h"
+#include "file_action_texts.h"
+#include "folder_tree_view.h"
 #include "menu_check_style.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
@@ -45,7 +47,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
                        core::PaneList &leftList, core::PaneList &rightList,
                        core::PaneTree &leftTree, core::PaneTree &rightTree,
                        core::HistoryStore &history, core::TransferQueue &transfers,
-                       core::FileActions &actions, QWidget *parent)
+                       core::FileActions &actions, core::FileClipboard &clipboard, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
@@ -56,6 +58,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_history(history)
     , m_transfers(transfers)
     , m_actions(actions)
+    , m_clipboard(clipboard)
 {
     setWindowTitle(tr("DUO"));
 
@@ -110,11 +113,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         || QApplication::activeModalWidget())
         return QMainWindow::eventFilter(watched, event);
     const auto *key = static_cast<QKeyEvent *>(event);
-    // An open rename ends first, as with a click elsewhere: the command finds the new name.
-    const auto finishRename = [this] {
-        m_left->finishRename();
-        m_right->finishRename();
-    };
+    // An open rename ends first: the command finds the new name.
     if (const auto transfer = transferActionFor(*key)) {
         finishRename();
         runTransfer(*transfer);
@@ -147,11 +146,65 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
         return true;
     }
+    if (const auto clipboard = clipboardActionFor(*key);
+        clipboard && handleClipboardKey(*clipboard, static_cast<QWidget *>(watched), key->isAutoRepeat()))
+        return true;
+    if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
+        // The list then does its own with Esc.
+        for (const PaneWidget *shown : {m_left, m_right}) {
+            if (widget == shown->currentView())
+                m_clipboard.cancelCut(shown->shownFolder());
+        }
+    }
     const auto action = tabActionFor(*key);
     if (!action)
         return QMainWindow::eventFilter(watched, event);
     finishRename();
     pane(m_state.activePane())->runTabAction(*action);
+    return true;
+}
+
+void MainWindow::finishRename()
+{
+    m_left->finishRename();
+    m_right->finishRename();
+}
+
+bool MainWindow::handleClipboardKey(ClipboardAction action, QWidget *watched, bool autoRepeat)
+{
+    // A key the focused widget does not want comes again for its parents.
+    QWidget *focus = QApplication::focusWidget();
+    auto *edit = qobject_cast<QLineEdit *>(watched);
+    if (!edit)
+        edit = qobject_cast<QLineEdit *>(focus);
+    if (edit) {
+        // Done here, because in another layout the field does not know the key.
+        switch (action) {
+        case ClipboardAction::Copy:
+            edit->copy();
+            return true;
+        case ClipboardAction::Cut:
+            if (edit->isReadOnly())
+                edit->copy();
+            else
+                edit->cut();
+            return true;
+        case ClipboardAction::Paste:
+            if (!edit->isReadOnly())
+                edit->paste();
+            return true;
+        case ClipboardAction::CopyPath:
+            return false;
+        }
+    }
+    // The tree shows another folder as the current one: the files of the list are not meant.
+    const auto isTree = [this](const QWidget *widget) {
+        return widget && (widget == m_left->treeView() || widget == m_right->treeView());
+    };
+    if (action != ClipboardAction::Paste && (isTree(watched) || isTree(focus)))
+        return false;
+    if (!autoRepeat)
+        runClipboardAction(action);
     return true;
 }
 
@@ -208,7 +261,32 @@ QMenu *MainWindow::createMainMenu(QWidget *parent)
     m_mainMenu->setToolTipsVisible(true);
     m_undo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Undo); });
     m_redo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Redo); });
+    m_mainMenu->addSeparator();
+    const auto add = [this](QMenu *menu, const QString &text, ClipboardAction action) {
+        return menu->addAction(text + QLatin1Char('\t') + clipboardShortcutText(action), this,
+                               [this, action] { runClipboardAction(action); });
+    };
+    m_copy = add(m_mainMenu, tr("Copy"), ClipboardAction::Copy);
+    m_cut = add(m_mainMenu, tr("Cut"), ClipboardAction::Cut);
+    m_paste = add(m_mainMenu, tr("Paste"), ClipboardAction::Paste);
+    m_copyAs = m_mainMenu->addMenu(tr("Copy as…"));
+    m_copyAs->addAction(tr("Name", "copy as"), this, [this] { copyAs(core::CopyAs::Name); });
+    add(m_copyAs, tr("Full path"), ClipboardAction::CopyPath);
+    m_copyAs->addAction(tr("Path in quotes"), this, [this] { copyAs(core::CopyAs::QuotedPath); });
+    connect(m_mainMenu, &QMenu::aboutToShow, this, &MainWindow::syncClipboardMenu);
     return m_mainMenu;
+}
+
+void MainWindow::syncClipboardMenu()
+{
+    const PaneWidget *from = pane(m_state.activePane());
+    const bool any = !from->selectedNames().isEmpty();
+    m_copy->setEnabled(any);
+    m_cut->setEnabled(any);
+    m_copyAs->menuAction()->setEnabled(any);
+    const bool files = m_clipboard.hasFiles();
+    m_paste->setEnabled(files && !from->shownFolder().isEmpty());
+    m_paste->setToolTip(files ? tr("Paste") : FileActionTexts::noFilesToPaste());
 }
 
 void MainWindow::syncMainMenu()
@@ -372,6 +450,76 @@ void MainWindow::runFileAction(FileAction action)
         break;
     case FileAction::NewFolder:
         pane(m_state.activePane())->createFolder();
+        break;
+    }
+}
+
+void MainWindow::runClipboardAction(ClipboardAction action)
+{
+    switch (action) {
+    case ClipboardAction::Copy:
+    case ClipboardAction::Cut:
+        putFiles(action == ClipboardAction::Cut);
+        break;
+    case ClipboardAction::Paste:
+        paste();
+        break;
+    case ClipboardAction::CopyPath:
+        copyAs(core::CopyAs::FullPath);
+        break;
+    }
+}
+
+void MainWindow::putFiles(bool cut)
+{
+    finishRename();
+    const PaneWidget *from = pane(m_state.activePane());
+    const QStringList names = from->selectedNames();
+    if (!names.isEmpty() && !m_clipboard.putFiles(from->shownFolder(), names, cut))
+        showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
+                   TransferTexts::State::Failed);
+}
+
+void MainWindow::copyAs(core::CopyAs as)
+{
+    finishRename();
+    const PaneWidget *from = pane(m_state.activePane());
+    QStringList paths;
+    for (const QString &name : from->selectedNames())
+        paths << QDir(from->shownFolder()).filePath(name);
+    if (paths.isEmpty())
+        return;
+    const QString text = core::copyAsText(as, paths);
+    if (m_clipboard.putText(text))
+        showNotice(FileActionTexts::copiedAs(as, paths.size(), text), kDoneNoticeMs);
+    else
+        showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
+                   TransferTexts::State::Failed);
+}
+
+void MainWindow::paste()
+{
+    using State = core::PasteResult::State;
+    finishRename();
+    PaneWidget *into = pane(m_state.activePane());
+    const core::PasteResult result = m_clipboard.paste(into->shownFolder());
+    switch (result.state) {
+    case State::NoFolder:
+    case State::Started:
+        break;
+    case State::NoFiles:
+        showNotice(FileActionTexts::noFilesToPaste(), kDoneNoticeMs);
+        break;
+    case State::SameFolder:
+        showNotice(TransferTexts::notMoved(FileActionTexts::alreadyInFolder()), kNotDoneNoticeMs,
+                   TransferTexts::State::Failed);
+        break;
+    case State::AskName:
+        into->askCopyName(result.source);
+        break;
+    case State::AlreadyQueued:
+        showNotice(result.cut ? tr("This move is already in the queue") : tr("This copy is already in the queue"),
+                   kDoneNoticeMs);
         break;
     }
 }
