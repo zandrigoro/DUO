@@ -40,6 +40,7 @@ DUO is built around three things:
 - Delete to the Recycle Bin (Delete), or for good after a question (Shift+Delete); rename in place (F2); new folder (F7).
 - Select several items: Ctrl+click, Shift+click, a rubber band, Space, Ctrl+A, invert (Ctrl+Shift+A); the count and size in the pane status line.
 - A calm transfer panel: it opens by itself only for a question; the status bar shows progress and says in one line what happened and why.
+- Undo and redo of file actions (Ctrl+Z / Ctrl+Y, 50 steps): copies go to the Recycle Bin, moved files go back, deleted files come back from the Recycle Bin.
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - English and Ukrainian interface.
 

@@ -1,6 +1,6 @@
 # 025: Ctrl+Z and Ctrl+Y (undo and redo of file actions)
 
-Status: open
+Status: done (PR #82, accepted 2026-12-10)
 Roadmap item: C6 "multi-level Ctrl+Z".
 Depends on: 024 (PR #77, merged).
 Branch: `task/025-undo-redo`, new pull request.
