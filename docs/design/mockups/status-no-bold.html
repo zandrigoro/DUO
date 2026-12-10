@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><title>DUO: рядок стану без жирного</title>
+<style>
+body{margin:0;padding:24px;background:#e9e9e9;font:13px "Segoe UI",system-ui,sans-serif;color:#1b1b1b}
+h1{font-size:18px;font-weight:600;margin:0 0 4px}
+p.lead{margin:0 0 20px;color:#555;max-width:760px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:1600px}
+.col h2{font-size:14px;font-weight:600;margin:0 0 8px}
+.win{background:#f3f3f3;border:1px solid #ccc;border-radius:6px;overflow:hidden;margin-bottom:14px}
+.cap{font-size:12px;color:#666;padding:6px 10px;border-bottom:1px solid #ddd;background:#fafafa}
+.sb{display:flex;align-items:center;gap:14px;height:34px;padding:0 10px;border-top:1px solid #d6d6d6;background:#f3f3f3;white-space:nowrap}
+.sb .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sb .num{color:#333}
+.btn{border:1px solid #ccc;background:#fff;border-radius:4px;padding:3px 14px}
+.bar{height:3px;background:#ddd;position:relative}.bar i{position:absolute;left:0;top:0;bottom:0;background:#2a6fdb}
+.lnk{color:#1b1b1b;text-decoration:underline}
+.verb-run{color:#9a4a00}
+.panel{background:#fff;border-top:1px solid #ddd}
+.row{display:flex;align-items:center;gap:14px;height:34px;padding:0 10px;white-space:nowrap;border-bottom:1px solid #eee}
+.row .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.A .v{font-weight:600}
+.B .v{font-weight:400}
+.toggle{float:right;color:#9a4a00}
+.o{color:#9a4a00}
+.tg{color:#9a4a00;font-size:14px;padding:0 4px}
+.vars{max-width:900px;margin-top:28px}
+.vars h2{font-size:16px;font-weight:600;margin:0 0 4px}
+.vars h3{font-size:14px;font-weight:600;margin:18px 0 6px}
+</style></head><body>
+<h1>Рядок стану: дієслово жирним чи звичайним</h1>
+<p class="lead">Ліворуч так, як зараз. Праворуч та сама картина, де дієслово звичайним шрифтом. Колір дієслова під час очікування рішення (помаранчевий) лишається: це єдиний акцент рядка.</p>
+<div class="pair">
+ <div class="col A"><h2>Зараз (жирне)</h2>
+  <div class="win"><div class="cap">Копіювання йде</div>
+   <div class="bar"><i style="width:34%"></i></div>
+   <div class="sb"><span class="txt"><span class="v">Копіювання</span> з «DUO-test» у «1-Фотограф» · 176 папок, 554 файли</span><span class="num">2,3 ГБ з 6,7 ГБ</span><span class="num">34%</span><span class="btn">Скасувати</span></div></div>
+  <div class="win"><div class="cap">Чекає на рішення</div>
+   <div class="bar"><i style="width:80%"></i></div>
+   <div class="sb"><span class="txt"><span class="v verb-run">Копіювання</span> з «Звідки (9)» у «Куди» · 5 файлів</span><span class="num">26,7 кБ з 33,4 кБ</span><span class="num">80%</span><span class="btn">Скасувати</span></div></div>
+  <div class="win"><div class="cap">Скасовано</div>
+   <div class="sb"><span class="txt"><span class="v">Скасовано:</span> скопіювати 554 файли і 20 папок · <span class="lnk">Повторити дію</span></span></div></div>
+  <div class="win"><div class="cap">Готово</div>
+   <div class="sb"><span class="txt"><span class="v">Скопійовано</span> 137 з 250 · 113 пропущено: такі самі вже є · <span class="lnk">Подробиці</span></span></div></div>
+  <div class="win"><div class="cap">Розгорнута панель, два завдання</div>
+   <div class="panel">
+    <div class="row"><span class="txt"><span class="v">Копіювання</span> з «DUO-test» у «1-Фотограф» · 176 папок, 554 файли</span><span class="num">2,3 ГБ з 6,7 ГБ</span><span class="num">34%</span><span class="btn">Скасувати</span></div>
+    <div class="row"><span class="txt"><span class="v">Переміщення</span> з «Нові знімки» у «Квіти» · 12 файлів</span><span class="num">чекає</span><span class="num">&nbsp;&nbsp;&nbsp;</span><span class="btn">Скасувати</span></div>
+   </div></div>
+ </div>
+ <div class="col B"><h2>Пропозиція (звичайне)</h2>
+  <div class="win"><div class="cap">Копіювання йде</div>
+   <div class="bar"><i style="width:34%"></i></div>
+   <div class="sb"><span class="txt"><span class="v">Копіювання</span> з «DUO-test» у «1-Фотограф» · 176 папок, 554 файли</span><span class="num">2,3 ГБ з 6,7 ГБ</span><span class="num">34%</span><span class="btn">Скасувати</span></div></div>
+  <div class="win"><div class="cap">Чекає на рішення</div>
+   <div class="bar"><i style="width:80%"></i></div>
+   <div class="sb"><span class="txt"><span class="v verb-run">Копіювання</span> з «Звідки (9)» у «Куди» · 5 файлів</span><span class="num">26,7 кБ з 33,4 кБ</span><span class="num">80%</span><span class="btn">Скасувати</span></div></div>
+  <div class="win"><div class="cap">Скасовано</div>
+   <div class="sb"><span class="txt"><span class="v">Скасовано:</span> скопіювати 554 файли і 20 папок · <span class="lnk">Повторити дію</span></span></div></div>
+  <div class="win"><div class="cap">Готово</div>
+   <div class="sb"><span class="txt"><span class="v">Скопійовано</span> 137 з 250 · 113 пропущено: такі самі вже є · <span class="lnk">Подробиці</span></span></div></div>
+  <div class="win"><div class="cap">Розгорнута панель, два завдання</div>
+   <div class="panel">
+    <div class="row"><span class="txt"><span class="v">Копіювання</span> з «DUO-test» у «1-Фотограф» · 176 папок, 554 файли</span><span class="num">2,3 ГБ з 6,7 ГБ</span><span class="num">34%</span><span class="btn">Скасувати</span></div>
+    <div class="row"><span class="txt"><span class="v">Переміщення</span> з «Нові знімки» у «Квіти» · 12 файлів</span><span class="num">чекає</span><span class="num">&nbsp;&nbsp;&nbsp;</span><span class="btn">Скасувати</span></div>
+   </div></div>
+ </div>
+</div>
+<div class="vars"><h2>Колір, коли програма чекає на рішення</h2><p class="lead">Усе звичайним шрифтом. Помаранчевий показує, яке завдання чекає на тебе. Кнопка ⌃ у кутку теж помаранчева, як зараз.</p><h3>1) Тільки дієслово</h3>
+<div class="win"><div class="cap">Рядок стану, панель згорнута</div><div class="bar"><i style="width:80%"></i></div>
+<div class="sb"><span class="txt"><span class="o">Копіювання</span> з «Звідки (9)» у «Куди» · 5 файлів</span><span class="num">26,7 кБ з 33,4 кБ</span><span class="num">80%</span><span class="btn">Скасувати</span><span class="tg">⌃</span></div></div>
+<div class="win"><div class="cap">Панель розгорнута: одне завдання йде, друге чекає рішення</div><div class="panel">
+<div class="row"><span class="txt">Переміщення з «Нові знімки» у «Квіти» · 12 файлів</span><span class="num">1,1 ГБ з 2,0 ГБ</span><span class="num">55%</span><span class="btn">Скасувати</span></div>
+<div class="row"><span class="txt"><span class="o">Копіювання</span> з «Звідки (9)» у «Куди» · 5 файлів</span><span class="num">26,7 кБ з 33,4 кБ</span><span class="num">80%</span><span class="btn">Скасувати</span></div></div></div><h3>2) Дієслово й опис завдання</h3>
+<div class="win"><div class="cap">Рядок стану, панель згорнута</div><div class="bar"><i style="width:80%"></i></div>
+<div class="sb"><span class="txt"><span class="o">Копіювання з «Звідки (9)» у «Куди» · 5 файлів</span></span><span class="num">26,7 кБ з 33,4 кБ</span><span class="num">80%</span><span class="btn">Скасувати</span><span class="tg">⌃</span></div></div>
+<div class="win"><div class="cap">Панель розгорнута: одне завдання йде, друге чекає рішення</div><div class="panel">
+<div class="row"><span class="txt">Переміщення з «Нові знімки» у «Квіти» · 12 файлів</span><span class="num">1,1 ГБ з 2,0 ГБ</span><span class="num">55%</span><span class="btn">Скасувати</span></div>
+<div class="row"><span class="txt"><span class="o">Копіювання з «Звідки (9)» у «Куди» · 5 файлів</span></span><span class="num">26,7 кБ з 33,4 кБ</span><span class="num">80%</span><span class="btn">Скасувати</span></div></div></div><h3>3) Увесь рядок (і цифри)</h3>
+<div class="win"><div class="cap">Рядок стану, панель згорнута</div><div class="bar"><i style="width:80%"></i></div>
+<div class="sb"><span class="txt"><span class="o">Копіювання з «Звідки (9)» у «Куди» · 5 файлів</span></span><span class="num o">26,7 кБ з 33,4 кБ</span><span class="num o">80%</span><span class="btn">Скасувати</span><span class="tg">⌃</span></div></div>
+<div class="win"><div class="cap">Панель розгорнута: одне завдання йде, друге чекає рішення</div><div class="panel">
+<div class="row"><span class="txt">Переміщення з «Нові знімки» у «Квіти» · 12 файлів</span><span class="num">1,1 ГБ з 2,0 ГБ</span><span class="num">55%</span><span class="btn">Скасувати</span></div>
+<div class="row"><span class="txt"><span class="o">Копіювання з «Звідки (9)» у «Куди» · 5 файлів</span></span><span class="num o">26,7 кБ з 33,4 кБ</span><span class="num o">80%</span><span class="btn">Скасувати</span></div></div></div></div></body></html>
