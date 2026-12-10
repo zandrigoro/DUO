@@ -52,6 +52,16 @@ struct PasteResult
     QString source;
 };
 
+// `names` of `folder`, for the clipboard or a drag. `folders`: see FileClipboard::putFiles().
+platform::ClipboardFiles filesOfFolder(const QString &folder, const QStringList &names,
+                                       std::optional<qint64> folders = {});
+
+// Puts `files` into `folder` with the transfer queue: a move when they are cut, otherwise a copy; what
+// is in `folder` already is copied next to itself. `askName`: a single copy of that kind is not
+// started, its name is asked for (AskName); otherwise it gets a number. For a paste and a drop.
+PasteResult placeFiles(TransferQueue &queue, const platform::ClipboardFiles &files, const QString &folder,
+                       bool askName);
+
 // Copy, cut and paste of files (task 026), between the panes and with other programs. A paste is an
 // ordinary task of the transfer queue.
 //

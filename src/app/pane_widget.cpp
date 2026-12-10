@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <QApplication>
+#include <QDrag>
 #include <QHBoxLayout>
 #include <QItemSelection>
 #include <QKeyEvent>
@@ -23,6 +24,7 @@
 #include <QVBoxLayout>
 
 #include "address_field.h"
+#include "duo/core/platform/clipboard_files.h"
 #include "duo/core/platform/path_case.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "drop_arrow_button.h"
@@ -36,6 +38,7 @@
 #include "icon_list_view.h"
 #include "navigation_button.h"
 #include "navigation_keys.h"
+#include "pane_drop.h"
 #include "popup_replay.h"
 #include "refresh_button.h"
 #include "rename_editor.h"
@@ -139,7 +142,8 @@ private:
 
 PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
                        core::PaneTree &tree, core::HistoryStore &history,
-                       core::FileActions &actions, core::FileOpener &opener, QWidget *parent)
+                       core::FileActions &actions, core::FileOpener &opener,
+                       core::FileDrag &drag, QWidget *parent)
     : QWidget(parent)
     , m_state(state)
     , m_list(list)
@@ -350,6 +354,11 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
                 m_opener.open(m_navigator.fileOfRow(index.row()));
         });
     }
+
+    auto *drop = new PaneDrop(m_list, drag, *m_listView, *m_iconView, this);
+    connect(drop, &PaneDrop::dropped, this, &PaneWidget::dropped);
+    m_listView->onDrag = [this](int row) { startDrag(row); };
+    m_iconView->onDrag = m_listView->onDrag;
 
     m_slowClickTimer.setSingleShot(true);
     connect(&m_slowClickTimer, &QTimer::timeout, this, [this] {
@@ -632,6 +641,24 @@ void PaneWidget::followSlowClick(QObject *watched, QEvent *event)
         return;
     m_slowClick = index;
     m_slowClickPosition = position;
+}
+
+void PaneWidget::startDrag(int row)
+{
+    m_slowClickTimer.stop();
+    m_slowClick = QPersistentModelIndex();
+    const core::platform::ClipboardFiles files =
+        core::filesOfFolder(shownFolder(), selectedNames(), selectedFolders());
+    if (files.isEmpty())
+        return;
+    auto *drag = new QDrag(this); // Qt deletes it
+    drag->setMimeData(core::platform::makeDraggedFiles(files).release());
+    const QPixmap picture = dragPicture(m_list.model()->itemAt(row).isFolder, files.paths.size(), *this);
+    drag->setPixmap(picture);
+    const QSizeF size = picture.deviceIndependentSize();
+    drag->setHotSpot(QPoint(qRound(size.width() / 2), qRound(size.height()) + 2)); // over the mouse
+    // Whoever takes the files moves them itself: DUO deletes nothing after a drag.
+    drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
 }
 
 bool PaneWidget::isActive() const

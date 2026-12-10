@@ -8,6 +8,7 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_drag.h"
 #include "duo/core/actions/file_opener.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
@@ -43,7 +44,7 @@ public:
                core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
                core::PaneTree &rightTree, core::HistoryStore &history,
                core::TransferQueue &transfers, core::FileActions &actions, core::FileClipboard &clipboard,
-               core::FileOpener &opener,
+               core::FileOpener &opener, core::FileDrag &drag,
                QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
@@ -104,6 +105,7 @@ private:
     void startDelete(const core::DeleteRequest &request, bool doNotAskAgain);
     void putFiles(bool cut);
     void paste();
+    void showAlreadyQueued(bool move);
     // An open rename ends, as with a click elsewhere.
     void finishRename();
     // The key belongs to a text field or the tree, or it is done; true: nobody else gets it.
@@ -145,6 +147,7 @@ private:
     core::FileActions &m_actions;
     core::FileClipboard &m_clipboard;
     core::FileOpener &m_opener;
+    core::FileDrag &m_drag;
     QPointer<DeleteQuestion> m_deleteQuestion;
     quint64 m_trashTask = 0; // the task m_deleteQuestion asks for; 0: none runs yet
     TransfersPanel *m_transfersPanel = nullptr;

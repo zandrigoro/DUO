@@ -50,6 +50,19 @@ bool isPlain(const QString &path)
 
 PathSet::PathSet(const QStringList &paths, const std::function<QString(const QString &)> &folder)
 {
+    // All of one folder, as another program usually gives them (task 031): the list is shared.
+    if (!paths.isEmpty() && isPlain(paths.first())) {
+        const qsizetype length = folderLength(paths.first());
+        const QStringView first = QStringView(paths.first()).left(length);
+        const bool oneFolder = std::all_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
+            return isPlain(path) && folderLength(path) == length && QStringView(path).left(length) == first;
+        });
+        if (oneFolder) {
+            const QString last = first.toString();
+            m_folders[last.isEmpty() ? last : keyOf(folder ? folder(last) : last)].paths = paths;
+            return;
+        }
+    }
     QHash<QString, QString> keys; // by the folder as it is written
     QString last;
     Folder *into = nullptr;

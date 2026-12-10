@@ -40,6 +40,7 @@ if(WIN32)
     target_link_libraries(tst_cloud_files PRIVATE cldapi)
 endif()
 duo_add_test(tst_clipboard)
+duo_add_test(tst_drag)
 duo_add_test(tst_selection)
 
 # The mouse and the keys of the selection in the two real views (task 023). The only test with
@@ -57,16 +58,18 @@ target_sources(tst_selection_views PRIVATE
 target_include_directories(tst_selection_views PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_selection_views PRIVATE Qt6::Widgets)
 
-# The real window with a fake launcher (task 027), without a screen: all of the app but main() and
-# the probes. No program is ever started.
-duo_add_test(tst_open_files)
+# The real window, without a screen: all of the app but main() and the probes. tst_open_files (task
+# 027) has a fake launcher, so no program is ever started; tst_drag_window drags files (task 031).
 get_target_property(duo_app_sources duo SOURCES)
 list(FILTER duo_app_sources INCLUDE REGEX "^[a-z_]+\\.(h|cpp)$")
 list(FILTER duo_app_sources EXCLUDE REGEX "^main\\.cpp$|_probe\\.|^startup_|^font_warmup|^titlebar_fonts|^start_workspace")
 list(TRANSFORM duo_app_sources PREPEND ${PROJECT_SOURCE_DIR}/src/app/)
-target_sources(tst_open_files PRIVATE ${duo_app_sources})
-target_include_directories(tst_open_files PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_open_files PRIVATE Qt6::Widgets)
+foreach(name tst_open_files tst_drag_window)
+    duo_add_test(${name})
+    target_sources(${name} PRIVATE ${duo_app_sources})
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+    target_link_libraries(${name} PRIVATE Qt6::Widgets)
+endforeach()
 
 # The line of a transfer as it is painted, and the arrow of a submenu (task 030), without a screen.
 duo_add_test(tst_transfer_line)

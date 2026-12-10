@@ -6,12 +6,14 @@
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPersistentModelIndex>
 #include <QRubberBand>
 #include <QScrollBar>
 #include <QTimer>
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <optional>
 
 #include "duo/core/list/pane_list.h"
@@ -41,6 +43,20 @@ public:
         copySelection();
         this->viewport()->update();
     }
+
+    // The mouse drags the selected items, seized at the item of this row (task 031). Returns when the
+    // drag is over.
+    std::function<void(int row)> onDrag;
+
+    // The row a drag would drop into, painted with a frame; -1: none.
+    void setDropRow(int row)
+    {
+        if (row == dropRow())
+            return;
+        m_dropRow = row < 0 ? QModelIndex() : m_list.model()->index(row, m_column);
+        this->viewport()->update();
+    }
+    int dropRow() const { return m_dropRow.isValid() ? m_dropRow.row() : -1; }
 
 protected:
     using Mode = core::FileListModel::SelectMode;
@@ -93,6 +109,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         endBand();
+        forgetPress();
         const QModelIndex index = this->indexAt(event->position().toPoint());
         Base::mousePressEvent(event); // the current index, pressed(), the double-click
         core::FileListModel *model = m_list.model();
@@ -105,7 +122,13 @@ protected:
         } else if (event->button() == Qt::LeftButton && index.isValid()) {
             const Mode mode = shift ? (ctrl ? Mode::AddRange : Mode::Range)
                                     : (ctrl ? Mode::Toggle : Mode::Only);
-            withoutScrolling([&] { model->selectRow(index.row(), mode); });
+            m_pressed = index;
+            m_pressPosition = event->position().toPoint();
+            // A selected item may be the start of a drag of all of them: a click is what is released.
+            if (!shift && model->isRowSelected(index.row()) && (ctrl || model->selection().items > 1))
+                m_selectOnRelease = mode;
+            else
+                withoutScrolling([&] { model->selectRow(index.row(), mode); });
         } else if (event->button() == Qt::LeftButton) {
             m_bandOrigin = event->position().toPoint() + scrollOffset();
             m_bandKeeps = ctrl;
@@ -129,10 +152,18 @@ protected:
     {
         if (!(event->buttons() & Qt::LeftButton)) {
             endBand(); // its release went elsewhere
+            forgetPress();
             Base::mouseMoveEvent(event);
             return;
         }
-        // From an item nothing is drawn: that will be drag and drop.
+        if (m_pressed.isValid() && onDrag
+            && (event->position().toPoint() - m_pressPosition).manhattanLength()
+                   >= QApplication::startDragDistance()) {
+            const int row = m_pressed.row();
+            forgetPress();
+            onDrag(row);
+            return;
+        }
         if (!m_bandOrigin)
             return;
         m_bandEnd = event->position().toPoint();
@@ -150,14 +181,19 @@ protected:
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton)
+        if (event->button() == Qt::LeftButton) {
             endBand();
+            if (m_selectOnRelease && m_pressed.isValid())
+                withoutScrolling([&] { m_list.model()->selectRow(m_pressed.row(), *m_selectOnRelease); });
+            forgetPress();
+        }
         Base::mouseReleaseEvent(event);
     }
 
     void hideEvent(QHideEvent *event) override
     {
         endBand();
+        forgetPress();
         Base::hideEvent(event);
     }
 
@@ -319,6 +355,12 @@ private:
         updateBand();
     }
 
+    void forgetPress()
+    {
+        m_pressed = QPersistentModelIndex();
+        m_selectOnRelease.reset();
+    }
+
     void endBand()
     {
         m_bandOrigin.reset();
@@ -333,6 +375,12 @@ private:
     core::ViewMode m_viewMode;
     int m_column; // of the current index
     bool m_followingFocus = false;
+    // The item the left button went down on, until it goes up or the drag starts, and what its
+    // release still has to do with the selection.
+    QPersistentModelIndex m_pressed;
+    QPoint m_pressPosition;
+    std::optional<Mode> m_selectOnRelease;
+    QPersistentModelIndex m_dropRow;
     // The rubber band: where it began (contents coordinates; set by a press on an empty place),
     // where the mouse is (viewport), and what is drawn once the mouse has moved.
     std::optional<QPoint> m_bandOrigin;

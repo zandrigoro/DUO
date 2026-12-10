@@ -18,6 +18,9 @@ void paintSelectedBack(QPainter *painter, const QRect &rect, const QPalette &pal
 // rows of a QTreeView (not on macOS), and none around the tiles of a QListView.
 void paintFocusFrame(QPainter *painter, const QRect &rect, const QPalette &palette);
 
+// The folder a drag would drop into (task 031): a stronger tint and a frame of the accent colour.
+void paintDropTarget(QPainter *painter, const QRect &rect, const QPalette &palette);
+
 // The icon and the text of an item that was cut (task 026).
 inline constexpr qreal kCutOpacity = 0.5;
 
