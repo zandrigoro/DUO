@@ -114,11 +114,13 @@ add_library(duo_core STATIC
     include/duo/core/actions/action_history.h
     include/duo/core/actions/file_actions.h
     include/duo/core/actions/file_clipboard.h
+    include/duo/core/actions/file_drag.h
     include/duo/core/actions/file_opener.h
     actions/item_name.cpp
     actions/action_history.cpp
     actions/file_actions.cpp
     actions/file_clipboard.cpp
+    actions/file_drag.cpp
     actions/file_opener.cpp
 
     # Platform layer: the only place with OS-specific code

@@ -30,6 +30,14 @@ struct ClipboardFiles
 // readClipboardFiles() takes `files` back as they are, when the clipboard still has this object.
 std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, PlatformOs os = currentOs());
 
+// The name under which the app gives the list of files as Windows has it (CF_HDROP, a DROPFILES
+// block) from the clipboard or a drag of another program. Qt only makes URLs of it, which takes too
+// long for 100,000 files (task 031).
+inline constexpr char kWindowsFileList[] = "application/x-duo-windows-file-list";
+
+// The folders `files` are in, each once, without a slash at the end (but "/" and "C:/").
+QStringList foldersOf(const ClipboardFiles &files);
+
 // The files in `data`, from DUO or another program. Without a clear "cut" it is a copy. URLs that
 // are no local files and whole drives are left out.
 ClipboardFiles readClipboardFiles(const QMimeData &data, PlatformOs os = currentOs());

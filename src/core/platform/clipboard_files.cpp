@@ -58,6 +58,65 @@ QList<QUrl> urlsOf(const QMimeData &data, PlatformOs os)
     return urls;
 }
 
+// Takes the paths one by one: clean, each once, no drives.
+struct Reader
+{
+    ClipboardFiles files;
+    QSet<QString> seen;
+    QString folder; // of the last path that was taken, with "/" at the end
+
+    void reserve(qsizetype count)
+    {
+        seen.reserve(count);
+        files.paths.reserve(count);
+    }
+
+    void add(QString path)
+    {
+        // Most are files of one folder: then only the name is new (100,000 of them, task 029).
+        const QStringView name = QStringView(path).sliced(path.lastIndexOf(QLatin1Char('/')) + 1);
+        const bool sameFolder = !folder.isEmpty() && path.size() == folder.size() + name.size()
+                                && path.startsWith(folder);
+        if (!sameFolder || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) {
+            path = QDir::cleanPath(path); // Finder ends a folder with "/"
+            // A drive or the root has no name to copy it under.
+            if (!QDir::isAbsolutePath(path) || QFileInfo(path).fileName().isEmpty())
+                return;
+            folder = path.left(path.lastIndexOf(QLatin1Char('/')) + 1);
+        }
+        const qsizetype known = seen.size();
+        seen.insert(path);
+        if (seen.size() > known)
+            files.paths << path;
+    }
+};
+
+// A DROPFILES block: where the names begin (DWORD), a point, a flag, whether they are UTF-16 (DWORD);
+// then the names, each with a zero after it, and one more zero. False: it is not one.
+bool readWindowsList(const QByteArray &block, Reader &reader)
+{
+    constexpr qsizetype kHeader = 20;
+    constexpr qsizetype kIsWide = 16;
+    if (block.size() < kHeader || qFromLittleEndian<quint32>(block.constData() + kIsWide) == 0)
+        return false; // the old 8-bit names are left to Qt
+    const qsizetype begin = qFromLittleEndian<quint32>(block.constData());
+    if (begin < kHeader || begin > block.size())
+        return false;
+    QString names((block.size() - begin) / 2, Qt::Uninitialized);
+    qFromLittleEndian<char16_t>(block.constData() + begin, names.size(), names.data());
+    names.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    reader.reserve(names.count(QChar(u'\0')));
+    for (qsizetype at = 0; at < names.size();) {
+        const qsizetype zero = names.indexOf(QChar(u'\0'), at);
+        const qsizetype end = zero < 0 ? names.size() : zero;
+        if (end == at)
+            break;
+        reader.add(names.mid(at, end - at));
+        at = end + 1;
+    }
+    return true;
+}
+
 } // namespace
 
 std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, PlatformOs os)
@@ -90,36 +149,40 @@ std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, Platf
     return data;
 }
 
+QStringList foldersOf(const ClipboardFiles &files)
+{
+    QStringList folders;
+    QSet<QStringView> known;
+    QStringView last;
+    for (const QString &path : files.paths) {
+        const QStringView from = QStringView(path).first(path.lastIndexOf(QLatin1Char('/')) + 1);
+        if (from == last)
+            continue;
+        last = from;
+        if (known.contains(from))
+            continue;
+        known.insert(from);
+        folders << QDir::cleanPath(from.toString());
+        if (files.folders)
+            break; // all of them are in one
+    }
+    return folders;
+}
+
 ClipboardFiles readClipboardFiles(const QMimeData &data, PlatformOs os)
 {
     if (const auto *own = dynamic_cast<const OwnFiles *>(&data))
         return own->files;
-    ClipboardFiles files;
-    const QList<QUrl> urls = urlsOf(data, os);
-    QSet<QString> seen;
-    seen.reserve(urls.size());
-    files.paths.reserve(urls.size());
-    QString folder; // of the last path that was taken, with "/" at the end
-    for (const QUrl &url : urls) {
-        if (!url.isLocalFile())
-            continue;
-        QString path = url.toLocalFile();
-        // Most are files of one folder: then only the name is new (100,000 of them, task 029).
-        const QStringView name = QStringView(path).sliced(path.lastIndexOf(QLatin1Char('/')) + 1);
-        const bool sameFolder = !folder.isEmpty() && path.size() == folder.size() + name.size()
-                                && path.startsWith(folder);
-        if (!sameFolder || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) {
-            path = QDir::cleanPath(path); // Finder ends a folder with "/"
-            // A drive or the root has no name to copy it under.
-            if (!QDir::isAbsolutePath(path) || QFileInfo(path).fileName().isEmpty())
-                continue;
-            folder = path.left(path.lastIndexOf(QLatin1Char('/')) + 1);
+    Reader reader;
+    if (os != PlatformOs::Windows || !readWindowsList(data.data(QLatin1String(kWindowsFileList)), reader)) {
+        const QList<QUrl> urls = urlsOf(data, os);
+        reader.reserve(urls.size());
+        for (const QUrl &url : urls) {
+            if (url.isLocalFile())
+                reader.add(url.toLocalFile());
         }
-        const qsizetype known = seen.size();
-        seen.insert(path);
-        if (seen.size() > known)
-            files.paths << path;
     }
+    ClipboardFiles files = std::move(reader.files);
     files.cut = !files.isEmpty() && saysCut(data, os);
     return files;
 }
