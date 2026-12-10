@@ -1,6 +1,6 @@
 # 028: Hardening of file operations (part 1): no freeze, Recycle Bin limit, long paths, bad names
 
-Status: open
+Status: done (PR #90, accepted 2026-12-10)
 Roadmap item: C6 (hardening after the transfer queue; `docs/design/transfer-pitfalls.md`, part B).
 Depends on: 027 (PR #88).
 Branch: `task/028-hardening`, new pull request.
