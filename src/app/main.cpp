@@ -105,7 +105,8 @@ int main(int argc, char* argv[])
     fileActions.setAsks(loaded.state.askDeleteWithoutTrash, loaded.state.askDeleteForGood);
     // Copy, cut and paste of files (task 026).
     duo::app::QtClipboard systemClipboard;
-    duo::core::FileClipboard fileClipboard(systemClipboard, transfers);
+    duo::core::SystemClipboard *probeClipboard = duo::app::bulkProbeClipboard();
+    duo::core::FileClipboard fileClipboard(probeClipboard ? *probeClipboard : systemClipboard, transfers);
     fileClipboard.addPane(&leftList);
     fileClipboard.addPane(&rightList);
     QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &fileClipboard,
