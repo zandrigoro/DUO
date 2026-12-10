@@ -28,6 +28,9 @@ using Outcome = ConflictOutcome;
 
 namespace {
 
+// The groups of a copy or a move: the last one is of a Delete only.
+constexpr int kTransferGroups = int(ResultGroup::DeletedForGood);
+
 constexpr qint64 kMB = 1024 * 1024;
 
 TransferTaskInfo newTask(TransferKind kind, const QString &source, const QString &target)
@@ -502,9 +505,9 @@ private slots:
         for (const char *language : {"uk", "en"}) {
             use(language);
             for (const TransferKind kind : {TransferKind::Copy, TransferKind::Move}) {
-                for (unsigned set = 1; set < (1u << kResultGroupCount); ++set) {
+                for (unsigned set = 1; set < (1u << kTransferGroups); ++set) {
                     QList<std::pair<ResultGroup, qint64>> groups;
-                    for (int g = 0; g < kResultGroupCount; ++g) {
+                    for (int g = 0; g < kTransferGroups; ++g) {
                         if (set & (1u << g))
                             groups.append({ResultGroup(g), 1 + (g + set) % 3});
                     }
@@ -659,13 +662,13 @@ private slots:
             "Не скопійовано: ви скасували",
             "Не скопійовано: помилка",
         };
-        QCOMPARE(copied.size(), kResultGroupCount);
+        QCOMPARE(copied.size(), kTransferGroups);
         for (const char *language : {"uk", "en"}) {
             use(language);
             QSet<QString> titles;
             for (const TransferKind kind : {TransferKind::Copy, TransferKind::Move}) {
                 task.kind = kind;
-                for (int g = 0; g < kResultGroupCount; ++g) {
+                for (int g = 0; g < kTransferGroups; ++g) {
                     const QString title = TransferTexts::groupTitle(task, ResultGroup(g));
                     titles << title;
                     if (qstrcmp(language, "uk") != 0)
@@ -678,7 +681,7 @@ private slots:
                     QCOMPARE(title, expected);
                 }
             }
-            QCOMPARE(titles.size(), 2 * kResultGroupCount - 2); // "Збережено обидва" is one for both, and the removed
+            QCOMPARE(titles.size(), 2 * kTransferGroups - 2); // "Збережено обидва" is one for both, and the removed
         }
         // One file (the mockup's "one").
         use("uk");
@@ -1130,6 +1133,65 @@ private slots:
         task.groups[size_t(ResultGroup::Done)].files = 0;
         task.forGood = false;
         QCOMPARE(TransferTexts::result(task), QStringLiteral("Deleted to the Trash: 1 folder"));
+    }
+
+    // Task 028: some did not fit in the Trash.
+    void tooLargeForTrash()
+    {
+        use("uk");
+        TransferTaskInfo task = deleting(12, 0);
+        task.items << task.items.first();
+        task.state = TransferState::DecisionNeeded;
+        task.trashQuestion = TrashQuestion{{QStringLiteral("C:/Фото/Маки/a"), QStringLiteral("C:/Фото/Маки/b")}, 2, 0};
+        const TransferTexts::Row row = TransferTexts::row(task);
+        QCOMPARE(row.what, QStringLiteral("з «Маки» у Кошик · 12 файлів · чекає на вашу відповідь"));
+        QCOMPARE(row.tone, TransferTexts::Row::Tone::Waiting);
+        QCOMPARE(row.state, TransferTexts::State::Waiting);
+
+        DeleteRequest request;
+        request.tooLarge = request.forGood = true;
+        request.paths = {QStringLiteral("C:/a"), QStringLiteral("C:/b")};
+        const auto question = [&request](qint64 files, qint64 folders) {
+            request.files = files;
+            request.folders = folders;
+            return FileActionTexts::deleteQuestion(request);
+        };
+        QCOMPARE(question(5, 0), QStringLiteral("5 файлів не вміщаються в Кошик і буде <b>видалено назавжди</b>."));
+        request.hasRest = true;
+        QCOMPARE(question(2, 1), QStringLiteral("1 папка, 2 файли не вміщаються в Кошик і буде <b>видалено назавжди</b>. "
+                                                "Решта потрапить у Кошик."));
+        request.paths = {QStringLiteral("C:/фільм.mkv")};
+        request.hasRest = false;
+        QCOMPARE(question(1, 0),
+                 QStringLiteral("Файл «фільм.mkv» не вміщається в Кошик і буде <b>видалено назавжди</b>."));
+
+        task.trashQuestion.reset();
+        task.state = TransferState::Done;
+        task.totalObjects = 12;
+        task.groups[size_t(ResultGroup::Done)].files = 10;
+        task.groups[size_t(ResultGroup::DeletedForGood)].files = 2;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено в Кошик: 10 файлів · назавжди: 2 файли"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("10 файлів з «Маки» у Кошик · назавжди: 2 файли"));
+        QCOMPARE(TransferTexts::groupTitle(task, ResultGroup::DeletedForGood), QStringLiteral("Видалено назавжди"));
+        task.groups[size_t(ResultGroup::Done)].files = 0;
+        task.totalObjects = 2;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено назавжди: 2 файли"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("2 файли з «Маки» назавжди"));
+    }
+
+    void newReasons()
+    {
+        use("uk");
+        TransferFailure failure;
+        failure.kind = TransferErrorKind::NameNotAllowed;
+        QCOMPARE(TransferTexts::shortReason(failure), QStringLiteral("назва недопустима на цьому диску"));
+        QCOMPARE(TransferTexts::error(failure.kind), QStringLiteral("Назва недопустима на цьому диску"));
+        failure.kind = TransferErrorKind::TooLargeForTrash;
+        QCOMPARE(TransferTexts::shortReason(failure), QStringLiteral("не вміщається в Кошик"));
+        failure.kind = TransferErrorKind::CannotWrite;
+        failure.leftOver = QStringLiteral("E:/Фото/1.jpg.duo-0123abcd.tmp");
+        QCOMPARE(TransferTexts::shortReason(failure),
+                 QStringLiteral("не вдалося записати, там лишився недописаний файл «1.jpg.duo-0123abcd.tmp»"));
     }
 
     void deleteFailures()

@@ -31,6 +31,7 @@ duo_add_test(tst_history)
 duo_add_test(tst_transfers)
 duo_add_test(tst_file_actions)
 duo_add_test(tst_undo)
+duo_add_test(tst_hardening)
 duo_add_test(tst_clipboard)
 duo_add_test(tst_selection)
 

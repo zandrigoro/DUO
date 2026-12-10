@@ -72,6 +72,7 @@ public:
             return free;
         return LocalTransferFileSystem::freeBytes(folder);
     }
+    qint64 clusterBytes(const QString &) override { return 0; } // exact sums here; tst_hardening has them
     CopyResult copyFile(const QString &source, const QString &target,
                         const CopyBlockCallback &onBlock) override
     {
