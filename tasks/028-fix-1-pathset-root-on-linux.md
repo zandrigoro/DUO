@@ -1,10 +1,10 @@
-# 028-fix-1: `tst_hardening` pathSet() fails on Linux
+# 028-fix-1: `tst_hardening` pathSet() fails on Linux and macOS
 
 Status: open
 Fixes: task 028 (PR #90). Push to the same branch `task/028-hardening`; no new pull request.
 
 ## Problem
-CI of PR #90 (head aca5580), Linux job:
+CI of PR #90 (head aca5580), Linux and macOS jobs (same line on both):
 
 ```
 not ok 2 - pathSet()
