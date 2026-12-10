@@ -206,7 +206,14 @@ void ElidedLabel::setHeadColor(const QColor &color)
 
 QFont ElidedLabel::headFont() const
 {
-    return strongFont(font());
+    return m_headFont.value_or(strongFont(font()));
+}
+
+void ElidedLabel::setHeadFont(const QFont &font)
+{
+    m_headFont = font;
+    updateGeometry();
+    update();
 }
 
 int ElidedLabel::textWidth(const QString &text, qsizetype head) const

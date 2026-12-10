@@ -200,15 +200,6 @@ QString TransferTexts::ofAll(const core::TransferTaskInfo &task)
         .arg(QString::number(task.doneObjects()), QString::number(task.totalObjects));
 }
 
-QStringList TransferTexts::rowKinds()
-{
-    return {tr("Copying"), tr("Moving"), tr("Copied"), tr("Moved"), tr("Not copied"), tr("Not moved"),
-            tr("Deleting"), tr("Deleted"), tr("Not deleted"),
-            tr("Undoing"), tr("Undone"), tr("Not undone"),
-            tr("Redoing"), tr("Redone"), tr("Not redone"),
-            tr("Downloading", "a copy that gets the files from the cloud")};
-}
-
 QStringList TransferTexts::widestBytes()
 {
     // The unit with the widest letters is not known here.

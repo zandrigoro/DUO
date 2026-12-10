@@ -12,8 +12,18 @@ namespace duo::app {
 
 namespace {
 
-constexpr int kKindWidth = 96; // or the widest of its texts
 constexpr int kColumnGap = 12;
+
+// The verb and what it is about: one text. The verb belongs to what is cut last.
+TextToFit textOf(const TransferTexts::Row &row)
+{
+    const qsizetype before = row.kind.size() + 1; // the verb and the space
+    return {.text = row.text(),
+            .head = row.kind.size(),
+            .places = row.places > 0 ? before + row.places : 0,
+            .tail = row.tail,
+            .names = row.names};
+}
 
 } // namespace
 
@@ -32,29 +42,24 @@ TransferLine::TransferLine(int buttonHeight, QWidget *parent)
     line->setContentsMargins(0, 0, 0, 0);
     line->setSpacing(kColumnGap);
 
+    auto *text = new QHBoxLayout;
+    text->setSpacing(0);
+    m_text = new ElidedLabel(this);
     QFont bold = font();
     bold.setBold(true);
-    int kindWidth = kKindWidth;
-    for (const QString &text : TransferTexts::rowKinds())
-        kindWidth = std::max(kindWidth, QFontMetrics(bold).horizontalAdvance(text) + 2);
-    m_kind = addCell(line, kindWidth, false);
-    m_kind->setFont(bold);
-
-    auto *what = new QHBoxLayout;
-    what->setSpacing(0);
-    m_what = new ElidedLabel(this);
-    what->addWidget(m_what);
+    m_text->setHeadFont(bold);
+    text->addWidget(m_text);
     m_details = new TextLink(TransferTexts::detailsLink(), this);
     m_details->hide();
-    what->addWidget(m_details);
-    what->addStretch(1);
-    line->addLayout(what, 1);
+    text->addWidget(m_details);
+    text->addStretch(1);
+    line->addLayout(text, 1);
 
     // As wide as their widest text in this font, not more: the places need the room.
     const QFontMetrics metrics(font());
     int bytesWidth = 0;
-    for (const QString &text : TransferTexts::widestBytes())
-        bytesWidth = std::max(bytesWidth, metrics.horizontalAdvance(text) + 2);
+    for (const QString &bytes : TransferTexts::widestBytes())
+        bytesWidth = std::max(bytesWidth, metrics.horizontalAdvance(bytes) + 2);
     m_bytes = addCell(line, bytesWidth, true);
     m_percent = addCell(line, metrics.horizontalAdvance(TransferTexts::widestPercent()) + 2, true);
     m_left = addCell(line, metrics.horizontalAdvance(TransferTexts::widestLeft()) + 2, false);
@@ -121,9 +126,8 @@ void TransferLine::setRow(const TransferTexts::Row &row, bool atWork)
 {
     m_row = row;
     m_atWork = atWork;
-    m_kind->setText(row.kind);
-    m_what->setText(TextToFit{.text = row.what, .places = row.places, .tail = row.tail, .names = row.names});
-    m_what->setToolTip(row.toolTip);
+    m_text->setText(textOf(row));
+    m_text->setToolTip(row.toolTip);
     m_details->setVisible(row.details);
     m_bytes->setText(row.bytes);
     m_percent->setText(row.percent);
@@ -136,10 +140,10 @@ void TransferLine::fitNumbers()
 {
     bool numbers = m_atWork;
     if (numbers && m_row.bytes.isEmpty() && m_row.percent.isEmpty() && m_row.left.isEmpty()) {
-        int others = m_kind->parentWidget()->width() + m_cancel->sizeHint().width() + 5 * kColumnGap;
+        int others = m_cancel->sizeHint().width() + 4 * kColumnGap;
         for (const ElidedLabel *label : {m_bytes, m_percent, m_left})
             others += label->parentWidget()->width();
-        numbers = m_what->sizeHint().width() <= width() - others;
+        numbers = m_text->sizeHint().width() <= width() - others;
     }
     for (const ElidedLabel *label : {m_bytes, m_percent, m_left})
         label->parentWidget()->setVisible(numbers);
@@ -155,9 +159,9 @@ void TransferLine::applyColors()
 {
     using Tone = TransferTexts::Row::Tone;
     const TransferColors colors(palette());
-    m_kind->setColor(m_row.tone == Tone::Bad       ? colors.bad
-                     : m_row.tone == Tone::Waiting ? colors.waiting
-                                                   : QColor());
+    m_text->setHeadColor(m_row.tone == Tone::Bad       ? colors.bad
+                         : m_row.tone == Tone::Waiting ? colors.waiting
+                                                       : QColor());
 }
 
 void TransferLine::changeEvent(QEvent *event)
@@ -170,8 +174,8 @@ void TransferLine::changeEvent(QEvent *event)
 QList<int> TransferLine::columnEdges() const
 {
     QList<int> edges; // -1: the text goes on over this column
-    for (const QWidget *cell : {m_kind->parentWidget(), static_cast<QWidget *>(m_what), m_bytes->parentWidget(),
-                                m_percent->parentWidget(), m_left->parentWidget(), static_cast<QWidget *>(m_cancel)})
+    for (const QWidget *cell : {static_cast<QWidget *>(m_text), m_bytes->parentWidget(), m_percent->parentWidget(),
+                                m_left->parentWidget(), static_cast<QWidget *>(m_cancel)})
         edges << (cell->isHidden() ? -1 : cell->mapToGlobal(QPoint(0, 0)).x());
     return edges;
 }

@@ -6,6 +6,8 @@
 #include <QPalette>
 #include <QWidget>
 
+#include <optional>
+
 #include "text_fit.h"
 
 class QPainter;
@@ -102,6 +104,7 @@ public:
     QString shownText() const; // as it is on the screen
     void setColor(const QColor &color); // an invalid one: the palette's text colour
     void setHeadColor(const QColor &color); // of the strong part
+    void setHeadFont(const QFont &font);    // else strongFont()
     bool isCut() const;
 
     QSize sizeHint() const override;
@@ -119,6 +122,7 @@ private:
     TextToFit m_text;
     QColor m_color;
     QColor m_headColor;
+    std::optional<QFont> m_headFont;
 };
 
 } // namespace duo::app

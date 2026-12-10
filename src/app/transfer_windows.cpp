@@ -478,7 +478,7 @@ DetailsWindow::DetailsWindow(core::WindowLayoutState &state, const core::Transfe
     // Which task it is: more than one of these windows can be open.
     auto *head = new ElidedLabel(this);
     const TransferTexts::Row row = TransferTexts::row(task);
-    head->setText(row.kind + QLatin1Char(' ') + row.what);
+    head->setText(row.text());
     head->setToolTip(row.toolTip);
     layout->addWidget(head);
     m_tree = new DetailsTree(this);

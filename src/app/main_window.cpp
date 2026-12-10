@@ -263,6 +263,7 @@ QWidget *MainWindow::createTopBar()
 QMenu *MainWindow::createMainMenu(QWidget *parent)
 {
     m_mainMenu = new QMenu(parent);
+    useOwnMenuMarks(m_mainMenu); // the arrows of the submenus (task 030)
     m_mainMenu->setToolTipsVisible(true);
     m_undo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Undo); });
     m_redo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Redo); });
@@ -327,7 +328,7 @@ QMenu *MainWindow::createSettingsMenu(QWidget *parent)
 {
     // A small flat popup, not a dialog. The check marks are read from Core when it opens.
     auto *menu = new QMenu(parent);
-    useOwnCheckMarks(menu); // the windows11 tick is a font glyph DUO hides (task 019)
+    useOwnMenuMarks(menu); // the windows11 tick is a font glyph DUO hides (task 019)
     auto *group = new QActionGroup(menu);
     group->setExclusive(true);
 

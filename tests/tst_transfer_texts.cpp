@@ -539,7 +539,6 @@ private slots:
         QCOMPARE(TransferTexts::hasDetails(task), details);
         const TransferTexts::Row row = TransferTexts::row(task);
         QCOMPARE(row.details, details);
-        QVERIFY(TransferTexts::rowKinds().contains(row.kind));
         QVERIFY(line.startsWith(row.kind));
         // None of these is a failure: not red, also with nothing done (024-fix-1).
         QCOMPARE(row.state, TransferTexts::State::Done);
@@ -1151,7 +1150,6 @@ private slots:
         QCOMPARE(TransferTexts::status({task}, 0).row.what, row.what);
         task.forGood = true;
         QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» назавжди · 1 папка, 120 файлів"));
-        QVERIFY(TransferTexts::rowKinds().contains(row.kind));
         use("en");
         QCOMPARE(TransferTexts::row(deleting(120, 1)).what,
                  QStringLiteral("from “Маки” to the Trash · 1 folder, 120 files"));

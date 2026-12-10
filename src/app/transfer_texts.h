@@ -44,10 +44,10 @@ public:
         QString toolTip; // the full paths; while running also the file and the speed
         Tone tone = Tone::Normal;
         bool details = false; // " · Подробиці" follows
+        // As it is shown: the verb, a space, what it is about.
+        QString text() const { return what.isEmpty() ? kind : kind + QLatin1Char(' ') + what; }
     };
     static Row row(const core::TransferTaskInfo &task);
-    // Every text the first column can have (its width is the same in all rows).
-    static QStringList rowKinds();
     // The widest texts the columns of the numbers must hold ("999,9 ГБ з 999,9 ГБ", "100%", "ще ~59 хв").
     static QStringList widestBytes();
     static QString widestPercent();
