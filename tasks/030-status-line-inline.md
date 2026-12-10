@@ -1,6 +1,6 @@
 # 030: One line style for actions in the status bar and the panel; submenu arrows
 
-Status: open
+Status: done (PR #98, accepted 2026-12-10)
 Roadmap item: C6 polish (author's feedback after 028).
 Depends on: 029 (do it after 029 is accepted; it touches the same lines).
 Branch: `task/030-status-line-inline`, new pull request.
