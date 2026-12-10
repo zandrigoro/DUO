@@ -2,6 +2,7 @@
 
 #include <QAbstractButton>
 #include <QColor>
+#include <QFont>
 #include <QPalette>
 #include <QWidget>
 
@@ -10,6 +11,12 @@
 class QPainter;
 
 namespace duo::app {
+
+// `font`, strong: the state in a line, the names of the choices.
+// For "Segoe UI" it asks for the family "Segoe UI Semibold": the same letters, but with the GDI
+// fonts (main.cpp) they are not a style of "Segoe UI", and the search for one makes Qt read all the
+// installed fonts once. That stopped the window for ~640 ms when the first task ended (task 029).
+QFont strongFont(QFont font);
 
 // The colours of the transfers (task 021, from the approved mockup), for the dark or the light
 // theme of `palette`.
