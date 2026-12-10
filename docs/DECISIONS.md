@@ -62,3 +62,4 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 2026-12-10 Status bar and panel rows (author): the verb and the text after it are one run separated by a space, running or finished; no column gap after the verb; the right part (bytes, %, Скасувати) stays aligned. Task 030.
 2026-12-10 Worker's probes with real windows run on the laptop's built-in screen, not on the second monitor (author). Rule in docs/WORKFLOW.md.
 2026-12-10 Small fixes are batched (author): collected in docs/POLISH.md, given as one task or with the next bigger task in the same place, never one by one.
+2026-12-10 Status bar and panel rows (author, mockup status-no-bold): no bold verbs; a task waiting for a decision shows the verb and its description in orange, the numbers stay grey. Batched in docs/POLISH.md.

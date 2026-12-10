@@ -9,3 +9,6 @@ touches the same place.
   reading the Windows clipboard directly took 28 ms instead of Qt's ~80 ms (report 029).
 - Gaps of 170-222 ms while a paste of a cut or a Retry works (report 029, cause not looked for).
 - `resize-probe` knows only the main monitor; it should take the laptop's built-in screen (WORKFLOW rule).
+- Status bar and panel rows: no bold verbs ("Копіювання", "Скасовано:", "Скопійовано"… all regular weight). A task that waits
+  for a decision: the verb **and its description** ("Копіювання з «Звідки (9)» у «Куди» · 5 файлів") in the orange accent;
+  bytes and % stay grey. Mockup: `docs/design/mockups/status-no-bold.html` (author, 2026-12-10).
