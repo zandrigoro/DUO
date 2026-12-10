@@ -115,8 +115,11 @@ public:
     static QString failureSummary(const core::TransferTaskInfo &task);
     // "3 файли і 1 папку": what a Delete takes (task 022).
     static QString filesAndFolders(qint64 files, qint64 folders);
+    static QString objectCount(qint64 folders, qint64 files); // "1 папка, 50 файлів"
     static QString shortReason(const core::TransferFailure &failure);
     static QString error(core::TransferErrorKind kind);
+    // After it: the unfinished copy that could not be removed.
+    static QString leftOver(const QString &path);
 
     // ---- The question card
 
@@ -174,7 +177,6 @@ private:
     static QString speed(double bytesPerSecond);
     static QString duration(qint64 seconds);
     static QString objects(const core::TransferTaskInfo &task);     // "1 папку, 50 файлів"
-    static QString objectCount(const core::TransferTaskInfo &task); // "1 папка, 50 файлів"
     static QString places(const core::TransferTaskInfo &task);      // "з «Маки» у «Мальви»", "з «Маки» у Кошик"
     static QStringList placeNames(const core::TransferTaskInfo &task);
     static QString withRoute(const core::TransferTaskInfo &task, const QString &what);
@@ -207,6 +209,8 @@ private:
     static Row deleteRow(const core::TransferTaskInfo &task);
     static Line deleteResult(const core::TransferTaskInfo &task);
     static QString deleteRoute(const core::TransferTaskInfo &task, const QString &what);
+    static QString alsoForGood(const core::ResultGroupInfo &group);
+    static QString plainReason(const core::TransferFailure &failure);
     static QString notDeleted(const core::TransferTaskInfo &task);
     static QString notDeletedObjects(const core::TransferTaskInfo &task); // "3 файли з «Маки»"
     static QString problem(const core::TransferTaskInfo &task);

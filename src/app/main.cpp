@@ -18,6 +18,7 @@
 #include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
 #include "after_first_paint.h"
+#include "bulk_probe.h"
 #include "click_probe.h"
 #include "font_warmup.h"
 #include "history_probe.h"
@@ -93,6 +94,8 @@ int main(int argc, char* argv[])
     std::shared_ptr<duo::core::platform::TransferFileSystem> transferFiles =
         duo::app::transferProbeFileSystem(); // nullptr: the local disks
     if (!transferFiles)
+        transferFiles = duo::app::bulkProbeFileSystem();
+    if (!transferFiles)
         transferFiles = std::make_shared<duo::core::platform::LocalTransferFileSystem>();
     duo::core::TransferQueue transfers(transferFiles);
     // Delete, rename, new folder (task 022).
@@ -163,6 +166,7 @@ int main(int argc, char* argv[])
     duo::app::installListProbe(window, leftList);
     duo::app::installResizeProbe(window);
     duo::app::installTransferProbe(window, transfers, layoutState);
+    duo::app::installBulkProbe(window, transfers, leftList);
     duo::app::installTreeProbe(window, layoutState, leftTree);
     duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree,
                                 journal);

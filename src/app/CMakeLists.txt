@@ -4,6 +4,8 @@ qt_add_executable(duo
     after_first_paint.cpp
     address_field.h
     address_field.cpp
+    bulk_probe.h
+    bulk_probe.cpp
     cell_pixmap_cache.h
     cell_pixmap_cache.cpp
     click_probe.h

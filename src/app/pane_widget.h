@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <optional>
+
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_opener.h"
 #include "duo/core/history/history_store.h"
@@ -106,6 +108,8 @@ public:
     // The full names of the selected items, or of the focused one when nothing is selected
     // (task 020). Empty when the list is not ready.
     QStringList selectedNames() const;
+    // How many of them are folders; empty when only the focused item is meant.
+    std::optional<qint64> selectedFolders() const;
     // Selects the items called `names` (the first one focused) once the list shows them: the
     // folder is read again; names that appear within a few seconds are selected.
     void selectNamesWhenShown(const QStringList &names);

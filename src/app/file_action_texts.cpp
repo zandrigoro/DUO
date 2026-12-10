@@ -20,6 +20,16 @@ QString FileActionTexts::deleteQuestion(const core::DeleteRequest &request)
                                     : tr("The file “%1”", "… will be deleted for good"))
                    .arg(name);
     }
+    if (request.tooLarge) {
+        if (request.paths.size() > 1)
+            what = TransferTexts::objectCount(request.folders, request.files);
+        const QString question =
+            (request.paths.size() == 1
+                 ? tr("%1 does not fit in the Trash and will be <b>deleted for good</b>.", "one file or folder")
+                 : tr("%1 do not fit in the Trash and will be <b>deleted for good</b>.", "several files or folders"))
+                .arg(what);
+        return request.hasRest ? question + QLatin1Char(' ') + tr("The rest will go to the Trash.") : question;
+    }
     const QString sentence = tr("%1 will be <b>deleted for good</b>.").arg(what);
     if (request.withShift)
         return sentence + QLatin1Char(' ') + tr("This cannot be undone.");

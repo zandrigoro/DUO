@@ -76,6 +76,10 @@ public:
     {
         return !folder.contains(QLatin1String("no-trash"));
     }
+    std::optional<qint64> trashLimit(const QString &folder) override
+    {
+        return folder.contains(QLatin1String("small-trash")) ? std::optional<qint64>(5000) : std::nullopt;
+    }
     bool moveToTrash(const QString &path, QString *detail, QString *where) override
     {
         const QString name = QFileInfo(path).fileName();
@@ -946,6 +950,37 @@ private:
         wait(300);
         check(QStringLiteral("deleted for good"), !QFile::exists(path("no-trash/a.txt")), message()->shownText());
         save(QStringLiteral("status-deleted-for-good"), message());
+        reset();
+
+        // Two of four do not fit in the Trash (task 028).
+        const auto inSmall = [this](const char *name) { return path("small-trash/") + QString::fromUtf8(name); };
+        writeTimed(inSmall("Відео.mp4"), 9000, newer());
+        writeTimed(inSmall("Архів.zip"), 9000, newer());
+        writeTimed(inSmall("a.txt"), 100, newer());
+        writeTimed(inSmall("b.txt"), 100, newer());
+        showIn(path("small-trash"), QStringLiteral("a.txt"));
+        for (const bool agree : {false, true}) {
+            rows()->selectAllRows();
+            sendKey(left()->currentView(), Qt::Key_Delete);
+            waitFor([this] { return m_window.deleteQuestion() != nullptr; });
+            check(QStringLiteral("too large for the Trash: the question, nothing has gone"),
+                  m_window.deleteQuestion() && QFile::exists(inSmall("a.txt")) && QFile::exists(inSmall("Відео.mp4")));
+            if (!m_window.deleteQuestion())
+                return;
+            if (agree) {
+                shootWindow(QStringLiteral("07-question-too-large"), m_window.deleteQuestion());
+                m_window.deleteQuestion()->deleteButton()->click();
+                waitFor([&] { return !QFile::exists(inSmall("a.txt")) && !QFile::exists(inSmall("Відео.mp4")); });
+            } else {
+                sendKey(m_window.deleteQuestion(), Qt::Key_Escape);
+            }
+            wait(500);
+            check(QStringLiteral("too large for the Trash: %1").arg(agree ? "agreed" : "Escape"),
+                  !m_window.deleteQuestion() && QFile::exists(inSmall("a.txt")) != agree
+                      && QFile::exists(inSmall("Архів.zip")) != agree,
+                  message()->shownText());
+        }
+        save(QStringLiteral("status-too-large"), message());
         reset();
 
         // Shift+Delete on a disk with a Trash.
