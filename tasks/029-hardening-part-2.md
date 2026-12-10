@@ -1,6 +1,6 @@
 # 029: Hardening of file operations (part 2): cloud files, macOS metadata, fast copies, paste of 100k
 
-Status: open
+Status: done (PR #95, accepted 2026-12-10)
 Roadmap item: C6 (hardening; `docs/design/transfer-pitfalls.md`, part B, items 8, 9, 12; notes of report 028).
 Depends on: 028 (PR #90).
 Branch: `task/029-hardening-2`, new pull request.
