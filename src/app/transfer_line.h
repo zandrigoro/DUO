@@ -5,12 +5,13 @@
 #include "transfer_texts.h"
 
 class QHBoxLayout;
-class QLabel;
 class QPushButton;
 
 namespace duo::app {
 
+class DismissButton;
 class ElidedLabel;
+class TextLink;
 
 // Digits of one width, where the font has them.
 QFont withTabularDigits(QFont font);
@@ -31,13 +32,13 @@ public:
     // A task at work has every column and "Скасувати". Where its numbers are empty, a text that
     // would be cut goes on over them.
     void setAtWork(const TransferTexts::Row &row);
-    // A finished task has no numbers, only its buttons: "Повторити" if `retry`, and "Закрити".
+    // A finished task has no numbers, only its buttons: "Повторити" if `retry`, and "×".
     void setFinished(const TransferTexts::Row &row, bool retry);
 
     QPushButton *cancelButton() const { return m_cancel; }
     QPushButton *retryButton() const { return m_retry; }
-    QPushButton *closeButton() const { return m_close; }
-    QLabel *detailsLink() const { return m_details; }
+    DismissButton *dismissButton() const { return m_dismiss; }
+    TextLink *detailsLink() const { return m_details; }
     ElidedLabel *what() const { return m_what; }
     // The left edges of the columns on the screen (for the probe).
     QList<int> columnEdges() const;
@@ -46,7 +47,7 @@ signals:
     void detailsWanted();
     void cancelClicked();
     void retryClicked();
-    void closeClicked();
+    void dismissClicked();
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -63,13 +64,13 @@ private:
     bool m_atWork = false;
     ElidedLabel *m_kind = nullptr;
     ElidedLabel *m_what = nullptr;
-    QLabel *m_details = nullptr; // " · Подробиці"
+    TextLink *m_details = nullptr; // " · Подробиці"
     ElidedLabel *m_bytes = nullptr;
     ElidedLabel *m_percent = nullptr;
     ElidedLabel *m_left = nullptr;
     QPushButton *m_cancel = nullptr;
     QPushButton *m_retry = nullptr;
-    QPushButton *m_close = nullptr;
+    DismissButton *m_dismiss = nullptr;
 };
 
 } // namespace duo::app

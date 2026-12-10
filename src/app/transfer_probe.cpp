@@ -418,7 +418,7 @@ private:
         check(QStringLiteral("three groups: “Подробиці” in the status bar, no toggle for one task"),
               message()->detailsLink()->isVisible() && !message()->toggle()->isVisible());
         shoot(QStringLiteral("06-finished"));
-        emit message()->detailsLink()->linkActivated({});
+        message()->detailsLink()->click();
         wait(300);
         DetailsWindow *details = panel()->details(id);
         check(QStringLiteral("details: a window, the panel stays closed"), details && !panel()->isVisible());
@@ -567,6 +567,17 @@ private:
               failedTask ? TransferTexts::result(*failedTask) : QString());
         statusShot(QStringLiteral("failed-objects"), State::Failed);
         check(QStringLiteral("no access: “Повторити”"), message()->retryLink()->isVisible());
+        TextLink *retry = message()->retryLink();
+        const bool under = retry->testAttribute(Qt::WA_UnderMouse);
+        retry->setAttribute(Qt::WA_UnderMouse, false);
+        const QColor still = retry->color();
+        retry->setAttribute(Qt::WA_UnderMouse, true);
+        const QColor hot = retry->color();
+        retry->setAttribute(Qt::WA_UnderMouse, under);
+        check(QStringLiteral("no access: the link has the colour of the text, blue under the mouse"),
+              still == message()->palette().color(QPalette::WindowText)
+                  && hot == message()->palette().color(QPalette::Active, QPalette::Accent),
+              still.name() + QLatin1Char(' ') + hot.name());
         const quint64 notStarted =
             m_queue.add(core::TransferKind::Copy, {path("e/Флешка-копія")}, path("e/Флешка-копія/Флешка-копія"));
         waitFor([this, notStarted] { return finished(notStarted); });
@@ -1213,7 +1224,7 @@ private:
         check(QStringLiteral("big: “Скасувати” in the bar cancels"),
               m_queue.task(id) && m_queue.task(id)->state == core::TransferState::Cancelled, message()->shownText());
         check(QStringLiteral("big: what the user cancelled is no failure"),
-              message()->status().state == State::Done && !message()->closeLink()->isVisible());
+              message()->status().state == State::Done && !message()->dismissButton()->isVisible());
         shoot(QStringLiteral("big-cancelled"));
         reset();
     }
@@ -1260,10 +1271,10 @@ private:
         compareColumns(bar, QStringLiteral("many"));
         shoot(QStringLiteral("many"));
 
-        // "Закрити": the row goes; the panel stays for the others.
-        sendClick(panel()->row(failed)->line()->closeButton());
+        // "×": the row goes; the panel stays for the others.
+        sendClick(panel()->row(failed)->line()->dismissButton());
         wait(400);
-        check(QStringLiteral("many: “Закрити” takes the failed row out"),
+        check(QStringLiteral("many: “×” takes the failed row out"),
               !panel()->row(failed) && !m_queue.task(failed) && panel()->isVisible() && panel()->rows().size() == 2,
               QStringLiteral("%1 rows, row %2, task %3").arg(panel()->rows().size()).arg(panel()->row(failed) != nullptr).arg(m_queue.task(failed).has_value()));
         // A task that ends well leaves at once, and with it the second row and the panel.
@@ -1320,8 +1331,8 @@ private:
                   && message()->shownText().contains(QStringLiteral(" з «AZ» у «03»: не вистачає місця"))
                   && message()->status().state == State::Failed,
               message()->shownText());
-        check(QStringLiteral("no-space: “Повторити” and “Закрити” in the bar"),
-              message()->retryLink()->isVisible() && message()->closeLink()->isVisible()
+        check(QStringLiteral("no-space: “Повторити” and “×” in the bar"),
+              message()->retryLink()->isVisible() && message()->dismissButton()->isVisible()
                   && !message()->toggle()->isVisible());
         shoot(QStringLiteral("no-space"));
 
@@ -1335,11 +1346,10 @@ private:
               message()->shownText());
         sendClick(message()->toggle());
         wait(300);
-        check(QStringLiteral("no-space: the toggle shows it, with both buttons of one size"),
+        check(QStringLiteral("no-space: the toggle shows it, with “Повторити” and “×”"),
               panel()->isVisible() && panel()->row(failed)
                   && panel()->row(failed)->line()->retryButton()->isVisible()
-                  && panel()->row(failed)->line()->closeButton()->isVisible()
-                  && panel()->row(failed)->line()->retryButton()->size() == panel()->row(failed)->line()->closeButton()->size());
+                  && panel()->row(failed)->line()->dismissButton()->isVisible());
         if (panel()->row(failed)) {
             const QString shown = panel()->row(failed)->line()->what()->shownText();
             check(QStringLiteral("no-space 780: the row says from where, where to and why"),
@@ -1389,6 +1399,30 @@ private:
         waitFor([this] { return message()->showsResult(); });
         expectText(QStringLiteral("self"), "Не скопійовано: папку «Image» не можна скопіювати в саму себе");
         shoot(QStringLiteral("self"));
+        // "×" in the bar.
+        sendClick(message()->dismissButton());
+        wait(400);
+        check(QStringLiteral("self: “×” empties the bar"),
+              message()->shownText().isEmpty() && m_queue.tasks().isEmpty() && !message()->toggle()->isVisible());
+        reset();
+
+        // Nine folders, and the other pane is inside one of them (024-fix-2).
+        QStringList nine;
+        for (int i = 1; i <= 9; ++i) {
+            nine << path("m14/DUO-test/") + (i == 3 ? QStringLiteral("3-Заміна і Кошик") : QStringLiteral("%1-Папка").arg(i));
+            for (int f = 0; f < 4; ++f)
+                writeTimed(QStringLiteral("%1/%2.txt").arg(nine.last()).arg(f), 1000, newer());
+        }
+        const QString inside = nine.at(2) + QStringLiteral("/Куди");
+        QDir().mkpath(inside);
+        showPanes(path("m14/DUO-test"), inside);
+        m_queue.add(core::TransferKind::Copy, nine, inside);
+        waitFor([this] { return message()->showsResult(); });
+        expectText(QStringLiteral("self-of-nine"),
+                   "Скопійовано 8 з 9 · папку «3-Заміна і Кошик» не можна скопіювати в саму себе");
+        check(QStringLiteral("self-of-nine: eight folders are there"),
+              QDir(inside).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 8);
+        shoot(QStringLiteral("self-of-nine"));
         reset();
     }
 
@@ -1407,6 +1441,15 @@ private:
               box ? box->edit()->selectedText() : QString());
         if (!box)
             return;
+        QStringList texts;
+        for (const QLabel *label : box->findChildren<QLabel *>())
+            texts << label->text();
+        for (const ElidedLabel *label : box->findChildren<ElidedLabel *>())
+            texts << label->shownText();
+        check(QStringLiteral("samefolder: the title and whose name"),
+              texts.contains(QStringLiteral("Копіювання в поточну папку"))
+                  && texts.contains(QStringLiteral("Нова назва для «6-Переміщення»:")),
+              texts.join(QStringLiteral(" | ")));
         shoot(QStringLiteral("samefolder"));
         sendKey(box->edit(), Qt::Key_Escape);
         wait(200);

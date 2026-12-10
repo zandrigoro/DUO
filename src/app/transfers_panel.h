@@ -95,22 +95,21 @@ private:
     QHash<int, QPushButton *> m_buttons; // by ConflictOutcome
 };
 
-// The 3 px line under a task: how far it is, blue at work, red with failures.
+// The 3 px line under a task: how far it is.
 class TransferBar : public QWidget
 {
 public:
     explicit TransferBar(QWidget *parent = nullptr);
-    void set(int percent, bool failed);
+    void set(int percent);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     int m_percent = 0;
-    bool m_failed = false;
 };
 
-// One task: its TransferLine; the bar, unless nothing was started; the card while the task asks.
+// One task: its TransferLine; the bar while it is at work; the card while the task asks.
 // The other actions (pause, up, show the folder) are in the row's context menu.
 class TransferRow : public QWidget
 {

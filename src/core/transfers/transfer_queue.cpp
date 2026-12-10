@@ -34,7 +34,8 @@ bool isRetryableFailure(const TransferFailure &failure)
 
 bool TransferTaskInfo::hasFailed() const
 {
-    return state == TransferState::Failed || (isFinishedTransferState(state) && !failures.isEmpty());
+    return state == TransferState::Failed || (isFinishedTransferState(state)
+               && (!failures.isEmpty() || group(ResultGroup::IntoItself).objects() > 0));
 }
 
 bool TransferTaskInfo::canRetry() const

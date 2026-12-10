@@ -18,6 +18,7 @@ class TransferTexts
 
 public:
     static QString size(qint64 bytes);
+    static QString quoted(const QString &name); // "«звіт.pdf»"
     // "08.12.2026 21:50": the system's short date with the whole year, and the time.
     static QString dateTime(const QDateTime &utc);
     // 0..100, or -1 while the totals are counted.
@@ -30,7 +31,7 @@ public:
 
     struct Row
     {
-        enum class Tone { Normal, Quiet, Waiting, Bad };
+        enum class Tone { Normal, Waiting, Bad }; // the colour of `kind`, the only one
         State state = State::Idle;
         QString kind;    // "Копіювання", "Скопійовано", "Не скопійовано"
         QString what;    // "з «Маки» у «Мальви» · 1 папка, 50 файлів"
@@ -55,13 +56,13 @@ public:
 
     // ---- The status bar
 
-    // One line: what happened (strong), then the reason.
+    // One line. Only the words of the state are strong and may have a colour (024-fix-2).
     struct Line
     {
-        QString head; // "Скопійовано 30 з 50", "Не скопійовано «звіт.pdf»:"
-        QString rest; // " · 20 ви пропустили", " ви пропустили"
+        QString head; // "Скопійовано", "Не скопійовано:", "Чекає на вашу відповідь:"
+        QString rest; // " 30 з 50 · 20 ви пропустили"
         QString text() const { return head + rest; }
-        // A whole sentence, cut after its first ":" or before its first " · ".
+        // A whole sentence: the head ends with a ":" before any name; without one there is none.
         static Line of(const QString &sentence);
     };
     struct Status
@@ -76,14 +77,13 @@ public:
         QString toolTip;
         bool details = false; // "Подробиці" after the line
         bool retry = false;   // "Повторити" after the line
-        bool close = false;   // "Закрити" after the line: a failure
+        bool close = false;   // "×" after the line: a failure
         quint64 task = 0;     // the task it speaks of; several: the first one
     };
     // What the status bar says: a question first, then what runs, then the result of task
     // `result` (0: none to show), else nothing.
     static Status status(const QList<core::TransferTaskInfo> &tasks, quint64 result);
     static QString retryLink(); // "Повторити"
-    static QString closeLink(); // "Закрити"
 
     // ---- Results and failures
 
@@ -160,7 +160,6 @@ private:
     // `sentence`, without its full stop, and why: the disk has no Trash.
     static QString noTrashHere(const Summary &summary, const QString &sentence);
 
-    static QString quoted(const QString &name);
     static QString speed(double bytesPerSecond);
     static QString duration(qint64 seconds);
     static QString objects(const core::TransferTaskInfo &task);     // "1 папку, 50 файлів"
@@ -185,6 +184,7 @@ private:
     static QString reason(const core::TransferTaskInfo &task, core::ResultGroup group, bool alone);
     // The whole reason when nothing was done and there is only this one.
     static QString onlyReason(const core::TransferTaskInfo &task, core::ResultGroup group);
+    static QString intoItself(const core::TransferTaskInfo &task, const QString &name);
     static QString failureReason(const core::TransferTaskInfo &task);
     static QString ofAll(const core::TransferTaskInfo &task); // "30 з 50"
     static State stateOf(const core::TransferTaskInfo &task);

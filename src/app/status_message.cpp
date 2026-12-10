@@ -4,7 +4,6 @@
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
@@ -22,11 +21,8 @@ using State = TransferTexts::State;
 // ---------------------------------------------------------------- PanelToggle
 
 PanelToggle::PanelToggle(QWidget *parent)
-    : QAbstractButton(parent)
+    : FlatIconButton(parent)
 {
-    setFixedSize(28, 22);
-    setFocusPolicy(Qt::TabFocus);
-    setAttribute(Qt::WA_Hover);
     set(false, false);
 }
 
@@ -49,17 +45,12 @@ void PanelToggle::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const bool hot = underMouse() || isDown();
-    if (hot || hasFocus()) {
-        QColor ground = TransferColors(palette()).track;
-        if (m_waiting) {
-            ground = color();
-            ground.setAlpha(60);
-        }
-        painter.setPen(hasFocus() ? QPen(palette().color(QPalette::Active, QPalette::Accent), 1) : QPen(Qt::NoPen));
-        painter.setBrush(hot ? QBrush(ground) : QBrush(Qt::NoBrush));
-        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+    QColor ground;
+    if (m_waiting) {
+        ground = color();
+        ground.setAlpha(60);
     }
+    paintGround(painter, ground);
     const QPointF centre = QRectF(rect()).center();
     const qreal tip = m_open ? 1.75 : -1.75;
     const QPointF points[] = {centre + QPointF(-3.5, -tip), centre + QPointF(0, tip), centre + QPointF(3.5, -tip)};
@@ -89,12 +80,15 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
     text->setSpacing(0);
     m_label = new ElidedLabel(m_textPage);
     text->addWidget(m_label);
-    m_details = addLink(TransferTexts::detailsLink());
-    m_retry = addLink(TransferTexts::retryLink());
+    m_details = new TextLink(TransferTexts::detailsLink(), m_textPage);
+    m_retry = new TextLink(TransferTexts::retryLink(), m_textPage);
+    m_dismiss = new DismissButton(tr("Remove the message"), m_textPage);
     text->addWidget(m_details);
     text->addWidget(m_retry);
-    m_close = addLink(TransferTexts::closeLink());
-    text->addWidget(m_close);
+    text->addSpacing(4);
+    text->addWidget(m_dismiss);
+    for (QWidget *action : std::initializer_list<QWidget *>{m_details, m_retry, m_dismiss})
+        action->hide();
     text->addStretch(1);
     layout->addWidget(m_textPage, 1);
     layout->addStretch(0);
@@ -108,9 +102,9 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
         else
             m_queue.cancel(m_status.task);
     });
-    connect(m_details, &QLabel::linkActivated, this, [this] { emit detailsWanted(m_status.task); });
-    connect(m_retry, &QLabel::linkActivated, this, [this] { retryTransfer(m_queue, m_status.task); });
-    connect(m_close, &QLabel::linkActivated, this, [this] { m_queue.remove(m_status.task); });
+    connect(m_details, &QAbstractButton::clicked, this, [this] { emit detailsWanted(m_status.task); });
+    connect(m_retry, &QAbstractButton::clicked, this, [this] { retryTransfer(m_queue, m_status.task); });
+    connect(m_dismiss, &QAbstractButton::clicked, this, [this] { m_queue.remove(m_status.task); });
     connect(m_toggle, &QAbstractButton::clicked, this, &StatusMessage::panelToggled);
     m_noticeTimer.setSingleShot(true);
     connect(&m_noticeTimer, &QTimer::timeout, this, [this] {
@@ -118,16 +112,6 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
         showStatus();
     });
     refreshFromQueue();
-}
-
-QLabel *StatusMessage::addLink(const QString &text)
-{
-    auto *label = new QLabel(QStringLiteral("&nbsp;· ") + transferLink(text), m_textPage);
-    label->setTextFormat(Qt::RichText);
-    label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
-    label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    label->hide();
-    return label;
 }
 
 QString StatusMessage::shownText() const
@@ -163,7 +147,7 @@ void StatusMessage::refreshFromQueue()
         const bool newer = std::any_of(tasks.begin(), tasks.end(), [this](const core::TransferTaskInfo &task) {
             return task.id > m_result || core::isActiveTransferState(task.state);
         });
-        const bool gone = !m_queue.task(m_result); // "Закрити"
+        const bool gone = !m_queue.task(m_result); // dismissed
         if (newer || gone) {
             clearResult();
             return; // it has looked again
@@ -203,12 +187,9 @@ void StatusMessage::showStatus()
     m_label->setHeadColor(state == State::Failed    ? colors.bad
                           : state == State::Waiting ? colors.waiting
                                                     : QColor());
-    m_label->setColor(state == State::Failed    ? colors.badRest
-                      : state == State::Waiting ? colors.waitingRest
-                                                : colors.quiet);
     m_details->setVisible(!notice && m_status.details);
     m_retry->setVisible(!notice && m_status.retry);
-    m_close->setVisible(!notice && m_status.close);
+    m_dismiss->setVisible(!notice && m_status.close);
 }
 
 void StatusMessage::showNotice(const QString &text, int ms, TransferTexts::State state)

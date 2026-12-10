@@ -1,6 +1,7 @@
 #include "transfer_looks.h"
 
 #include <QHelpEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolTip>
@@ -11,15 +12,12 @@ TransferColors::TransferColors(const QPalette &palette)
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
     running = dark ? QColor(0x4e, 0xa1, 0xff) : QColor(0x1a, 0x73, 0xd1);
-    failed = QColor(0xd2, 0x5b, 0x5b);
     choice = dark ? QColor(0x2f, 0x2f, 0x2f) : QColor(0xf7, 0xf7, 0xf7);
     choiceLine = dark ? QColor(0x3c, 0x3c, 0x3c) : QColor(0xd2, 0xd2, 0xd2);
     choiceHot = dark ? QColor(0x36, 0x3b, 0x42) : QColor(0xe6, 0xf0, 0xfa);
     choiceHotLine = dark ? QColor(0x4e, 0x7f, 0xb8) : QColor(0x5b, 0x93, 0xd0);
     track = dark ? QColor(0x3a, 0x3a, 0x3a) : QColor(0xd6, 0xd6, 0xd6);
     bad = dark ? QColor(0xff, 0x8a, 0x8a) : QColor(0xc4, 0x2b, 0x1c);
-    badRest = dark ? QColor(0xe3, 0x9a, 0x95) : QColor(0xa0, 0x3c, 0x32);
-    waitingRest = dark ? QColor(0xd9, 0xa8, 0x78) : QColor(0x85, 0x5a, 0x24);
     waiting = dark ? QColor(0xf0, 0xa0, 0x50) : QColor(0x9a, 0x52, 0x00);
     forGood = dark ? QColor(0xff, 0x9a, 0x6b) : QColor(0xb8, 0x43, 0x00);
     notDone = dark ? QColor(0xe0, 0xb0, 0x70) : QColor(0x80, 0x55, 0x00);
@@ -29,6 +27,99 @@ TransferColors::TransferColors(const QPalette &palette)
 QString transferLink(const QString &text)
 {
     return QStringLiteral("<a href=\"open\">%1</a>").arg(text.toHtmlEscaped());
+}
+
+FlatIconButton::FlatIconButton(QWidget *parent)
+    : QAbstractButton(parent)
+{
+    setFixedSize(28, 22);
+    setFocusPolicy(Qt::TabFocus);
+    setAttribute(Qt::WA_Hover);
+}
+
+void FlatIconButton::paintGround(QPainter &painter, const QColor &ground)
+{
+    const bool hot = underMouse() || isDown();
+    if (!hot && !hasFocus())
+        return;
+    const QColor usual = TransferColors(palette()).track;
+    painter.setPen(hasFocus() ? QPen(palette().color(QPalette::Active, QPalette::Accent), 1) : QPen(Qt::NoPen));
+    painter.setBrush(hot ? QBrush(ground.isValid() ? ground : usual) : QBrush(Qt::NoBrush));
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+}
+
+DismissButton::DismissButton(const QString &toolTip, QWidget *parent)
+    : FlatIconButton(parent)
+{
+    setToolTip(toolTip);
+    setAccessibleName(toolTip);
+}
+
+void DismissButton::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    paintGround(painter);
+    const QPointF centre = QRectF(rect()).center();
+    painter.setPen(QPen(palette().color(QPalette::WindowText), 1.4, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(centre + QPointF(-3.5, -3.5), centre + QPointF(3.5, 3.5));
+    painter.drawLine(centre + QPointF(-3.5, 3.5), centre + QPointF(3.5, -3.5));
+}
+
+TextLink::TextLink(const QString &text, QWidget *parent)
+    : QAbstractButton(parent)
+{
+    setText(text);
+    setFocusPolicy(Qt::TabFocus);
+    setAttribute(Qt::WA_Hover);
+    setCursor(Qt::PointingHandCursor);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+}
+
+int TextLink::linkLeft() const
+{
+    return fontMetrics().horizontalAdvance(QStringLiteral(" · "));
+}
+
+QColor TextLink::color() const
+{
+    return underMouse() ? palette().color(QPalette::Active, QPalette::Accent) : palette().color(QPalette::WindowText);
+}
+
+QSize TextLink::sizeHint() const
+{
+    return {linkLeft() + fontMetrics().horizontalAdvance(text()) + 2, fontMetrics().height() + 2};
+}
+
+bool TextLink::hitButton(const QPoint &at) const
+{
+    return rect().adjusted(linkLeft(), 0, 0, 0).contains(at);
+}
+
+void TextLink::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+        click(); // as a link; a button alone knows only Space
+    else
+        QAbstractButton::keyPressEvent(event);
+}
+
+void TextLink::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    constexpr int kFlags = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine;
+    painter.setPen(palette().color(QPalette::WindowText));
+    painter.drawText(rect(), kFlags, QStringLiteral(" · "));
+    const QRect link = rect().adjusted(linkLeft(), 0, 0, 0);
+    QFont underlined = font();
+    underlined.setUnderline(true);
+    painter.setFont(underlined);
+    painter.setPen(color());
+    painter.drawText(link, kFlags, text());
+    if (hasFocus()) {
+        painter.setPen(palette().color(QPalette::Active, QPalette::Accent));
+        painter.drawRect(link.adjusted(-1, 0, -1, -1));
+    }
 }
 
 void paintCard(QWidget *card, bool focused)

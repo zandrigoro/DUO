@@ -238,6 +238,7 @@ enum class ResultGroup {
     AlreadyThere,    // a copy: the same file (or the empty folder) was there already
     SamePlace,       // the source and the target are one object
     NotRegular,      // a pipe, socket or device: never opened
+    IntoItself,      // a folder that holds the target folder; the other items are done (024-fix-2)
     Cancelled,       // not done: the task was cancelled
     Failed,          // TransferTaskInfo::failures says why
 };
@@ -263,7 +264,7 @@ struct TransferProblem
 {
     enum class Kind {
         NotEnoughSpace, // neededBytes > availableBytes on the target volume
-        IntoItself,     // a folder into itself or into one of its subfolders (path)
+        IntoItself,     // only folders into themselves or into their subfolders (path: the first)
         TargetMissing,  // the target folder is gone (path)
     };
     Kind kind = Kind::NotEnoughSpace;

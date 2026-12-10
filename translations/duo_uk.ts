@@ -66,27 +66,32 @@
 <context>
     <name>duo::app::CopyNameBox</name>
     <message>
-        <location filename="../src/app/copy_name_box.cpp" line="37"/>
-        <source>Both panes show “%1”. The copy goes next to the original. New name:</source>
-        <translation>Обидві панелі показують «%1». Копія ляже поруч. Нова назва:</translation>
+        <location filename="../src/app/copy_name_box.cpp" line="38"/>
+        <source>Copy into the current folder</source>
+        <translation>Копіювання в поточну папку</translation>
     </message>
     <message>
-        <location filename="../src/app/copy_name_box.cpp" line="44"/>
+        <location filename="../src/app/copy_name_box.cpp" line="48"/>
+        <source>New name for “%1”:</source>
+        <translation>Нова назва для «%1»:</translation>
+    </message>
+    <message>
+        <location filename="../src/app/copy_name_box.cpp" line="52"/>
         <source>New name</source>
         <translation>Нова назва</translation>
     </message>
     <message>
-        <location filename="../src/app/copy_name_box.cpp" line="50"/>
+        <location filename="../src/app/copy_name_box.cpp" line="58"/>
         <source>Cancel</source>
         <translation>Скасувати</translation>
     </message>
     <message>
-        <location filename="../src/app/copy_name_box.cpp" line="51"/>
+        <location filename="../src/app/copy_name_box.cpp" line="59"/>
         <source>Copy</source>
         <translation>Копіювати</translation>
     </message>
     <message>
-        <location filename="../src/app/copy_name_box.cpp" line="85"/>
+        <location filename="../src/app/copy_name_box.cpp" line="93"/>
         <source>Enter copies, Escape cancels.</source>
         <translation>Enter копіює, Escape скасовує.</translation>
     </message>
@@ -720,12 +725,12 @@
 <context>
     <name>duo::app::PanelToggle</name>
     <message>
-        <location filename="../src/app/status_message.cpp" line="37"/>
+        <location filename="../src/app/status_message.cpp" line="33"/>
         <source>Collapse the panel</source>
         <translation>Згорнути панель</translation>
     </message>
     <message>
-        <location filename="../src/app/status_message.cpp" line="37"/>
+        <location filename="../src/app/status_message.cpp" line="33"/>
         <source>Expand the panel</source>
         <translation>Розгорнути панель</translation>
     </message>
@@ -733,23 +738,23 @@
 <context>
     <name>duo::app::QuestionCard</name>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="307"/>
+        <location filename="../src/app/transfers_panel.cpp" line="305"/>
         <source>Size</source>
         <translation>Розмір</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="308"/>
+        <location filename="../src/app/transfers_panel.cpp" line="306"/>
         <source>Modified</source>
         <translation>Змінено</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="309"/>
+        <location filename="../src/app/transfers_panel.cpp" line="307"/>
         <source>New</source>
         <comment>one version of a file</comment>
         <translation>Новий</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="312"/>
+        <location filename="../src/app/transfers_panel.cpp" line="310"/>
         <source>Existing</source>
         <comment>one version of a file</comment>
         <translation>Наявний</translation>
@@ -792,7 +797,12 @@
 <context>
     <name>duo::app::StatusMessage</name>
     <message>
-        <location filename="../src/app/status_message.cpp" line="193"/>
+        <location filename="../src/app/status_message.cpp" line="85"/>
+        <source>Remove the message</source>
+        <translation>Прибрати повідомлення</translation>
+    </message>
+    <message>
+        <location filename="../src/app/status_message.cpp" line="177"/>
         <source>Cancel all tasks</source>
         <translation>Скасувати всі завдання</translation>
     </message>
@@ -826,51 +836,56 @@
 <context>
     <name>duo::app::TransferLine</name>
     <message>
-        <location filename="../src/app/transfer_line.cpp" line="67"/>
+        <location filename="../src/app/transfer_line.cpp" line="62"/>
         <source>Cancel</source>
         <translation>Скасувати</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_line.cpp" line="67"/>
+        <source>Remove from the panel</source>
+        <translation>Прибрати з панелі</translation>
     </message>
 </context>
 <context>
     <name>duo::app::TransferTexts</name>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="90"/>
+        <location filename="../src/app/transfer_texts.cpp" line="91"/>
         <source>%1 B</source>
         <translation>%1 Б</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="109"/>
+        <location filename="../src/app/transfer_texts.cpp" line="110"/>
         <source>%1/s</source>
         <translation>%1/с</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="415"/>
+        <location filename="../src/app/transfer_texts.cpp" line="421"/>
         <source>%1 → %2</source>
         <translation>%1 → %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="427"/>
+        <location filename="../src/app/transfer_texts.cpp" line="433"/>
         <source>Details</source>
         <comment>the result line: the reasons behind it</comment>
         <translation>Подробиці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="918"/>
+        <location filename="../src/app/transfer_texts.cpp" line="946"/>
         <source>not enough space (%1 needed, %2 free)</source>
         <translation>не вистачає місця (потрібно %1, вільно %2)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="959"/>
+        <location filename="../src/app/transfer_texts.cpp" line="985"/>
         <source>The existing file could not go to the Trash, so it was kept</source>
         <translation>Наявний файл не вдалося перемістити в Кошик, тому його залишено</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="749"/>
+        <location filename="../src/app/transfer_texts.cpp" line="759"/>
         <source>Copied %1</source>
         <translation>Скопійовано %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="136"/>
+        <location filename="../src/app/transfer_texts.cpp" line="137"/>
         <source>%n folder(s)</source>
         <comment>what is copied</comment>
         <translation>
@@ -880,7 +895,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="137"/>
+        <location filename="../src/app/transfer_texts.cpp" line="138"/>
         <source>%n file(s)</source>
         <comment>what is copied</comment>
         <translation>
@@ -890,78 +905,83 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="155"/>
+        <location filename="../src/app/transfer_texts.cpp" line="156"/>
         <source>%1 from “%2” to “%3”</source>
         <translation>%1 з «%2» у «%3»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="176"/>
+        <location filename="../src/app/transfer_texts.cpp" line="177"/>
         <source>%1 on %2</source>
         <comment>from … to a folder, on the drive E:</comment>
         <translation>%1 на %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="182"/>
+        <location filename="../src/app/transfer_texts.cpp" line="187"/>
+        <location filename="../src/app/transfer_texts.cpp" line="189"/>
         <source>%1 of %2</source>
         <comment>copied 137 of 250</comment>
         <translation>%1 з %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="188"/>
-        <location filename="../src/app/transfer_texts.cpp" line="336"/>
+        <location filename="../src/app/transfer_texts.cpp" line="195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="343"/>
         <source>Copying</source>
         <translation>Копіювання</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="188"/>
-        <location filename="../src/app/transfer_texts.cpp" line="336"/>
+        <location filename="../src/app/transfer_texts.cpp" line="195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="343"/>
         <source>Moving</source>
         <translation>Переміщення</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="188"/>
-        <location filename="../src/app/transfer_texts.cpp" line="345"/>
+        <location filename="../src/app/transfer_texts.cpp" line="195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="352"/>
+        <location filename="../src/app/transfer_texts.cpp" line="768"/>
         <source>Copied</source>
         <translation>Скопійовано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="188"/>
-        <location filename="../src/app/transfer_texts.cpp" line="345"/>
+        <location filename="../src/app/transfer_texts.cpp" line="195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="352"/>
+        <location filename="../src/app/transfer_texts.cpp" line="768"/>
         <source>Moved</source>
         <translation>Переміщено</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="188"/>
-        <location filename="../src/app/transfer_texts.cpp" line="345"/>
+        <location filename="../src/app/transfer_texts.cpp" line="195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="352"/>
+        <location filename="../src/app/transfer_texts.cpp" line="768"/>
         <source>Not copied</source>
         <translation>Не скопійовано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="188"/>
-        <location filename="../src/app/transfer_texts.cpp" line="345"/>
+        <location filename="../src/app/transfer_texts.cpp" line="195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="352"/>
+        <location filename="../src/app/transfer_texts.cpp" line="768"/>
         <source>Not moved</source>
         <translation>Не переміщено</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="189"/>
-        <location filename="../src/app/transfer_texts.cpp" line="279"/>
+        <location filename="../src/app/transfer_texts.cpp" line="196"/>
+        <location filename="../src/app/transfer_texts.cpp" line="286"/>
         <source>Deleting</source>
         <translation>Видалення</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="189"/>
-        <location filename="../src/app/transfer_texts.cpp" line="286"/>
+        <location filename="../src/app/transfer_texts.cpp" line="196"/>
+        <location filename="../src/app/transfer_texts.cpp" line="293"/>
         <source>Deleted</source>
         <translation>Видалено</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="189"/>
-        <location filename="../src/app/transfer_texts.cpp" line="286"/>
+        <location filename="../src/app/transfer_texts.cpp" line="196"/>
+        <location filename="../src/app/transfer_texts.cpp" line="293"/>
         <source>Not deleted</source>
         <translation>Не видалено</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="215"/>
+        <location filename="../src/app/transfer_texts.cpp" line="222"/>
         <source>%n file(s)</source>
         <comment>what is deleted</comment>
         <translation>
@@ -971,7 +991,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="216"/>
+        <location filename="../src/app/transfer_texts.cpp" line="223"/>
         <source>%n folder(s)</source>
         <comment>what is deleted</comment>
         <translation>
@@ -981,73 +1001,73 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="218"/>
+        <location filename="../src/app/transfer_texts.cpp" line="225"/>
         <source>%1 and %2</source>
         <comment>3 files and 1 folder</comment>
         <translation>%1 і %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="224"/>
+        <location filename="../src/app/transfer_texts.cpp" line="231"/>
         <source>%1 from “%2” for good</source>
         <translation>%1 з «%2» назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="224"/>
+        <location filename="../src/app/transfer_texts.cpp" line="231"/>
         <source>%1 from “%2” to the Trash</source>
         <translation>%1 з «%2» у Кошик</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="237"/>
+        <location filename="../src/app/transfer_texts.cpp" line="244"/>
         <source>“%1” is open in another program</source>
         <translation>«%1» відкритий в іншій програмі</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="239"/>
+        <location filename="../src/app/transfer_texts.cpp" line="246"/>
         <source>no access to “%1”</source>
         <translation>немає доступу до «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="241"/>
+        <location filename="../src/app/transfer_texts.cpp" line="248"/>
         <source>“%1” is no longer there</source>
         <translation>«%1» вже немає на місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="242"/>
+        <location filename="../src/app/transfer_texts.cpp" line="249"/>
         <source>“%1”: %2</source>
         <comment>a file and why it was not deleted</comment>
         <translation>«%1»: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="267"/>
+        <location filename="../src/app/transfer_texts.cpp" line="274"/>
         <source>Deleted for good: %1</source>
         <translation>Видалено назавжди: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="259"/>
-        <location filename="../src/app/transfer_texts.cpp" line="261"/>
-        <location filename="../src/app/transfer_texts.cpp" line="263"/>
+        <location filename="../src/app/transfer_texts.cpp" line="266"/>
+        <location filename="../src/app/transfer_texts.cpp" line="268"/>
+        <location filename="../src/app/transfer_texts.cpp" line="270"/>
         <source>Not deleted: %1</source>
         <translation>Не видалено: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="387"/>
+        <location filename="../src/app/transfer_texts.cpp" line="394"/>
         <source>waits: these folders are already in use</source>
         <translation>чекає: ці папки вже в роботі</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="387"/>
+        <location filename="../src/app/transfer_texts.cpp" line="394"/>
         <source>queued</source>
         <translation>у черзі</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="195"/>
-        <location filename="../src/app/transfer_texts.cpp" line="399"/>
-        <location filename="../src/app/transfer_texts.cpp" line="498"/>
+        <location filename="../src/app/transfer_texts.cpp" line="202"/>
+        <location filename="../src/app/transfer_texts.cpp" line="405"/>
+        <location filename="../src/app/transfer_texts.cpp" line="499"/>
         <source>counting…</source>
         <translation>рахую…</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="145"/>
+        <location filename="../src/app/transfer_texts.cpp" line="146"/>
         <source>%n folder(s)</source>
         <comment>how many</comment>
         <translation>
@@ -1057,7 +1077,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="146"/>
+        <location filename="../src/app/transfer_texts.cpp" line="147"/>
         <source>%n file(s)</source>
         <comment>how many</comment>
         <translation>
@@ -1067,374 +1087,388 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="169"/>
+        <location filename="../src/app/transfer_texts.cpp" line="170"/>
         <source>from “%1” for good</source>
         <translation>з «%1» назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="169"/>
+        <location filename="../src/app/transfer_texts.cpp" line="170"/>
         <source>from “%1” to the Trash</source>
         <translation>з «%1» у Кошик</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="172"/>
+        <location filename="../src/app/transfer_texts.cpp" line="173"/>
         <source>from “%1” to “%2”</source>
         <translation>з «%1» у «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="198"/>
-        <location filename="../src/app/transfer_texts.cpp" line="403"/>
-        <location filename="../src/app/transfer_texts.cpp" line="503"/>
+        <location filename="../src/app/transfer_texts.cpp" line="205"/>
+        <location filename="../src/app/transfer_texts.cpp" line="409"/>
+        <location filename="../src/app/transfer_texts.cpp" line="504"/>
         <source>%1 of %2</source>
         <comment>bytes</comment>
         <translation>%1 з %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="205"/>
-        <location filename="../src/app/transfer_texts.cpp" line="404"/>
-        <location filename="../src/app/transfer_texts.cpp" line="504"/>
+        <location filename="../src/app/transfer_texts.cpp" line="212"/>
+        <location filename="../src/app/transfer_texts.cpp" line="410"/>
+        <location filename="../src/app/transfer_texts.cpp" line="505"/>
         <source>%1%</source>
         <translation>%1%</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="248"/>
+        <location filename="../src/app/transfer_texts.cpp" line="255"/>
         <source>%1 from “%2”</source>
         <comment>what was not deleted, and its folder</comment>
         <translation>%1 з «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="437"/>
-        <source>Close</source>
-        <comment>a failed task: out of the list</comment>
-        <translation>Закрити</translation>
-    </message>
-    <message>
-        <location filename="../src/app/transfer_texts.cpp" line="467"/>
+        <location filename="../src/app/transfer_texts.cpp" line="468"/>
         <source>deleting</source>
         <comment>one of several tasks</comment>
         <translation>видалення</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="468"/>
+        <location filename="../src/app/transfer_texts.cpp" line="469"/>
         <source>copying</source>
         <comment>one of several tasks</comment>
         <translation>копіювання</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="469"/>
+        <location filename="../src/app/transfer_texts.cpp" line="470"/>
         <source>moving</source>
         <comment>one of several tasks</comment>
         <translation>переміщення</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="749"/>
+        <location filename="../src/app/transfer_texts.cpp" line="642"/>
+        <source>%1 folders cannot be copied into themselves</source>
+        <translation>папки (%1) не можна скопіювати в самих себе</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="643"/>
+        <source>%1 folders cannot be moved into themselves</source>
+        <translation>папки (%1) не можна перемістити в самих себе</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="759"/>
         <source>Moved %1</source>
         <translation>Переміщено %1</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="788"/>
+        <location filename="../src/app/transfer_texts.cpp" line="806"/>
         <source>Deleted for good</source>
         <translation>Видалено назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="789"/>
+        <location filename="../src/app/transfer_texts.cpp" line="807"/>
         <source>Not deleted: you cancelled</source>
         <translation>Не видалено: ви скасували</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="790"/>
+        <location filename="../src/app/transfer_texts.cpp" line="808"/>
         <source>Not deleted: an error</source>
         <translation>Не видалено: помилка</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="796"/>
+        <location filename="../src/app/transfer_texts.cpp" line="814"/>
         <source>Copied as new</source>
         <translation>Скопійовано як нові</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="796"/>
+        <location filename="../src/app/transfer_texts.cpp" line="814"/>
         <source>Moved as new</source>
         <translation>Переміщено як нові</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="802"/>
+        <location filename="../src/app/transfer_texts.cpp" line="820"/>
         <source>Copied, replacing (the old one is in the Trash)</source>
         <translation>Скопійовано із заміною (старий у Кошику)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="803"/>
+        <location filename="../src/app/transfer_texts.cpp" line="821"/>
         <source>Moved, replacing (the old one is in the Trash)</source>
         <translation>Переміщено із заміною (старий у Кошику)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="804"/>
+        <location filename="../src/app/transfer_texts.cpp" line="822"/>
         <source>Copied, replacing (the old ones are in the Trash)</source>
         <translation>Скопійовано із заміною (старі в Кошику)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="805"/>
+        <location filename="../src/app/transfer_texts.cpp" line="823"/>
         <source>Moved, replacing (the old ones are in the Trash)</source>
         <translation>Переміщено із заміною (старі в Кошику)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="808"/>
+        <location filename="../src/app/transfer_texts.cpp" line="826"/>
         <source>Copied, replacing (the old one is deleted for good)</source>
         <translation>Скопійовано із заміною (старий видалено назавжди)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="809"/>
+        <location filename="../src/app/transfer_texts.cpp" line="827"/>
         <source>Moved, replacing (the old one is deleted for good)</source>
         <translation>Переміщено із заміною (старий видалено назавжди)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="810"/>
+        <location filename="../src/app/transfer_texts.cpp" line="828"/>
         <source>Copied, replacing (the old ones are deleted for good)</source>
         <translation>Скопійовано із заміною (старі видалено назавжди)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="811"/>
+        <location filename="../src/app/transfer_texts.cpp" line="829"/>
         <source>Moved, replacing (the old ones are deleted for good)</source>
         <translation>Переміщено із заміною (старі видалено назавжди)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="813"/>
+        <location filename="../src/app/transfer_texts.cpp" line="831"/>
         <source>Copied, replacing older ones (the old ones are in the Trash)</source>
         <translation>Скопійовано із заміною старіших (старі в Кошику)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="814"/>
+        <location filename="../src/app/transfer_texts.cpp" line="832"/>
         <source>Moved, replacing older ones (the old ones are in the Trash)</source>
         <translation>Переміщено із заміною старіших (старі в Кошику)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="816"/>
+        <location filename="../src/app/transfer_texts.cpp" line="834"/>
         <source>Copied, replacing older ones (the old ones are deleted for good)</source>
         <translation>Скопійовано із заміною старіших (старі видалено назавжди)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="817"/>
+        <location filename="../src/app/transfer_texts.cpp" line="835"/>
         <source>Moved, replacing older ones (the old ones are deleted for good)</source>
         <translation>Переміщено із заміною старіших (старі видалено назавжди)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="820"/>
+        <location filename="../src/app/transfer_texts.cpp" line="838"/>
         <source>Kept both: the new one as “%1”</source>
         <translation>Збережено обидва: новий як «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="821"/>
+        <location filename="../src/app/transfer_texts.cpp" line="839"/>
         <source>Kept both: the new ones as “name (2)”</source>
         <translation>Збережено обидва: нові як «назва (2)»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="824"/>
+        <location filename="../src/app/transfer_texts.cpp" line="842"/>
         <source>Copied to the new folder “%1”</source>
         <translation>Скопійовано в нову папку «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="824"/>
+        <location filename="../src/app/transfer_texts.cpp" line="842"/>
         <source>Moved to the new folder “%1”</source>
         <translation>Переміщено в нову папку «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="826"/>
+        <location filename="../src/app/transfer_texts.cpp" line="844"/>
         <source>Copied to new folders</source>
         <translation>Скопійовано в нові папки</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="826"/>
+        <location filename="../src/app/transfer_texts.cpp" line="844"/>
         <source>Moved to new folders</source>
         <translation>Переміщено в нові папки</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="828"/>
+        <location filename="../src/app/transfer_texts.cpp" line="846"/>
         <source>Not copied: you skipped them</source>
         <translation>Не скопійовано: ви пропустили</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="828"/>
+        <location filename="../src/app/transfer_texts.cpp" line="846"/>
         <source>Not moved: you skipped them</source>
         <translation>Не переміщено: ви пропустили</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="830"/>
+        <location filename="../src/app/transfer_texts.cpp" line="848"/>
         <source>Not copied: the existing ones are newer</source>
         <translation>Не скопійовано: наявні новіші</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="831"/>
+        <location filename="../src/app/transfer_texts.cpp" line="849"/>
         <source>Not moved: the existing ones are newer</source>
         <translation>Не переміщено: наявні новіші</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="833"/>
+        <location filename="../src/app/transfer_texts.cpp" line="851"/>
         <source>Not copied: exactly the same were already there</source>
         <translation>Не скопійовано: точно такі самі вже були</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="834"/>
+        <location filename="../src/app/transfer_texts.cpp" line="852"/>
         <source>Not moved: exactly the same were already there</source>
         <translation>Не переміщено: точно такі самі вже були</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="836"/>
+        <location filename="../src/app/transfer_texts.cpp" line="854"/>
         <source>Not copied: already in this place</source>
         <translation>Не скопійовано: уже на цьому місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="836"/>
+        <location filename="../src/app/transfer_texts.cpp" line="854"/>
         <source>Not moved: already in this place</source>
         <translation>Не переміщено: уже на цьому місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="838"/>
+        <location filename="../src/app/transfer_texts.cpp" line="856"/>
         <source>Not copied: not a regular file</source>
         <translation>Не скопійовано: це не звичайний файл</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="838"/>
+        <location filename="../src/app/transfer_texts.cpp" line="856"/>
         <source>Not moved: not a regular file</source>
         <translation>Не переміщено: це не звичайний файл</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="840"/>
+        <location filename="../src/app/transfer_texts.cpp" line="858"/>
+        <source>Not copied: a folder cannot be copied into itself</source>
+        <translation>Не скопійовано: папку не можна скопіювати в саму себе</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="859"/>
+        <source>Not moved: a folder cannot be moved into itself</source>
+        <translation>Не переміщено: папку не можна перемістити в саму себе</translation>
+    </message>
+    <message>
+        <location filename="../src/app/transfer_texts.cpp" line="861"/>
         <source>Not copied: you cancelled</source>
         <translation>Не скопійовано: ви скасували</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="840"/>
+        <location filename="../src/app/transfer_texts.cpp" line="861"/>
         <source>Not moved: you cancelled</source>
         <translation>Не переміщено: ви скасували</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="842"/>
+        <location filename="../src/app/transfer_texts.cpp" line="863"/>
         <source>Not copied: an error</source>
         <translation>Не скопійовано: помилка</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="842"/>
+        <location filename="../src/app/transfer_texts.cpp" line="863"/>
         <source>Not moved: an error</source>
         <translation>Не переміщено: помилка</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="853"/>
+        <location filename="../src/app/transfer_texts.cpp" line="874"/>
         <source>no access</source>
         <translation>немає доступу</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="855"/>
+        <location filename="../src/app/transfer_texts.cpp" line="876"/>
         <source>in use by another program</source>
         <translation>зайнято іншою програмою</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="857"/>
+        <location filename="../src/app/transfer_texts.cpp" line="878"/>
         <source>the disk is full</source>
         <translation>на диску немає місця</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="863"/>
+        <location filename="../src/app/transfer_texts.cpp" line="884"/>
         <source>no longer there</source>
         <translation>вже немає</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="865"/>
+        <location filename="../src/app/transfer_texts.cpp" line="886"/>
         <source>cannot be read</source>
         <translation>не вдалося прочитати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="870"/>
+        <location filename="../src/app/transfer_texts.cpp" line="891"/>
         <source>cannot be written</source>
         <translation>не вдалося записати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="872"/>
+        <location filename="../src/app/transfer_texts.cpp" line="893"/>
         <source>the existing one cannot be replaced</source>
         <translation>наявний не вдалося замінити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="874"/>
+        <location filename="../src/app/transfer_texts.cpp" line="895"/>
         <source>the existing one cannot go to the Trash</source>
         <translation>наявний не вдалося покласти в Кошик</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="876"/>
+        <location filename="../src/app/transfer_texts.cpp" line="897"/>
         <source>changed while it was copied</source>
         <translation>змінився під час копіювання</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="880"/>
+        <location filename="../src/app/transfer_texts.cpp" line="901"/>
         <source>the original cannot be removed</source>
         <translation>не вдалося прибрати оригінал</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="882"/>
+        <location filename="../src/app/transfer_texts.cpp" line="903"/>
         <source>larger than 4 GB, too large for this disk</source>
         <translation>більший за 4 ГБ, завеликий для цього диска</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="884"/>
+        <location filename="../src/app/transfer_texts.cpp" line="905"/>
         <source>cannot go to the Trash</source>
         <translation>не можна перемістити в Кошик</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="886"/>
+        <location filename="../src/app/transfer_texts.cpp" line="907"/>
         <source>cannot be deleted</source>
         <translation>не можна видалити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="888"/>
+        <location filename="../src/app/transfer_texts.cpp" line="909"/>
         <source>this disk has no Trash</source>
         <translation>на цьому диску немає Кошика</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="904"/>
+        <location filename="../src/app/transfer_texts.cpp" line="925"/>
         <source>%1: %2</source>
         <comment>2: no access</comment>
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="916"/>
+        <location filename="../src/app/transfer_texts.cpp" line="944"/>
         <source>not enough space on %1 (%2 needed, %3 free)</source>
         <translation>не вистачає місця на %1 (потрібно %2, вільно %3)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="925"/>
+        <location filename="../src/app/transfer_texts.cpp" line="951"/>
         <source>the folder “%1” is no longer there</source>
         <translation>папки «%1» вже немає</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="955"/>
+        <location filename="../src/app/transfer_texts.cpp" line="981"/>
         <source>Moved, but the source file could not be removed</source>
         <translation>Переміщено, але файл-джерело не вдалося видалити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="957"/>
+        <location filename="../src/app/transfer_texts.cpp" line="983"/>
         <source>The file is larger than 4 GB: a FAT32 disk cannot hold it</source>
         <translation>Файл більший за 4 ГБ: диск FAT32 такого не вміщує</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="961"/>
+        <location filename="../src/app/transfer_texts.cpp" line="987"/>
         <source>Could not go to the Trash, so it was kept</source>
         <translation>Не вдалося перемістити в Кошик, тому залишено на місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="963"/>
+        <location filename="../src/app/transfer_texts.cpp" line="989"/>
         <source>Cannot be deleted</source>
         <translation>Не можна видалити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="965"/>
+        <location filename="../src/app/transfer_texts.cpp" line="991"/>
         <source>This disk has no Trash, so it was kept</source>
         <translation>На цьому диску немає Кошика, тому залишено на місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1016"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1042"/>
         <source>will be deleted for good</source>
         <comment>the old files, on a disk without a Trash</comment>
         <translation>буде видалено назавжди</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1023"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1049"/>
         <source>%n folder(s) already have files with the same names:</source>
         <translation>
             <numerusform>У %n папці вже є файли з такими самими іменами:</numerusform>
@@ -1443,57 +1477,57 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1027"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1053"/>
         <source>“%1” already has a copy. Compared with it:</source>
         <translation>У «%1» уже є копія. Порівняно з нею:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1028"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1054"/>
         <source>“%1” on drive %2 already has a copy. Compared with it:</source>
         <translation>У «%1» на диску %2 уже є копія. Порівняно з нею:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1031"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1057"/>
         <source>The folder “%1” is already in “%2”. It has:</source>
         <translation>Папка «%1» вже є в «%2». У ній:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1033"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1059"/>
         <source>“%1” already has files with the same names:</source>
         <translation>У «%1» уже є файли з такими самими іменами:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1040"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1066"/>
         <source>Until you decide, files with the same names are not copied. Escape or “Cancel” change nothing.</source>
         <translation>Поки ви не вирішите, файли з однаковими іменами не копіюються. Escape або «Скасувати» нічого не змінюють.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1042"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1068"/>
         <source>Until you decide, files with the same names are not moved. Escape or “Cancel” change nothing.</source>
         <translation>Поки ви не вирішите, файли з однаковими іменами не переміщуються. Escape або «Скасувати» нічого не змінюють.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1045"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1071"/>
         <source>Until you decide, nothing is copied into these folders. Escape or “Cancel” change nothing.</source>
         <translation>Поки ви не вирішите, у ці папки нічого не копіюється. Escape або «Скасувати» нічого не змінюють.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1047"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1073"/>
         <source>Until you decide, nothing is moved into these folders. Escape or “Cancel” change nothing.</source>
         <translation>Поки ви не вирішите, у ці папки нічого не переміщується. Escape або «Скасувати» нічого не змінюють.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1049"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1075"/>
         <source>Until you decide, nothing is copied into this folder. Escape or “Cancel” change nothing.</source>
         <translation>Поки ви не вирішите, у цю папку нічого не копіюється. Escape або «Скасувати» нічого не змінюють.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1051"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1077"/>
         <source>Until you decide, nothing is moved into this folder. Escape or “Cancel” change nothing.</source>
         <translation>Поки ви не вирішите, у цю папку нічого не переміщується. Escape або «Скасувати» нічого не змінюють.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1057"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1083"/>
         <source>%n file(s)</source>
         <comment>a count on the card</comment>
         <translation>
@@ -1503,32 +1537,32 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1064"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1090"/>
         <source>%1 to replace</source>
         <translation>%1 замінити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1066"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1092"/>
         <source>%1 to skip</source>
         <translation>%1 пропустити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1068"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1094"/>
         <source>%1 to keep both</source>
         <translation>%1 зберегти обидва</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1073"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1099"/>
         <source>with the same names: for %1 you chose separately (%2), the other %3 — by the button below.</source>
         <translation>з однаковими іменами: для %1 ви вибрали окремо (%2), решта %3 — за кнопкою нижче.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1075"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1101"/>
         <source>with the same names: for %1 you chose separately (%2). Press “Continue”.</source>
         <translation>з однаковими іменами: для %1 ви вибрали окремо (%2). Натисніть «Продовжити».</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1079"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1105"/>
         <source>%n newer here</source>
         <translation>
             <numerusform>%n тут новіший</numerusform>
@@ -1537,7 +1571,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1081"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1107"/>
         <source>%n newer there</source>
         <translation>
             <numerusform>%n там новіший</numerusform>
@@ -1546,17 +1580,17 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1082"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1108"/>
         <source>with the same names but another size or date: %1</source>
         <translation>з однаковими іменами, але іншим розміром або датою: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1084"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1110"/>
         <source>with the same names but another size or date (click to decide for each one)</source>
         <translation>з однаковими іменами, але іншим розміром або датою (клікніть, щоб вирішити для кожного окремо)</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1090"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1116"/>
         <source>exactly the same (name, size and date): I do not copy them</source>
         <translation>
             <numerusform>точно такий самий (назва, розмір і дата): його не копіюю</numerusform>
@@ -1565,7 +1599,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1091"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1117"/>
         <source>exactly the same (name, size and date): already there, so they only go from here</source>
         <translation>
             <numerusform>точно такий самий (назва, розмір і дата): там він уже є, тож лише зникне звідси</numerusform>
@@ -1574,7 +1608,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1095"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1121"/>
         <source>have names that are not there yet</source>
         <comment>after the count of files</comment>
         <translation>
@@ -1584,60 +1618,60 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1116"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1142"/>
         <source>Skip</source>
         <comment>the files being copied</comment>
         <translation>Пропустити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1118"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1144"/>
         <source>Replace</source>
         <comment>the existing files</comment>
         <translation>Замінити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1120"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1146"/>
         <source>Keep both</source>
         <translation>Зберегти обидва</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1122"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1148"/>
         <source>Replace only older ones</source>
         <translation>Замінити лише старіші</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1124"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1150"/>
         <source>As a separate folder</source>
         <translation>Окремою папкою</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1126"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1152"/>
         <source>Continue</source>
         <translation>Продовжити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1133"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1159"/>
         <source>%1 (a USB stick has no Trash).</source>
         <translation>%1 (на флешці немає Кошика).</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1133"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1159"/>
         <source>%1 (this disk has no Trash).</source>
         <translation>%1 (на цьому диску немає Кошика).</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1139"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1165"/>
         <source>The old ones go to the Trash.</source>
         <translation>Старі підуть у Кошик.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1140"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1166"/>
         <source>The old ones %1</source>
         <comment>%1: will be deleted for good</comment>
         <translation>Старі %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1150"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1176"/>
         <source>%n file(s) with the same names will not be copied.</source>
         <translation>
             <numerusform>%n файл з однаковим іменем не буде копіюватися.</numerusform>
@@ -1646,7 +1680,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1151"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1177"/>
         <source>%n file(s) with the same names will not be moved.</source>
         <translation>
             <numerusform>%n файл з однаковим іменем не буде переміщено.</numerusform>
@@ -1655,7 +1689,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1153"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1179"/>
         <source>Only %n will be copied.</source>
         <translation>
             <numerusform>Скопіюється лише %n.</numerusform>
@@ -1664,7 +1698,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1154"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1180"/>
         <source>Only %n will be moved.</source>
         <translation>
             <numerusform>Переміститься лише %n.</numerusform>
@@ -1673,7 +1707,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1158"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1184"/>
         <source>%n file(s) with the same names will be replaced, %1.</source>
         <translation>
             <numerusform>%n файл з однаковим іменем буде замінено, %1.</numerusform>
@@ -1682,7 +1716,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1159"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1185"/>
         <source>even %n newer there</source>
         <translation>
             <numerusform>навіть %n, що там новіший</numerusform>
@@ -1691,7 +1725,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1161"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1187"/>
         <source>%n file(s) with the same names will be replaced.</source>
         <translation>
             <numerusform>%n файл з однаковим іменем буде замінено.</numerusform>
@@ -1700,7 +1734,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1172"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1198"/>
         <source>Of %n file(s), those that are older there will be replaced.</source>
         <translation>
             <numerusform>%n файл буде замінено, якщо там старіший.</numerusform>
@@ -1709,7 +1743,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1175"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1201"/>
         <source>%n older there will be replaced.</source>
         <translation>
             <numerusform>Буде замінено %n, що там старіший.</numerusform>
@@ -1718,7 +1752,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1177"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1203"/>
         <source>%n newer stay.</source>
         <translation>
             <numerusform>%n новіший лишиться.</numerusform>
@@ -1727,12 +1761,12 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1195"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1221"/>
         <source>Your separate choices do not apply here.</source>
         <translation>Ваш окремий вибір тут не діє.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1201"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1227"/>
         <source>The other %n — as you chose separately.</source>
         <translation>
             <numerusform>Ще %n — як ви вибрали окремо.</numerusform>
@@ -1741,54 +1775,54 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1209"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1235"/>
         <source>The file will not be copied. The existing one stays.</source>
         <translation>Файл не буде копіюватися. Наявний лишиться.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1210"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1236"/>
         <source>The file will not be moved. The existing one stays.</source>
         <translation>Файл не буде переміщено. Наявний лишиться.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1213"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1239"/>
         <source>The existing file will be replaced. The old one goes to the Trash.</source>
         <translation>Наявний файл буде замінено. Старий піде в Кошик.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1214"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1240"/>
         <source>The existing file will be replaced. The old one %1</source>
         <comment>%1: will be deleted for good</comment>
         <translation>Наявний файл буде замінено. Старий %1</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1228"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1254"/>
         <source>%1 will be replaced (the old ones go to the Trash)</source>
         <translation>%1 буде замінено (старі в Кошик)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1229"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1255"/>
         <source>%1 will be replaced (the old ones %2)</source>
         <comment>%2: will be deleted for good</comment>
         <translation>%1 буде замінено (старі %2)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1232"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1258"/>
         <source>%1 will not be copied</source>
         <translation>%1 не копіюватимуться</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1232"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1258"/>
         <source>%1 will not be moved</source>
         <translation>%1 не переміщуватимуться</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1235"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1261"/>
         <source>As you chose: %1.</source>
         <translation>Як ви вибрали: %1.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1238"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1264"/>
         <source>%n with new names will be copied too.</source>
         <translation>
             <numerusform>Також скопіюється %n з новою назвою.</numerusform>
@@ -1797,7 +1831,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1239"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1265"/>
         <source>%n with new names will be moved too.</source>
         <translation>
             <numerusform>Також переміститься %n з новою назвою.</numerusform>
@@ -1806,7 +1840,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1254"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1280"/>
         <source>The folder “%1” is already in “%2”, and everything in it is exactly the same (%n file(s): name, size and date).</source>
         <translation>
             <numerusform>Папка «%1» вже є в «%2», і все в ній точно таке саме (%n файл: назва, розмір і дата).</numerusform>
@@ -1815,7 +1849,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1257"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1283"/>
         <source>These folders are already in “%1”, and everything in them is exactly the same (%n file(s): name, size and date).</source>
         <translation>
             <numerusform>Ці папки вже є в «%1», і все в них точно таке саме (%n файл: назва, розмір і дата).</numerusform>
@@ -1824,48 +1858,48 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1260"/>
-        <location filename="../src/app/transfer_texts.cpp" line="1280"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1286"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1306"/>
         <source>What to do?</source>
         <translation>Що зробити?</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1262"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1288"/>
         <source>A second copy will be made as the new folder “%1”. The existing one does not change.</source>
         <translation>Скопіюється друга копія як нова папка «%1». Наявна не зміниться.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1264"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1290"/>
         <source>Second copies will be made as new folders “name (2)”. The existing ones do not change.</source>
         <translation>Скопіюються другі копії як нові папки «назва (2)». Наявні не зміняться.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1266"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1292"/>
         <source>Nothing will be copied: everything is already there.</source>
         <translation>Нічого не копіюватиметься: усе вже є.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1267"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1293"/>
         <source>If the folder has anything new or different, the usual card is shown.</source>
         <translation>Якщо в папці є хоч щось нове чи інше, буде звичайна картка.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1284"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1310"/>
         <source>The file “%1” is already in “%2”</source>
         <translation>Файл «%1» уже є в «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1295"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1321"/>
         <source>You decided for all of them.</source>
         <translation>Ви вирішили для всіх.</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1301"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1327"/>
         <source>What to do with the other %1?</source>
         <translation>Що зробити з рештою %1?</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1311"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1337"/>
         <source>%n file(s) with the same names: what to do with each</source>
         <translation>
             <numerusform>%n файл з такою самою назвою: що з ним зробити</numerusform>
@@ -1874,89 +1908,89 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1316"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1342"/>
         <source>Files with names that are not there yet (%1)</source>
         <translation>Файли з назвами, яких там ще немає (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1322"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1348"/>
         <source>Mark only the files that need another action</source>
         <translation>Позначте лише ті файли, для яких потрібна інша дія</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1325"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1351"/>
         <source>Chosen separately: %1; decided for all</source>
         <translation>Вибрано окремо: %1; вирішено для всіх</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1326"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1352"/>
         <source>Chosen separately: %1; the other %2 — by the button on the card</source>
         <translation>Вибрано окремо: %1; решта %2 — за кнопкою на картці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="394"/>
+        <location filename="../src/app/transfer_texts.cpp" line="400"/>
         <source>paused</source>
         <translation>пауза</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="115"/>
+        <location filename="../src/app/transfer_texts.cpp" line="116"/>
         <source>~%1 s left</source>
         <translation>ще ~%1 с</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="117"/>
+        <location filename="../src/app/transfer_texts.cpp" line="118"/>
         <source>~%1 min left</source>
         <translation>ще ~%1 хв</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="118"/>
+        <location filename="../src/app/transfer_texts.cpp" line="119"/>
         <source>~%1 h left</source>
         <translation>ще ~%1 год</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="353"/>
+        <location filename="../src/app/transfer_texts.cpp" line="360"/>
         <source>%1: %2</source>
         <comment>what was not copied, and why</comment>
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="432"/>
+        <location filename="../src/app/transfer_texts.cpp" line="438"/>
         <source>Retry</source>
         <comment>after the result line</comment>
         <translation>Повторити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="447"/>
+        <location filename="../src/app/transfer_texts.cpp" line="448"/>
         <source>copying “%1”, a file with this name is already there</source>
         <translation>копіювання «%1», файл з такою назвою вже є</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="448"/>
+        <location filename="../src/app/transfer_texts.cpp" line="449"/>
         <source>moving “%1”, a file with this name is already there</source>
         <translation>переміщення «%1», файл з такою назвою вже є</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="452"/>
+        <location filename="../src/app/transfer_texts.cpp" line="453"/>
         <source>copying from “%1”, the folder is already there</source>
         <translation>копіювання з «%1», папка вже є</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="453"/>
+        <location filename="../src/app/transfer_texts.cpp" line="454"/>
         <source>copying from “%1”, the folders are already there</source>
         <translation>копіювання з «%1», папки вже є</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="455"/>
+        <location filename="../src/app/transfer_texts.cpp" line="456"/>
         <source>copying from “%1”, files with the same names</source>
         <translation>копіювання з «%1», файли з однаковими іменами</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="455"/>
+        <location filename="../src/app/transfer_texts.cpp" line="456"/>
         <source>moving from “%1”, files with the same names</source>
         <translation>переміщення з «%1», файли з однаковими іменами</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="470"/>
+        <location filename="../src/app/transfer_texts.cpp" line="471"/>
         <source>%n more wait</source>
         <translation>
             <numerusform>ще %n чекає</numerusform>
@@ -1965,22 +1999,22 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="473"/>
+        <location filename="../src/app/transfer_texts.cpp" line="474"/>
         <source>deleting waits</source>
         <translation>видалення чекає</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="473"/>
+        <location filename="../src/app/transfer_texts.cpp" line="474"/>
         <source>copying waits</source>
         <translation>копіювання чекає</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="473"/>
+        <location filename="../src/app/transfer_texts.cpp" line="474"/>
         <source>moving waits</source>
         <translation>переміщення чекає</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="477"/>
+        <location filename="../src/app/transfer_texts.cpp" line="478"/>
         <source>%n task(s)</source>
         <translation>
             <numerusform>%n завдання</numerusform>
@@ -1989,308 +2023,306 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="481"/>
+        <location filename="../src/app/transfer_texts.cpp" line="482"/>
         <source>%1; %2</source>
         <comment>what runs; what waits</comment>
         <translation>%1; %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="527"/>
+        <location filename="../src/app/transfer_texts.cpp" line="528"/>
         <source>Waits for your answer:</source>
         <translation>Чекає на вашу відповідь:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="569"/>
+        <location filename="../src/app/transfer_texts.cpp" line="570"/>
         <source>“%1” as “%2” in “%3”</source>
         <translation>«%1» як «%2» у «%3»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="571"/>
+        <location filename="../src/app/transfer_texts.cpp" line="572"/>
         <source>%1 next to the originals, as “name (2)”</source>
         <translation>%1 поруч з оригіналами як «назва (2)»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="574"/>
+        <location filename="../src/app/transfer_texts.cpp" line="575"/>
         <source>%1 to the new folder “%2”</source>
         <translation>%1 у нову папку «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="575"/>
+        <location filename="../src/app/transfer_texts.cpp" line="576"/>
         <source>%1 to new folders</source>
         <translation>%1 у нові папки</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="582"/>
+        <location filename="../src/app/transfer_texts.cpp" line="583"/>
         <source>“%1” as “%2”</source>
         <translation>«%1» як «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="583"/>
+        <location filename="../src/app/transfer_texts.cpp" line="584"/>
         <source>“%1” to “%2”</source>
         <comment>a file and its new folder</comment>
         <translation>«%1» у «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="592"/>
+        <location filename="../src/app/transfer_texts.cpp" line="593"/>
         <source>“%1”: %2</source>
         <comment>a file and why it was not copied</comment>
         <translation>«%1»: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="606"/>
+        <location filename="../src/app/transfer_texts.cpp" line="607"/>
         <source>the same file was already in “%1”, the extra copy is removed</source>
         <translation>такий самий файл уже був у «%1», зайву копію прибрано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="608"/>
+        <location filename="../src/app/transfer_texts.cpp" line="609"/>
         <source>1 was already there, the extra copy is removed</source>
         <translation>1 такий самий уже був, зайву копію прибрано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="609"/>
+        <location filename="../src/app/transfer_texts.cpp" line="610"/>
         <source>%1 were already there, the extra copies are removed</source>
         <translation>%1 такі самі вже були, зайві копії прибрано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="615"/>
+        <location filename="../src/app/transfer_texts.cpp" line="616"/>
         <source>the old one is in the Trash</source>
         <translation>старий у Кошику</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="615"/>
+        <location filename="../src/app/transfer_texts.cpp" line="616"/>
         <source>the old ones are in the Trash</source>
         <translation>старі в Кошику</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="616"/>
+        <location filename="../src/app/transfer_texts.cpp" line="617"/>
         <source>the old one is deleted for good</source>
         <translation>старий видалено назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="616"/>
+        <location filename="../src/app/transfer_texts.cpp" line="617"/>
         <source>the old ones are deleted for good</source>
         <translation>старі видалено назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="619"/>
+        <location filename="../src/app/transfer_texts.cpp" line="620"/>
         <source>%1 replaced, %2</source>
         <comment>20 replaced, the old ones are in the Trash</comment>
         <translation>%1 замінено, %2</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="620"/>
+        <location filename="../src/app/transfer_texts.cpp" line="621"/>
         <source>%1 replaced (%2)</source>
         <comment>20 replaced (the old ones are in the Trash)</comment>
         <translation>%1 замінено (%2)</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="626"/>
+        <location filename="../src/app/transfer_texts.cpp" line="627"/>
         <source>1 as “%1”</source>
         <translation>1 як «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="627"/>
+        <location filename="../src/app/transfer_texts.cpp" line="628"/>
         <source>%1 as “name (2)”</source>
         <translation>%1 як «назва (2)»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="629"/>
+        <location filename="../src/app/transfer_texts.cpp" line="630"/>
         <source>%1 you skipped</source>
         <comment>a count</comment>
         <translation>%1 ви пропустили</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="631"/>
+        <location filename="../src/app/transfer_texts.cpp" line="632"/>
         <source>1 is newer there</source>
         <translation>1 там новіший</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="631"/>
+        <location filename="../src/app/transfer_texts.cpp" line="632"/>
         <source>%1 are newer there</source>
         <translation>%1 там новіші</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="633"/>
+        <location filename="../src/app/transfer_texts.cpp" line="634"/>
         <source>1 was already there, the same</source>
         <translation>1 уже був такий самий</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="633"/>
+        <location filename="../src/app/transfer_texts.cpp" line="634"/>
         <source>%1 were already there, the same</source>
         <translation>%1 уже були такі самі</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="635"/>
+        <location filename="../src/app/transfer_texts.cpp" line="636"/>
         <source>1 is already in this place</source>
         <translation>1 уже в цьому місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="635"/>
+        <location filename="../src/app/transfer_texts.cpp" line="636"/>
         <source>%1 are already in this place</source>
         <translation>%1 уже в цьому місці</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="637"/>
+        <location filename="../src/app/transfer_texts.cpp" line="638"/>
         <source>1 is not a regular file</source>
         <translation>1 не звичайний файл</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="637"/>
+        <location filename="../src/app/transfer_texts.cpp" line="638"/>
         <source>%1 are not regular files</source>
         <translation>%1 не звичайні файли</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="678"/>
+        <location filename="../src/app/transfer_texts.cpp" line="684"/>
         <source>you skipped</source>
         <comment>why it was not copied</comment>
         <translation>ви пропустили</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="680"/>
+        <location filename="../src/app/transfer_texts.cpp" line="686"/>
         <source>the one there is newer</source>
         <translation>там новіший</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="680"/>
+        <location filename="../src/app/transfer_texts.cpp" line="686"/>
         <source>the ones there are newer</source>
         <translation>там новіші</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="684"/>
+        <location filename="../src/app/transfer_texts.cpp" line="690"/>
         <source>not a regular file</source>
         <translation>це не звичайний файл</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="684"/>
+        <location filename="../src/app/transfer_texts.cpp" line="690"/>
         <source>not regular files</source>
         <translation>це не звичайні файли</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="718"/>
+        <location filename="../src/app/transfer_texts.cpp" line="726"/>
         <source>everything is already in “%1”, exactly the same</source>
         <translation>усе вже є в «%1», точно таке саме</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="720"/>
+        <location filename="../src/app/transfer_texts.cpp" line="728"/>
         <source>“%1” is already in “%2”, everything is exactly the same</source>
         <comment>a folder</comment>
         <translation>«%1» уже є в «%2», усе точно таке саме</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="721"/>
+        <location filename="../src/app/transfer_texts.cpp" line="729"/>
         <source>“%1” is already in “%2”, exactly the same</source>
         <comment>a file</comment>
         <translation>«%1» уже є в «%2», точно такий самий</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="753"/>
-        <location filename="../src/app/transfer_texts.cpp" line="759"/>
+        <location filename="../src/app/transfer_texts.cpp" line="777"/>
         <source>Not copied:</source>
         <translation>Не скопійовано:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="753"/>
-        <location filename="../src/app/transfer_texts.cpp" line="764"/>
+        <location filename="../src/app/transfer_texts.cpp" line="782"/>
         <source>Not moved:</source>
         <translation>Не переміщено:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="754"/>
+        <location filename="../src/app/transfer_texts.cpp" line="766"/>
         <source>Not copied %1:</source>
         <translation>Не скопійовано %1:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="754"/>
+        <location filename="../src/app/transfer_texts.cpp" line="766"/>
         <source>Not moved %1:</source>
         <translation>Не переміщено %1:</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="769"/>
+        <location filename="../src/app/transfer_texts.cpp" line="787"/>
         <source>it is the same folder</source>
         <translation>це та сама папка</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="774"/>
+        <location filename="../src/app/transfer_texts.cpp" line="792"/>
         <source>you cancelled</source>
         <translation>ви скасували</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="788"/>
+        <location filename="../src/app/transfer_texts.cpp" line="806"/>
         <source>Deleted to the Trash</source>
         <translation>Видалено в Кошик</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="798"/>
+        <location filename="../src/app/transfer_texts.cpp" line="816"/>
         <source>Moved: the same one was already there, the extra copy is removed</source>
         <translation>Переміщено: такий самий уже був, зайву копію прибрано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="799"/>
+        <location filename="../src/app/transfer_texts.cpp" line="817"/>
         <source>Moved: the same were already there, the extra copies are removed</source>
         <translation>Переміщено: такі самі вже були, зайві копії прибрано</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="921"/>
+        <location filename="../src/app/transfer_texts.cpp" line="931"/>
         <source>the folder “%1” cannot be copied into itself</source>
         <translation>папку «%1» не можна скопіювати в саму себе</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="922"/>
+        <location filename="../src/app/transfer_texts.cpp" line="932"/>
         <source>the folder “%1” cannot be moved into itself</source>
         <translation>папку «%1» не можна перемістити в саму себе</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="935"/>
+        <location filename="../src/app/transfer_texts.cpp" line="961"/>
         <source>The file is gone</source>
         <translation>Файлу вже немає</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="937"/>
+        <location filename="../src/app/transfer_texts.cpp" line="963"/>
         <source>Cannot read the file</source>
         <translation>Не вдалося прочитати файл</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="939"/>
+        <location filename="../src/app/transfer_texts.cpp" line="965"/>
         <source>Cannot write to the target</source>
         <translation>Не вдалося записати в ціль</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="941"/>
+        <location filename="../src/app/transfer_texts.cpp" line="967"/>
         <source>Cannot create the folder</source>
         <translation>Не вдалося створити папку</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="943"/>
+        <location filename="../src/app/transfer_texts.cpp" line="969"/>
         <source>Cannot create the link</source>
         <translation>Не вдалося створити посилання</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="945"/>
+        <location filename="../src/app/transfer_texts.cpp" line="971"/>
         <source>Cannot replace the existing file</source>
         <translation>Не вдалося замінити наявний файл</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="947"/>
+        <location filename="../src/app/transfer_texts.cpp" line="973"/>
         <source>Cannot give the copy its name</source>
         <translation>Не вдалося дати копії її ім&apos;я</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="949"/>
+        <location filename="../src/app/transfer_texts.cpp" line="975"/>
         <source>The file changed while it was copied</source>
         <translation>Файл змінився під час копіювання</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="951"/>
+        <location filename="../src/app/transfer_texts.cpp" line="977"/>
         <source>Copied, but the original could not be removed</source>
         <translation>Скопійовано, але оригінал не вдалося видалити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="953"/>
+        <location filename="../src/app/transfer_texts.cpp" line="979"/>
         <source>Moved, but the source folder could not be removed</source>
         <translation>Переміщено, але папку-джерело не вдалося видалити</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1165"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1191"/>
         <source>%n file(s) with the same names will be copied as “name (2)”.</source>
         <translation>
             <numerusform>%n файл з однаковим іменем скопіюється як «назва (2)».</numerusform>
@@ -2299,7 +2331,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1166"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1192"/>
         <source>%n file(s) with the same names will be moved as “name (2)”.</source>
         <translation>
             <numerusform>%n файл з однаковим іменем переміститься як «назва (2)».</numerusform>
@@ -2308,12 +2340,12 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1168"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1194"/>
         <source>The existing ones stay unchanged.</source>
         <translation>Наявні лишаться без змін.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1184"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1210"/>
         <source>All %n file(s) will be copied to the new folder “%1”. The existing folder does not change.</source>
         <translation>
             <numerusform>%n файл скопіюється в нову папку «%1». Наявна папка не зміниться.</numerusform>
@@ -2322,7 +2354,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1186"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1212"/>
         <source>All %n file(s) will be moved to the new folder “%1”. The existing folder does not change.</source>
         <translation>
             <numerusform>%n файл переміститься в нову папку «%1». Наявна папка не зміниться.</numerusform>
@@ -2331,7 +2363,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1190"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1216"/>
         <source>All %n file(s) will be copied to new folders next to the existing ones, which do not change.</source>
         <translation>
             <numerusform>%n файл скопіюється в нову папку поруч із наявною. Наявна не зміниться.</numerusform>
@@ -2340,7 +2372,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/transfer_texts.cpp" line="1192"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1218"/>
         <source>All %n file(s) will be moved to new folders next to the existing ones, which do not change.</source>
         <translation>
             <numerusform>%n файл переміститься в нову папку поруч із наявною. Наявна не зміниться.</numerusform>
@@ -2349,28 +2381,28 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1217"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1243"/>
         <source>The new one will be copied as “%1”.</source>
         <translation>Новий скопіюється як «%1».</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1217"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1243"/>
         <source>The new one will be moved as “%1”.</source>
         <translation>Новий переміститься як «%1».</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1234"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1260"/>
         <source>%1 will be copied as “name (2)”</source>
         <translation>%1 скопіюються як «назва (2)»</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_texts.cpp" line="1234"/>
+        <location filename="../src/app/transfer_texts.cpp" line="1260"/>
         <source>%1 will be moved as “name (2)”</source>
         <translation>%1 перемістяться як «назва (2)»</translation>
     </message>
     <message>
         <location filename="../src/app/transfer_probe.cpp" line="820"/>
-        <location filename="../src/app/transfer_texts.cpp" line="267"/>
+        <location filename="../src/app/transfer_texts.cpp" line="274"/>
         <source>Deleted to the Trash: %1</source>
         <translation>Видалено в Кошик: %1</translation>
     </message>
@@ -2400,17 +2432,17 @@
         <translation>Підняти в черзі</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="81"/>
+        <location filename="../src/app/transfers_panel.cpp" line="79"/>
         <source>Show the folder</source>
         <translation>Показати папку</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="85"/>
+        <location filename="../src/app/transfers_panel.cpp" line="83"/>
         <source>Cancel</source>
         <translation>Скасувати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfers_panel.cpp" line="87"/>
+        <location filename="../src/app/transfers_panel.cpp" line="85"/>
         <source>Cancel all</source>
         <translation>Скасувати все</translation>
     </message>

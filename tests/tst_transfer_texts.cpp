@@ -654,6 +654,7 @@ private slots:
             "Не скопійовано: точно такі самі вже були",
             "Не скопійовано: уже на цьому місці",
             "Не скопійовано: це не звичайний файл",
+            "Не скопійовано: папку не можна скопіювати в саму себе",
             "Не скопійовано: ви скасували",
             "Не скопійовано: помилка",
         };
@@ -670,7 +671,8 @@ private slots:
                         continue;
                     QString expected = copied[g];
                     if (kind == TransferKind::Move)
-                        expected.replace(QStringLiteral("Скопійовано"), QStringLiteral("Переміщено"))
+                        expected.replace(QStringLiteral("скопіювати"), QStringLiteral("перемістити"))
+                            .replace(QStringLiteral("Скопійовано"), QStringLiteral("Переміщено"))
                             .replace(QStringLiteral("Не скопійовано"), QStringLiteral("Не переміщено"));
                     QCOMPARE(title, expected);
                 }
@@ -730,8 +732,8 @@ private slots:
         done.id = 3;
         QCOMPARE(TransferTexts::status({done}, 0).state, State::Idle); // its result was seen
         status = TransferTexts::status({done}, 3);
-        QCOMPARE(status.line.head, QStringLiteral("Скопійовано 30 з 50"));
-        QCOMPARE(status.line.rest, QStringLiteral(" · 20 ви пропустили"));
+        QCOMPARE(status.line.head, QStringLiteral("Скопійовано")); // only the state is strong (024-fix-2)
+        QCOMPARE(status.line.rest, QStringLiteral(" 30 з 50 · 20 ви пропустили"));
         QCOMPARE(status.state, State::Done);
         QVERIFY(!status.details && !status.retry);
         QCOMPARE(status.task, 3);
@@ -935,6 +937,7 @@ private slots:
         QCOMPARE(row.tone, TransferTexts::Row::Tone::Bad);
         const TransferTexts::Status status = TransferTexts::status({task}, 1);
         QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано 2 папки з «AZ» у «03»: ") + why);
+        QCOMPARE(status.line.head, QStringLiteral("Не скопійовано"));
         QCOMPARE(status.state, TransferTexts::State::Failed);
         QVERIFY(status.retry && status.close);
         task.problem->kind = TransferProblem::Kind::TargetMissing;
@@ -943,6 +946,42 @@ private slots:
         task.targetFolder = QStringLiteral("/home/03"); // no drive letters
         task.problem->kind = TransferProblem::Kind::NotEnoughSpace;
         QVERIFY(TransferTexts::row(task).what.contains(QStringLiteral("не вистачає місця (")));
+    }
+
+    // One of nine folders holds the target (024-fix-2): how many of those chosen, and why.
+    void oneOfNineIntoItself()
+    {
+        use("uk");
+        TransferTaskInfo task = finished(TransferKind::Copy, {{ResultGroup::Done, 396}});
+        task.id = 1;
+        task.items.fill(task.items.first(), 9);
+        task.groups[size_t(ResultGroup::IntoItself)].folders = 1;
+        task.groups[size_t(ResultGroup::IntoItself)].paths << QStringLiteral("C:/Фото/Маки/3-Заміна і Кошик");
+        task.totalObjects += 1;
+        const QString why = QStringLiteral("папку «3-Заміна і Кошик» не можна скопіювати в саму себе");
+        const TransferTexts::Status status = TransferTexts::status({task}, 1);
+        QCOMPARE(status.line.text(), QStringLiteral("Скопійовано 8 з 9 · ") + why);
+        QCOMPARE(status.line.head, QStringLiteral("Скопійовано"));
+        QVERIFY(status.close && !status.retry && !status.details);
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» у «Мальви» · 8 з 9 · ") + why);
+        task.kind = TransferKind::Move;
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Переміщено 8 з 9 · папку «3-Заміна і Кошик» не можна перемістити в саму себе"));
+        // With another reason the objects are counted.
+        task.kind = TransferKind::Copy;
+        task.groups[size_t(ResultGroup::KeptExisting)].files = 3;
+        task.totalObjects += 3;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано 396 з 400 · 3 ви пропустили, ") + why);
+    }
+
+    void stateWords()
+    {
+        use("uk");
+        using Line = TransferTexts::Line;
+        QCOMPARE(Line::of(QStringLiteral("Не переміщено: це та сама папка")).head, QStringLiteral("Не переміщено:"));
+        QCOMPARE(Line::of(QStringLiteral("Видалено в Кошик: «a: b»")).head, QStringLiteral("Видалено в Кошик:"));
+        QCOMPARE(Line::of(QStringLiteral("Перейменовано «a: b» на «c»")).head, QString());
+        QCOMPARE(Line::of(QStringLiteral("Ця копія вже в черзі")).rest, QStringLiteral("Ця копія вже в черзі"));
     }
 
     // ---------------------------------------------------------------- no room (text_fit.h)

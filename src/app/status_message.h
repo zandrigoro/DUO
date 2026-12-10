@@ -1,22 +1,19 @@
 #pragma once
 
-#include <QAbstractButton>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 
 #include "duo/core/transfers/transfer_queue.h"
+#include "transfer_looks.h"
 #include "transfer_texts.h"
-
-class QLabel;
 
 namespace duo::app {
 
-class ElidedLabel;
 class TransferLine;
 
 // The chevron in the right corner of the status bar: up opens the transfers panel, down closes it.
-class PanelToggle : public QAbstractButton
+class PanelToggle : public FlatIconButton
 {
     Q_OBJECT
 
@@ -59,7 +56,7 @@ public:
     // Reads the queue again (on its changed()).
     void refreshFromQueue();
     // Another message for `ms` milliseconds, or until the state of the transfers changes.
-    // Failed: the text is red.
+    // Failed: its first words, up to the ":", are red.
     void showNotice(const QString &text, int ms, TransferTexts::State state);
     // Shows the result of the finished task `task`; any newer task replaces it.
     void showResult(quint64 task);
@@ -80,9 +77,9 @@ public:
     QString shownText() const;
     ElidedLabel *label() const { return m_label; }
     TransferLine *line() const { return m_line; } // hidden when nothing is at work
-    QLabel *detailsLink() const { return m_details; }
-    QLabel *retryLink() const { return m_retry; }
-    QLabel *closeLink() const { return m_close; }
+    TextLink *detailsLink() const { return m_details; }
+    TextLink *retryLink() const { return m_retry; }
+    DismissButton *dismissButton() const { return m_dismiss; }
     PanelToggle *toggle() const { return m_toggle; }
 
 signals:
@@ -100,15 +97,14 @@ protected:
 
 private:
     void showStatus();
-    QLabel *addLink(const QString &text);
 
     core::TransferQueue &m_queue;
     TransferLine *m_line = nullptr;
     QWidget *m_textPage = nullptr;
     ElidedLabel *m_label = nullptr;
-    QLabel *m_details = nullptr;
-    QLabel *m_retry = nullptr;
-    QLabel *m_close = nullptr;
+    TextLink *m_details = nullptr;
+    TextLink *m_retry = nullptr;
+    DismissButton *m_dismiss = nullptr;
     PanelToggle *m_toggle = nullptr;
     Panel m_panel;
     TransferTexts::Status m_status;

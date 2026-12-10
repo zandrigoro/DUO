@@ -15,6 +15,7 @@
 #include "duo/core/list/file_list_model.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "transfer_looks.h"
+#include "transfer_texts.h"
 
 namespace duo::app {
 
@@ -34,11 +35,18 @@ CopyNameBox::CopyNameBox(QWidget *area, const QString &source, const QString &na
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(14, 12, 14, 12);
     layout->setSpacing(8);
-    auto *text = new QLabel(tr("Both panes show “%1”. The copy goes next to the original. New name:")
-                                .arg(core::folderName(QFileInfo(source).absolutePath())),
-                            this);
-    text->setTextFormat(Qt::PlainText);
-    text->setWordWrap(true);
+    auto *title = new QLabel(tr("Copy into the current folder"), this);
+    title->setTextFormat(Qt::PlainText);
+    title->setWordWrap(true);
+    QFont bold = title->font();
+    bold.setBold(true);
+    title->setFont(bold);
+    layout->addWidget(title);
+    // A long name loses its middle, not the box its width.
+    const QString original = QFileInfo(source).fileName();
+    auto *text = new ElidedLabel(this);
+    text->setText(TextToFit{.text = tr("New name for “%1”:").arg(original),
+                            .names = {TransferTexts::quoted(original)}});
     layout->addWidget(text);
     m_edit = new QLineEdit(name, this);
     m_edit->setAccessibleName(tr("New name"));

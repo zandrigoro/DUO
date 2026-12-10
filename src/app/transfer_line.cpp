@@ -2,7 +2,6 @@
 
 #include <QEvent>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QPushButton>
 
 #include <algorithm>
@@ -45,11 +44,7 @@ TransferLine::TransferLine(int buttonHeight, QWidget *parent)
     what->setSpacing(0);
     m_what = new ElidedLabel(this);
     what->addWidget(m_what);
-    m_details = new QLabel(this);
-    m_details->setTextFormat(Qt::RichText);
-    m_details->setText(QStringLiteral("&nbsp;· ") + transferLink(TransferTexts::detailsLink()));
-    m_details->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
-    m_details->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    m_details = new TextLink(TransferTexts::detailsLink(), this);
     m_details->hide();
     what->addWidget(m_details);
     what->addStretch(1);
@@ -66,20 +61,18 @@ TransferLine::TransferLine(int buttonHeight, QWidget *parent)
 
     m_cancel = addButton(line, tr("Cancel"));
     m_retry = addButton(line, TransferTexts::retryLink());
-    m_close = addButton(line, TransferTexts::closeLink());
-    const int width = std::max(m_retry->sizeHint().width(), m_close->sizeHint().width());
-    for (QPushButton *button : {m_retry, m_close}) {
-        button->setFixedWidth(width);
-        button->hide();
-    }
-    for (QPushButton *button : {m_cancel, m_retry, m_close})
+    m_retry->hide();
+    for (QPushButton *button : {m_cancel, m_retry})
         button->setFixedHeight(buttonHeight);
+    m_dismiss = new DismissButton(tr("Remove from the panel"), this);
+    m_dismiss->hide();
+    line->addWidget(m_dismiss);
     setFixedHeight(buttonHeight);
 
-    connect(m_details, &QLabel::linkActivated, this, &TransferLine::detailsWanted);
+    connect(m_details, &TextLink::clicked, this, &TransferLine::detailsWanted);
     connect(m_cancel, &QPushButton::clicked, this, &TransferLine::cancelClicked);
     connect(m_retry, &QPushButton::clicked, this, &TransferLine::retryClicked);
-    connect(m_close, &QPushButton::clicked, this, &TransferLine::closeClicked);
+    connect(m_dismiss, &QAbstractButton::clicked, this, &TransferLine::dismissClicked);
 }
 
 QPushButton *TransferLine::addButton(QHBoxLayout *line, const QString &text)
@@ -112,7 +105,7 @@ void TransferLine::setAtWork(const TransferTexts::Row &row)
 {
     m_cancel->show();
     m_retry->hide();
-    m_close->hide();
+    m_dismiss->hide();
     setRow(row, true);
 }
 
@@ -120,7 +113,7 @@ void TransferLine::setFinished(const TransferTexts::Row &row, bool retry)
 {
     m_cancel->hide();
     m_retry->setVisible(retry);
-    m_close->show();
+    m_dismiss->show();
     setRow(row, false);
 }
 
@@ -165,15 +158,12 @@ void TransferLine::applyColors()
     m_kind->setColor(m_row.tone == Tone::Bad       ? colors.bad
                      : m_row.tone == Tone::Waiting ? colors.waiting
                                                    : QColor());
-    m_what->setColor(m_row.tone == Tone::Bad ? colors.bad : m_row.tone == Tone::Quiet ? colors.quiet : QColor());
-    for (ElidedLabel *label : {m_bytes, m_percent, m_left})
-        label->setColor(colors.quiet);
 }
 
 void TransferLine::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange && m_close)
+    if (event->type() == QEvent::PaletteChange && m_dismiss)
         applyColors();
 }
 

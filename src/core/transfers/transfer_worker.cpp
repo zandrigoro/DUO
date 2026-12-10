@@ -120,7 +120,11 @@ void TransferWorker::run()
         const QFileInfo source(item.source);
         // The folder it is in, under another path or the same one: nothing to do (A1).
         selves.append(!item.beside && sameObject(source.absolutePath(), item.targetFolder));
-        if (item.beside) { // always something new: compared with nothing (task 024)
+        m_intoItself.append(isIntoItself(item));
+        if (m_intoItself.last()) { // not walked: one object, with its reason (024-fix-2)
+            ++m_rowFolders;
+            ++m_objects.folders;
+        } else if (item.beside) { // always something new: compared with nothing (task 024)
             m_besideItems.insert(source.absoluteFilePath(), item);
             plan(source, item.targetFolder, {}, mode, direct, directFiles);
         } else if (selves.last()) {
@@ -184,7 +188,7 @@ void TransferWorker::run()
     }
     // A copy that would do nothing, because all of it is there already, asks too (task 024).
     if (m_kind == TransferKind::Copy && m_question.files.isEmpty() && !identical.isEmpty()
-        && m_objects.total() == m_question.sameFiles + m_emptyThere) {
+        && m_objects.total() - m_intoItself.count(true) == m_question.sameFiles + m_emptyThere) {
         m_question.identical = true;
         for (const auto &[folder, item] : std::as_const(identical)) {
             m_itemFolder[item] = static_cast<int>(m_question.folders.size());
@@ -225,6 +229,10 @@ void TransferWorker::run()
         const TransferItem &item = m_items[i];
         const QFileInfo source(item.source);
         m_volumes = m_itemVolumes[i];
+        if (m_intoItself[i]) {
+            record(ResultGroup::IntoItself, source.absoluteFilePath(), 0, 1);
+            continue;
+        }
         if (selves[i]) {
             const Counts counts = selfCounts(source, m_modes[i]);
             const Objects objects = selfObjects(source, m_modes[i]);
@@ -576,25 +584,28 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
     }
 }
 
+bool TransferWorker::isIntoItself(const TransferItem &item) const
+{
+    // Real paths on both sides: a junction or link into the source is the source (A2).
+    return isRealFolder(QFileInfo(item.source))
+           && isWithin(m_fs->realPath(item.targetFolder), m_fs->realPath(item.source));
+}
+
 std::optional<TransferProblem> TransferWorker::checkBeforeStart(qint64 neededBytes)
 {
-    for (qsizetype i = 0; i < m_items.size(); ++i) {
-        const TransferItem &item = m_items[i];
+    for (const TransferItem &item : std::as_const(m_items)) {
         if (!QFileInfo(item.targetFolder).isDir()) {
             TransferProblem problem;
             problem.kind = TransferProblem::Kind::TargetMissing;
             problem.path = item.targetFolder;
             return problem;
         }
-        const QFileInfo source(item.source);
-        // Real paths on both sides: a junction or link into the source is the source (A2).
-        if (isRealFolder(source)
-            && isWithin(m_fs->realPath(item.targetFolder), m_fs->realPath(item.source))) {
-            TransferProblem problem;
-            problem.kind = TransferProblem::Kind::IntoItself;
-            problem.path = item.source;
-            return problem;
-        }
+    }
+    if (!m_items.isEmpty() && !m_intoItself.contains(false)) { // nothing is left to do
+        TransferProblem problem;
+        problem.kind = TransferProblem::Kind::IntoItself;
+        problem.path = m_items.first().source;
+        return problem;
     }
     if (neededBytes > 0 && !m_items.isEmpty()) {
         const std::optional<qint64> free = m_fs->freeBytes(m_items.first().targetFolder);

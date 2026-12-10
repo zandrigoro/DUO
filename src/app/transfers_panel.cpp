@@ -75,8 +75,6 @@ void showTransferMenu(core::TransferQueue &queue, const core::TransferTaskInfo &
         menu->addAction(TransfersPanel::tr("Move up in the queue"), &queue, [&queue, id] { queue.moveUp(id); });
     if (task.canRetry())
         menu->addAction(TransferTexts::retryLink(), &queue, [&queue, id] { retryTransfer(queue, id); });
-    if (task.hasFailed())
-        menu->addAction(TransferTexts::closeLink(), &queue, [&queue, id] { queue.remove(id); });
     if (!task.problem || task.problem->kind != core::TransferProblem::Kind::TargetMissing)
         menu->addAction(TransfersPanel::tr("Show the folder"), parent,
                         [showFolder, folder = task.targetFolder] { showFolder(folder); });
@@ -349,12 +347,11 @@ TransferBar::TransferBar(QWidget *parent)
     setFixedHeight(kBarHeight);
 }
 
-void TransferBar::set(int percent, bool failed)
+void TransferBar::set(int percent)
 {
-    if (percent == m_percent && failed == m_failed)
+    if (percent == m_percent)
         return;
     m_percent = percent;
-    m_failed = failed;
     update();
 }
 
@@ -363,7 +360,7 @@ void TransferBar::paintEvent(QPaintEvent *)
     QPainter painter(this);
     const TransferColors colors(palette());
     painter.fillRect(rect(), colors.track);
-    painter.fillRect(QRect(0, 0, width() * m_percent / 100, height()), m_failed ? colors.failed : colors.running);
+    painter.fillRect(QRect(0, 0, width() * m_percent / 100, height()), colors.running);
 }
 
 // ---------------------------------------------------------------- TransferRow
@@ -390,7 +387,7 @@ TransferRow::TransferRow(core::TransferQueue &queue, quint64 id, QWidget *parent
     connect(m_line, &TransferLine::detailsWanted, this, &TransferRow::detailsWanted);
     connect(m_line, &TransferLine::cancelClicked, this, [this] { m_queue.cancel(m_id); });
     connect(m_line, &TransferLine::retryClicked, this, [this] { retryTransfer(m_queue, m_id); });
-    connect(m_line, &TransferLine::closeClicked, this, [this] { m_queue.remove(m_id); });
+    connect(m_line, &TransferLine::dismissClicked, this, [this] { m_queue.remove(m_id); });
     connect(m_card, &QuestionCard::answered, this, [this](const core::ConflictAnswer &answer) {
         if (!m_queue.answer(m_id, answer))
             return;
@@ -416,14 +413,8 @@ void TransferRow::setInfo(const core::TransferTaskInfo &info)
         m_line->setAtWork(row);
     else
         m_line->setFinished(row, info.canRetry()); // unavailable actions are hidden, not greyed (SPEC)
-    int percent = std::max(0, TransferTexts::percent(info));
-    if (info.state == core::TransferState::Done)
-        percent = 100;
-    else if (info.state == core::TransferState::Queued)
-        percent = 0;
-    m_bar->set(percent, info.hasFailed());
-    // Nothing was started: no line that would speak of progress (task 024).
-    m_bar->setVisible(active || info.doneObjects() > 0 || !info.failures.isEmpty());
+    m_bar->set(info.state == core::TransferState::Queued ? 0 : std::max(0, TransferTexts::percent(info)));
+    m_bar->setVisible(active); // a finished one has no progress; the red of its first words is enough
 
     if (!transferNeedsDecision(info)) {
         m_questionKey.clear();

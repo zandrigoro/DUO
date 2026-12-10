@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QAbstractButton>
 #include <QColor>
 #include <QPalette>
 #include <QWidget>
@@ -17,11 +18,8 @@ struct TransferColors
     explicit TransferColors(const QPalette &palette);
 
     QColor running;  // the bar of a task that works or waits
-    QColor failed;   // the bar of one with failures
     QColor track;    // under the bars
     QColor bad;      // red text
-    QColor badRest;     // the reason after it
-    QColor waitingRest; // and after the orange one
     QColor waiting;  // orange text: an answer is needed
     QColor forGood;  // "буде видалено назавжди"
     QColor notDone;  // the groups of "Подробиці" that were not copied
@@ -34,6 +32,45 @@ struct TransferColors
 
 // `text` as an underlined link, for a rich text label.
 QString transferLink(const QString &text);
+
+// The small icon buttons of the status bar and the panel: nothing but the icon, and a ground
+// under the mouse (in the colour of the icon if it has one of its own).
+class FlatIconButton : public QAbstractButton
+{
+public:
+    explicit FlatIconButton(QWidget *parent = nullptr);
+
+protected:
+    void paintGround(QPainter &painter, const QColor &ground = {});
+};
+
+// "×": takes a message away.
+class DismissButton : public FlatIconButton
+{
+public:
+    explicit DismissButton(const QString &toolTip, QWidget *parent = nullptr);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+};
+
+// " · Подробиці": an action after a message, in the colour of the text and underlined; blue only
+// under the mouse (024-fix-2).
+class TextLink : public QAbstractButton
+{
+public:
+    explicit TextLink(const QString &text, QWidget *parent = nullptr);
+    QColor color() const;
+    QSize sizeHint() const override;
+
+protected:
+    bool hitButton(const QPoint &at) const override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    int linkLeft() const; // after the " · "
+};
 
 // The frame and the ground of a card: rounded, a little lighter than the window.
 void paintCard(QWidget *card, bool focused);

@@ -656,6 +656,52 @@ private slots:
         QCOMPARE(m_queue->task(self)->problem->kind, TransferProblem::Kind::IntoItself);
     }
 
+    // One of nine folders holds the target: the others are done (024-fix-2).
+    void oneOfNineIntoItself()
+    {
+        for (const TransferKind kind : {TransferKind::Copy, TransferKind::Move}) {
+            const QString base = kind == TransferKind::Copy ? QStringLiteral("copy/") : QStringLiteral("move/");
+            QStringList sources;
+            for (int i = 1; i <= 9; ++i) {
+                sources << src(base + QString::number(i));
+                QVERIFY(writeFile(sources.last() + QStringLiteral("/a.txt"), "a"));
+            }
+            const QString target = sources.at(2) + QStringLiteral("/to");
+            QVERIFY(QDir().mkpath(target));
+            const quint64 id = m_queue->add(kind, sources, target);
+            QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, id), TransferState::Done, kWaitMs);
+            const TransferTaskInfo info = *m_queue->task(id);
+            QCOMPARE(info.doneObjects(), 8);
+            QCOMPARE(info.totalObjects, 9);
+            QCOMPARE(info.group(ResultGroup::IntoItself).objects(), 1);
+            QCOMPARE(info.group(ResultGroup::IntoItself).paths, QStringList{sources.at(2)});
+            QVERIFY(info.hasFailed() && !info.canRetry() && info.failures.isEmpty());
+            QStringList expected;
+            for (int i = 1; i <= 9; ++i) {
+                if (i != 3)
+                    expected << QString::number(i);
+                QCOMPARE(QFile::exists(src(base + QString::number(i) + QStringLiteral("/a.txt"))),
+                         kind == TransferKind::Copy || i == 3);
+            }
+            QCOMPARE(QDir(target).entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name), expected);
+
+            // Once more: the eight are there already, and that is asked as without the ninth.
+            if (kind == TransferKind::Copy) {
+                const quint64 again = m_queue->add(kind, sources, target);
+                QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, again), TransferState::DecisionNeeded, kWaitMs);
+                QVERIFY(m_queue->task(again)->question->identical);
+                m_queue->cancel(again);
+                QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, again), TransferState::Cancelled, kWaitMs);
+            }
+        }
+        // Every one of them holds the target: refused.
+        QVERIFY(QDir().mkpath(src(QStringLiteral("outer/inner/to"))));
+        const quint64 all = m_queue->add(TransferKind::Copy, {src(QStringLiteral("outer")), src(QStringLiteral("outer/inner"))},
+                                         src(QStringLiteral("outer/inner/to")));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(*m_queue, all), TransferState::Failed, kWaitMs);
+        QCOMPARE(m_queue->task(all)->problem->kind, TransferProblem::Kind::IntoItself);
+    }
+
     void notEnoughSpace()
     {
         QVERIFY(writeFile(src(QStringLiteral("a.bin")), pattern(5000)));
