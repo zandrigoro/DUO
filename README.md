@@ -42,6 +42,7 @@ DUO is built around three things:
 - A calm transfer panel: it opens by itself only for a question; the status bar shows progress and says in one line what happened and why.
 - Undo and redo of file actions (Ctrl+Z / Ctrl+Y, 50 steps): copies go to the Recycle Bin, moved files go back, deleted files come back from the Recycle Bin.
 - Copy, cut and paste files with Ctrl+C / Ctrl+X / Ctrl+V, also with Explorer and other file managers; "Copy as…" copies names and paths.
+- Enter or a double-click opens a file in its program; "New file" (text, Markdown, any name) with Shift+F4.
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - English and Ukrainian interface.
 

@@ -1,6 +1,6 @@
 # 027: Open files in their program, and "New file"
 
-Status: open
+Status: done (PR #88, accepted 2026-12-10)
 Roadmap item: C6 "New (folder, txt)"; opening files (Platform layer "open with the default program", SPEC section 4).
 Depends on: 026 (PR #85).
 Branch: `task/027-open-and-new-file`, new pull request.
