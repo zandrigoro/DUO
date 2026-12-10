@@ -105,8 +105,7 @@ ChoiceButton::ChoiceButton(const QString &name, const QString &html, QWidget *pa
     auto *layout = new QHBoxLayout(this);
     layout->setSpacing(12);
     auto *label = new QLabel(name, this);
-    QFont strong = label->font();
-    strong.setWeight(QFont::DemiBold);
+    const QFont strong = strongFont(label->font());
     label->setFont(strong);
     label->setFixedWidth(std::max(kChoiceNameWidth, QFontMetrics(strong).horizontalAdvance(name) + 2));
     auto *text = new QLabel(html, this);
@@ -196,11 +195,8 @@ QLabel *QuestionCard::textLabel(const QString &html, bool bold)
     label->setTextFormat(Qt::RichText);
     label->setWordWrap(true);
     label->setMinimumWidth(1);
-    if (bold) {
-        QFont font = label->font();
-        font.setWeight(QFont::DemiBold);
-        label->setFont(font);
-    }
+    if (bold)
+        label->setFont(strongFont(label->font()));
     return label;
 }
 

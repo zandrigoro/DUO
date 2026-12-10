@@ -202,6 +202,7 @@ private:
     static QString ofAll(const core::TransferTaskInfo &task); // "30 з 50"
     static State stateOf(const core::TransferTaskInfo &task);
     static QString waitingFor(const core::TransferTaskInfo &task);
+    static QString fromCloud(const QString &name); // "з OneDrive", "з хмари"
     static Row severalTasks(const QList<const core::TransferTaskInfo *> &active, int *progress);
     // Queued, paused, counting, the bytes and the percent of a task that is not finished.
     static void addProgress(const core::TransferTaskInfo &task, Row &row);

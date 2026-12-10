@@ -84,6 +84,7 @@ void UndoWorker::run()
         {
             const std::lock_guard lock(m_shared->mutex);
             m_shared->currentFile = object.path;
+            m_shared->downloadsFrom.reset();
             m_shared->dirty = true;
         }
         const Outcome outcome = checkpoint() ? undo(object) : Outcome::Stopped;
@@ -125,12 +126,15 @@ void UndoWorker::run()
     if (std::none_of(m_left.cbegin(), m_left.cend(), [](const DoneObject &object) { return object.counts(); }))
         m_left.clear();
 
+    const QList<TransferItem> toRetry = itemsToRetry(m_shared->failures); // written by this thread only
     const std::lock_guard lock(m_shared->mutex);
     m_shared->journal = m_journal;
+    m_shared->toRetry = toRetry;
     m_shared->left = m_left;
     const bool stopped = m_shared->groups[size_t(ResultGroup::Cancelled)].objects() > 0;
     m_shared->state = stopped ? TransferState::Cancelled : TransferState::Done;
     m_shared->currentFile.clear();
+    m_shared->downloadsFrom.reset();
     m_shared->finished = true;
     m_shared->dirty = true;
 }
@@ -488,6 +492,12 @@ UndoWorker::Outcome UndoWorker::copy(const DoneObject &object, const QString &so
     // As a copy does it: under another name until it is complete.
     const QFileInfo to(target);
     const QString temporary = temporaryPath(to.absolutePath(), to.fileName());
+    const std::optional<QString> cloud = m_clouds.downloadsFrom(*m_fs, QFileInfo(source));
+    {
+        const std::lock_guard lock(m_shared->mutex);
+        m_shared->downloadsFrom = cloud;
+        m_shared->dirty = true;
+    }
     const platform::CopyResult result = m_fs->copyFile(source, temporary, [this](qint64 bytes) {
         {
             const std::lock_guard lock(m_shared->mutex);

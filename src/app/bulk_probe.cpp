@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QMimeData>
 #include <QTextStream>
 #include <QTimer>
 
@@ -30,6 +31,8 @@ QString dataFolder()
     return QDir::cleanPath(qEnvironmentVariable("DUO_BULK_PROBE_DATA"));
 }
 
+std::atomic<bool> copiesFail = false;
+
 // The real Trash would be full of the probe's files.
 class BulkFileSystem : public core::platform::LocalTransferFileSystem
 {
@@ -45,10 +48,42 @@ public:
         return true;
     }
 
+    core::platform::CopyResult copyFile(const QString &source, const QString &target,
+                                        const core::platform::CopyBlockCallback &onBlock) override
+    {
+        if (!copiesFail)
+            return LocalTransferFileSystem::copyFile(source, target, onBlock);
+        core::platform::CopyResult result;
+        result.status = core::platform::CopyStatus::ReadFailed;
+        result.detail = QStringLiteral("The probe refuses.");
+        return result;
+    }
+
 private:
     std::atomic<int> m_count{0};
 };
 
+// The clipboard of the system belongs to the user.
+class BulkClipboard : public core::SystemClipboard
+{
+public:
+    const QMimeData *data() const override { return m_data.get(); }
+    void setData(std::unique_ptr<QMimeData> data) override { m_data = std::move(data); }
+    void clear() override { m_data.reset(); }
+
+    // The same files as another program puts them there: only what every program understands.
+    void takeFromOther()
+    {
+        auto data = std::make_unique<QMimeData>();
+        data->setUrls(m_data->urls());
+        m_data = std::move(data);
+    }
+
+private:
+    std::unique_ptr<QMimeData> m_data;
+};
+
+BulkClipboard *clipboard = nullptr;
 class BulkProbe : public QObject
 {
 public:
@@ -81,7 +116,7 @@ private:
     void run()
     {
         const int files = qEnvironmentVariable("DUO_BULK_PROBE_FILES", QStringLiteral("100000")).toInt();
-        for (const char *name : {"source", "copied", "moved", "trash"})
+        for (const char *name : {"source", "copied", "moved", "trash", "cut", "retried"})
             QDir().mkpath(path(name));
         for (int i = 0; i < files; ++i) {
             if (i % 200 == 0)
@@ -100,6 +135,23 @@ private:
         measure(QStringLiteral("F6"), [this] { m_window.runTransfer(TransferAction::MoveToOtherPane); });
         show("moved", "source", files);
         measure(QStringLiteral("Delete"), [this] { m_window.runFileAction(FileAction::Delete); });
+        const auto paste = [this] { m_window.runClipboardAction(ClipboardAction::Paste); };
+        show("copied", "moved", files);
+        m_window.runClipboardAction(ClipboardAction::Copy);
+        show("source", "moved", 0);
+        measure(QStringLiteral("Paste"), paste);
+        clipboard->takeFromOther();
+        show("moved", "cut", 0);
+        measure(QStringLiteral("Paste from another program"), paste);
+        show("moved", "cut", files);
+        m_window.runClipboardAction(ClipboardAction::Cut);
+        show("cut", "retried", 0);
+        measure(QStringLiteral("Paste of a cut"), paste);
+        show("cut", "retried", files);
+        copiesFail = true;
+        measure(QStringLiteral("F5, all refused"), [this] { m_window.runTransfer(TransferAction::CopyToOtherPane); });
+        copiesFail = false;
+        measure(QStringLiteral("Retry"), [this] { m_queue.retryFailed(m_queue.tasks().constLast().id); });
         QTimer::singleShot(200, qApp, &QCoreApplication::quit);
     }
 
@@ -187,6 +239,15 @@ bool isOn()
 std::shared_ptr<core::platform::TransferFileSystem> bulkProbeFileSystem()
 {
     return isOn() ? std::make_shared<BulkFileSystem>() : nullptr;
+}
+
+core::SystemClipboard *bulkProbeClipboard()
+{
+    if (!isOn())
+        return nullptr;
+    static BulkClipboard probeClipboard;
+    clipboard = &probeClipboard;
+    return clipboard;
 }
 
 void installBulkProbe(MainWindow &window, core::TransferQueue &queue, core::PaneList &leftList)

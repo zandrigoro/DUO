@@ -177,7 +177,13 @@ private slots:
         if (os == PlatformOs::MacOS && !cut)
             QCOMPARE(data->formats(), QStringList{kUriList}); // what Finder needs and nothing else
 
-        const ClipboardFiles back = readClipboardFiles(*data, os);
+        const ClipboardFiles own = readClipboardFiles(*data, os);
+        QCOMPARE(own.paths, paths);
+        QCOMPARE(own.cut, cut);
+        QMimeData other; // as another program gets it: the formats, not the object
+        for (const QString &format : data->formats())
+            other.setData(format, data->data(format));
+        const ClipboardFiles back = readClipboardFiles(other, os);
         QCOMPARE(back.paths, paths);
         QCOMPARE(back.cut, cut);
     }
@@ -273,6 +279,35 @@ private slots:
         QVERIFY(s.files.hasFiles()); // a copy can be pasted again
         QVERIFY(s.files.putText(QStringLiteral("text")));
         QCOMPARE(s.files.paste(s.b).state, State::NoFiles);
+    }
+
+    // What the pane knows about the files goes to the task, so nothing looks at them (task 029).
+    void pasteKnowsTheFolders()
+    {
+        DESK(s);
+        QStringList names;
+        QList<QUrl> urls;
+        for (int i = 0; i < 200; ++i) {
+            names << QStringLiteral("not there %1").arg(i);
+            urls << QUrl::fromLocalFile(QDir(s.a).filePath(names.last()));
+        }
+        QVERIFY(s.files.putFiles(s.a, names, false, 7));
+        QCOMPARE(s.files.paste(s.b).state, State::Started);
+        const TransferTaskInfo own = s.queue.tasks().constLast();
+        QVERIFY(own.kindsKnown);
+        QCOMPARE(own.folderCount, 7);
+        QCOMPARE(own.fileCount, 193);
+        s.queue.cancelAllAndWait();
+
+        auto data = std::make_unique<QMimeData>(); // of another program
+        data->setUrls(urls);
+        s.clipboard.setData(std::move(data));
+        QCOMPARE(s.files.paste(s.b).state, State::Started);
+        const TransferTaskInfo other = s.queue.tasks().constLast();
+        QVERIFY(!other.kindsKnown);
+        QCOMPARE(other.fileCount, 200);
+        QCOMPARE(other.items.size(), 200);
+        s.queue.cancelAllAndWait();
     }
 
     void cutAndPaste()

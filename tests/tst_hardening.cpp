@@ -79,6 +79,12 @@ public:
     CopyResult copyFile(const QString &source, const QString &target,
                         const platform::CopyBlockCallback &onBlock) override
     {
+        if (copiesFail) {
+            CopyResult refused;
+            refused.status = CopyStatus::ReadFailed;
+            refused.detail = QStringLiteral("refused");
+            return refused;
+        }
         CopyResult result = LocalTransferFileSystem::copyFile(source, target, onBlock);
         if (!unplugAs.isEmpty()) { // the disk goes away with the unfinished file on it
             const QString folder = QFileInfo(target).absolutePath();
@@ -103,6 +109,7 @@ public:
     std::atomic<int> realPaths = 0;
     QString other; // what is in it is on another disk
     QString unplugAs;
+    std::atomic<bool> copiesFail = false;
     bool keepsTemporary = false; // an unfinished copy can neither get its name nor go
     std::optional<qint64> limit;
     qsizetype longestForTrash = 100000;
@@ -288,6 +295,51 @@ private slots:
         QCOMPARE(m_queue->add(TransferKind::Copy, turned, at("b/large"), 7), 0);
         QVERIFY2(m_fs->realPaths <= 4, qPrintable(QString::number(m_fs->realPaths)));
         m_queue->cancelAll();
+    }
+
+    // "Повторити" takes the objects that failed, each once, and does not look at very many of them in
+    // the window's thread (task 029).
+    void retryOfMany()
+    {
+        constexpr int kFiles = 150;
+        QStringList sources{at("a/folder")};
+        QVERIFY(writeFile(at("a/folder/inside")));
+        for (int i = 0; i < kFiles; ++i) {
+            sources << at("a/") + QString::number(i);
+            QVERIFY(writeFile(sources.last()));
+        }
+        m_fs->copiesFail = true;
+        const quint64 id = m_queue->add(TransferKind::Copy, sources, at("b"), 1);
+        QVERIFY(m_queue->task(id)->kindsKnown);
+        QTRY_COMPARE_WITH_TIMEOUT(m_queue->task(id)->state, TransferState::Done, kWaitMs);
+        QCOMPARE(m_queue->task(id)->failures.size(), kFiles + 1);
+        m_fs->copiesFail = false;
+        m_queue->retryFailed(id);
+        TransferTaskInfo task = *m_queue->task(id);
+        QVERIFY(!task.kindsKnown);
+        QCOMPARE(task.items.size(), kFiles + 1);
+        QCOMPARE(task.fileCount, kFiles + 1);
+        QVERIFY(task.failures.isEmpty() && task.counting);
+        QTRY_COMPARE_WITH_TIMEOUT(m_queue->task(id)->state, TransferState::Done, kWaitMs);
+        task = *m_queue->task(id);
+        QVERIFY(task.kindsKnown && task.failures.isEmpty());
+        QCOMPARE(task.doneObjects(), kFiles + 1);
+        QCOMPARE(readFile(at("b/folder/inside")), QByteArray("x"));
+    }
+
+    // A link to nothing inside a folder, and a hidden file: each is an object like the others.
+    void brokenLinkInAFolder()
+    {
+        QVERIFY(writeFile(at("a/folder/.hidden")) && QDir().mkpath(at("gone")));
+        QVERIFY(makeFolderAlias(at("gone"), at("a/folder/link")));
+        QVERIFY(QDir().rmdir(at("gone")));
+        const quint64 id = m_queue->add(TransferKind::Copy, {at("a/folder")}, at("b"));
+        QTRY_COMPARE_WITH_TIMEOUT(m_queue->task(id)->state, TransferState::Done, kWaitMs);
+        QVERIFY(m_queue->task(id)->failures.isEmpty());
+        QCOMPARE(m_queue->task(id)->totalFiles, 2);
+        const QFileInfo link(at("b/folder/link"));
+        QVERIFY(link.isSymbolicLink() || link.isJunction());
+        QVERIFY(QFileInfo::exists(at("b/folder/.hidden")));
     }
 
     // ---------------------------------------------------------------- too large for the Trash

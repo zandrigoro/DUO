@@ -142,6 +142,7 @@ add_library(duo_core STATIC
     include/duo/core/platform/volume_root.h
     include/duo/core/platform/app_data_folder.h
     include/duo/core/platform/transfer_file_system.h
+    include/duo/core/platform/shortcut_file.h
     platform/transfer_os.h
     platform/local_transfer_file_system.cpp
     platform/platform_os.cpp
@@ -164,6 +165,7 @@ if(WIN32)
         platform/windows/windows_directory_lister.cpp
         platform/windows/windows_path.h
         platform/windows/windows_folder_watcher.cpp
+        platform/windows/windows_shortcut_file.cpp
         platform/windows/windows_transfer_os.cpp)
 else()
     target_sources(duo_core PRIVATE
@@ -175,9 +177,13 @@ else()
         platform/unix_open_command.cpp
         platform/unix_transfer_os.cpp)
     if(APPLE)
-        target_sources(duo_core PRIVATE platform/macos_default_app_launcher.cpp)
+        target_sources(duo_core PRIVATE
+            platform/macos_copy_file.cpp
+            platform/macos_default_app_launcher.cpp)
     else()
-        target_sources(duo_core PRIVATE platform/linux_default_app_launcher.cpp)
+        target_sources(duo_core PRIVATE
+            platform/linux_copy_file.cpp
+            platform/linux_default_app_launcher.cpp)
     endif()
 endif()
 

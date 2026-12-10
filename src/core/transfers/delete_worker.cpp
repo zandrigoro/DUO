@@ -75,7 +75,9 @@ void DeleteWorker::run()
         m_shared->dirty = true;
     }
 
+    const QList<TransferItem> toRetry = itemsToRetry(m_shared->failures); // written by this thread only
     const std::lock_guard lock(m_shared->mutex);
+    m_shared->toRetry = toRetry;
     // Cancelled during the last object: nothing was left to stop.
     const bool stopped = m_shared->groups[size_t(ResultGroup::Cancelled)].objects() > 0
                          || (m_cancelled && m_shared->doneFiles < m_shared->totalFiles);

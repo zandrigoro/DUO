@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 namespace duo::core::platform {
 
@@ -15,6 +16,8 @@ struct ClipboardFiles
 {
     QStringList paths;
     bool cut = false;
+    // Put there by DUO: how many of them are folders. Then all of them are in one folder.
+    std::optional<qint64> folders = {};
 
     bool isEmpty() const { return paths.isEmpty(); }
 };
@@ -24,6 +27,7 @@ struct ClipboardFiles
 // - Linux: x-special/gnome-copied-files (GNOME Files and its relatives) and
 //   application/x-kde-cutselection (Dolphin);
 // - macOS: Finder knows no cut and gets a copy; a cut has a format that only DUO reads.
+// readClipboardFiles() takes `files` back as they are, when the clipboard still has this object.
 std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, PlatformOs os = currentOs());
 
 // The files in `data`, from DUO or another program. Without a clear "cut" it is a copy. URLs that

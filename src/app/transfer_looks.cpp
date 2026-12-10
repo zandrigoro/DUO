@@ -8,6 +8,14 @@
 
 namespace duo::app {
 
+QFont strongFont(QFont font)
+{
+    font.setWeight(QFont::DemiBold);
+    if (font.family() == QLatin1String("Segoe UI"))
+        font.setFamily(QStringLiteral("Segoe UI Semibold"));
+    return font;
+}
+
 TransferColors::TransferColors(const QPalette &palette)
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
@@ -198,9 +206,7 @@ void ElidedLabel::setHeadColor(const QColor &color)
 
 QFont ElidedLabel::headFont() const
 {
-    QFont strong = font();
-    strong.setWeight(QFont::DemiBold);
-    return strong;
+    return strongFont(font());
 }
 
 int ElidedLabel::textWidth(const QString &text, qsizetype head) const

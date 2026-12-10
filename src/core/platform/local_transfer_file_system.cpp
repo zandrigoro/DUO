@@ -10,12 +10,12 @@
 #include <QTimeZone>
 
 #include <algorithm>
-#include <vector>
 
 namespace duo::core::platform {
 
-LocalTransferFileSystem::LocalTransferFileSystem(qint64 blockBytes)
+LocalTransferFileSystem::LocalTransferFileSystem(qint64 blockBytes, bool shareData)
     : m_blockBytes(std::max<qint64>(blockBytes, 4096))
+    , m_shareData(shareData)
 {
 }
 
@@ -60,65 +60,17 @@ QString LocalTransferFileSystem::realPath(const QString &path)
 CopyResult LocalTransferFileSystem::copyFile(const QString &source, const QString &target,
                                              const CopyBlockCallback &onBlock)
 {
-    if (std::optional<CopyResult> native = transfer_os::copyFileNative(source, target, onBlock))
-        return *native;
+    return transfer_os::copyFile(source, target, onBlock, {m_blockBytes, m_shareData});
+}
 
-    CopyResult result;
-    QFile in(source);
-    if (!in.open(QIODevice::ReadOnly | QIODevice::Unbuffered)) {
-        result.status = CopyStatus::ReadFailed;
-        result.detail = in.errorString();
-        return result;
-    }
-    result.sourceBytes = in.size();
-    QFile out(target);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Unbuffered)) {
-        result.status = CopyStatus::WriteFailed;
-        result.detail = out.errorString();
-        return result;
-    }
+bool LocalTransferFileSystem::isCloudOnly(const QString &path)
+{
+    return transfer_os::isCloudOnly(path);
+}
 
-    result.created = true;
-
-    const qint64 block = std::min<qint64>(m_blockBytes, std::max<qint64>(result.sourceBytes, 4096));
-    std::vector<char> buffer(static_cast<std::size_t>(block));
-    for (;;) {
-        const qint64 read = in.read(buffer.data(), block);
-        if (read < 0) {
-            result.status = CopyStatus::ReadFailed;
-            result.detail = in.errorString();
-            return result;
-        }
-        if (read == 0)
-            break;
-        qint64 written = 0;
-        while (written < read) {
-            const qint64 n = out.write(buffer.data() + written, read - written);
-            if (n <= 0) {
-                result.status = CopyStatus::WriteFailed;
-                result.detail = out.errorString();
-                return result;
-            }
-            written += n;
-        }
-        result.bytes += read;
-        if (onBlock && !onBlock(read)) {
-            result.status = CopyStatus::Cancelled;
-            return result;
-        }
-    }
-
-    out.setFileTime(in.fileTime(QFileDevice::FileModificationTime),
-                    QFileDevice::FileModificationTime);
-    out.close();
-    if (out.error() != QFileDevice::NoError) {
-        result.status = CopyStatus::WriteFailed;
-        result.detail = out.errorString();
-        return result;
-    }
-    in.close();
-    transfer_os::copyAttributes(source, target);
-    return result;
+QString LocalTransferFileSystem::cloudName(const QString &path)
+{
+    return transfer_os::cloudName(path);
 }
 
 bool LocalTransferFileSystem::createFile(const QString &path, QString *detail)

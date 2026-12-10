@@ -205,7 +205,8 @@ QStringList TransferTexts::rowKinds()
     return {tr("Copying"), tr("Moving"), tr("Copied"), tr("Moved"), tr("Not copied"), tr("Not moved"),
             tr("Deleting"), tr("Deleted"), tr("Not deleted"),
             tr("Undoing"), tr("Undone"), tr("Not undone"),
-            tr("Redoing"), tr("Redone"), tr("Not redone")};
+            tr("Redoing"), tr("Redone"), tr("Not redone"),
+            tr("Downloading", "a copy that gets the files from the cloud")};
 }
 
 QStringList TransferTexts::widestBytes()
@@ -543,7 +544,8 @@ void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
     row.places = row.what.size();
     row.names = placeNames(task);
     if (!task.takesStep()) // its name says it
-        row.what += dot() + objectCount(task.folderCount, task.fileCount);
+        row.what += dot() + (task.kindsKnown ? objectCount(task.folderCount, task.fileCount)
+                                             : tr("%n object(s)", "what is copied; files or folders", static_cast<int>(task.fileCount)));
     if (transferNeedsDecision(task) || task.trashQuestion)
         row.tone = Row::Tone::Waiting;
     if (task.trashQuestion) {
@@ -571,8 +573,22 @@ void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
     if (task.totalBytes > 0)
         row.bytes = tr("%1 of %2", "bytes").arg(size(task.doneBytes), size(task.totalBytes));
     row.percent = tr("%1%").arg(percent(task));
-    if (task.state == TransferState::Running && task.secondsLeft)
+    if (task.state != TransferState::Running)
+        return;
+    if (task.secondsLeft)
         row.left = duration(*task.secondsLeft);
+    if (task.downloadsFrom) { // why it is slower than a copy (task 029)
+        row.kind = tr("Downloading", "a copy that gets the files from the cloud");
+        const QString cloud = fromCloud(*task.downloadsFrom) + dot();
+        row.what.prepend(cloud);
+        row.places += cloud.size();
+    }
+}
+
+QString TransferTexts::fromCloud(const QString &name)
+{
+    return name.isEmpty() ? tr("from the cloud", "Downloading …")
+                          : tr("from %1", "Downloading from OneDrive").arg(name);
 }
 
 QString TransferTexts::toolTip(const core::TransferTaskInfo &task)
@@ -628,7 +644,10 @@ TransferTexts::Row TransferTexts::severalTasks(const QList<const core::TransferT
         if (first->state != TransferState::Running && task->state == TransferState::Running)
             first = task;
     }
-    const QString work = first->kind == core::TransferKind::Undo   ? tr("undoing", "one of several tasks")
+    const bool downloads = first->state == TransferState::Running && first->downloadsFrom;
+    const QString work = downloads ? tr("downloading %1", "one of several tasks: downloading from OneDrive")
+                                         .arg(fromCloud(*first->downloadsFrom))
+                         : first->kind == core::TransferKind::Undo   ? tr("undoing", "one of several tasks")
                          : first->kind == core::TransferKind::Redo ? tr("redoing", "one of several tasks")
                          : isDelete(*first) ? tr("deleting", "one of several tasks")
                          : isCopy(*first) ? tr("copying", "one of several tasks")

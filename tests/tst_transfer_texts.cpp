@@ -431,6 +431,54 @@ private slots:
         QCOMPARE(TransferTexts::row(photographer()).what, QStringLiteral("from “Маки” to “Мальви” · 1 folder, 50 files"));
     }
 
+    // Files that are only in the cloud: the line says why it is slow (task 029).
+    void downloadingRows()
+    {
+        TransferTaskInfo task = newTask(TransferKind::Copy, QStringLiteral("C:/OneDrive/Фото"), QStringLiteral("D:/Архів"));
+        task.fileCount = 3;
+        task.totalBytes = 2400 * kMB;
+        task.doneBytes = 1200 * kMB;
+        task.secondsLeft = 180;
+        task.downloadsFrom = QStringLiteral("OneDrive");
+        use("uk");
+        TransferTexts::Row row = TransferTexts::row(task);
+        QCOMPARE(row.kind, QStringLiteral("Завантаження"));
+        QCOMPARE(row.what, QStringLiteral("з OneDrive · з «OneDrive» у «Архів» · 3 файли"));
+        QCOMPARE(row.what.left(row.places), QStringLiteral("з OneDrive · з «OneDrive» у «Архів»"));
+        QCOMPARE(row.bytes, TransferTexts::size(1200 * kMB) + QStringLiteral(" з ") + TransferTexts::size(2400 * kMB));
+        QCOMPARE(row.left, QStringLiteral("ще ~3 хв"));
+        QCOMPARE(TransferTexts::status({task}, 0).row.kind, row.kind);
+        QCOMPARE(TransferTexts::status({task}, 0).row.what, row.what);
+
+        TransferTaskInfo queued = newTask(TransferKind::Move, QStringLiteral("C:/x/y"), QStringLiteral("D:/Архів"));
+        queued.id = 2;
+        queued.state = TransferState::Queued;
+        QVERIFY(TransferTexts::status({task, queued}, 0).row.what.contains(QStringLiteral("завантаження з OneDrive")));
+
+        task.downloadsFrom = QString(); // the system does not know the name
+        QVERIFY(TransferTexts::row(task).what.startsWith(QStringLiteral("з хмари · ")));
+        use("en");
+        QVERIFY(TransferTexts::row(task).what.startsWith(QStringLiteral("from the cloud · ")));
+        task.state = TransferState::Paused;
+        QVERIFY(TransferTexts::row(task).what.startsWith(QStringLiteral("from “OneDrive”")));
+    }
+
+    // Very many objects that nobody has looked at yet: files or folders is not known (task 029).
+    void kindsNotKnown()
+    {
+        TransferTaskInfo task = newTask(TransferKind::Copy, QStringLiteral("C:/a/b"), QStringLiteral("D:/c"));
+        task.kindsKnown = false;
+        task.counting = true;
+        use("uk");
+        for (const auto &[count, text] : {std::pair{101, "101 об'єкт"}, {102, "102 об'єкти"}, {105, "105 об'єктів"}}) {
+            task.fileCount = count;
+            QVERIFY2(TransferTexts::row(task).what.contains(QString::fromUtf8(text)),
+                     qPrintable(TransferTexts::row(task).what));
+        }
+        use("en");
+        QVERIFY(TransferTexts::row(task).what.contains(QStringLiteral("105 objects")));
+    }
+
     // Every result of the mockup, word for word (task 024).
     void results_data()
     {

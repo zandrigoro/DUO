@@ -70,6 +70,7 @@ private:
 
     std::shared_ptr<TransferShared> m_shared;
     std::shared_ptr<platform::TransferFileSystem> m_fs;
+    Clouds m_clouds;
     ActionStep m_step;
     QString m_targetFolder;
     bool m_forGood;

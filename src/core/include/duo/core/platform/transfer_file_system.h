@@ -55,6 +55,7 @@ struct FileIdentity
 
 // Called after each block with the bytes of that block; false stops the copy. Pause is a
 // callback that does not return until the copy may go on.
+// Called with 0 bytes now and then while nothing comes (a file is downloaded from the cloud).
 using CopyBlockCallback = std::function<bool(qint64 bytes)>;
 
 // The file system calls of the transfer queue (task 020). The engine is the same on every OS;
@@ -80,15 +81,23 @@ public:
 
     // Copies the data of the file `source` into the new file `target` (it must not exist),
     // block by block, then gives `target` the modification time and the attributes of
-    // `source` (Windows: read-only, hidden, system, archive; Linux, macOS: permissions).
+    // `source` (Windows: read-only, hidden, system, archive; Linux, macOS: permissions; macOS
+    // also the extended attributes: tags, comments, the quarantine flag). Where the disk can
+    // share the data of two files, it is done in one step, as one block. Linux: holes stay holes.
     // On a failure or a stop, `target` may be left (the caller removes it).
     virtual CopyResult copyFile(const QString &source, const QString &target,
                                 const CopyBlockCallback &onBlock) = 0;
+    // Only the name, size and time of the file `path` are on this computer; reading it downloads it
+    // (OneDrive, iCloud). Asks for its attributes, which downloads nothing (task 029).
+    virtual bool isCloudOnly(const QString &path) = 0;
+    // The cloud that keeps `path`: "OneDrive"; empty when unknown.
+    virtual QString cloudName(const QString &path) = 0;
     // Creates the empty file `path`; never replaces: fails when it exists.
     virtual bool createFile(const QString &path, QString *detail) = 0;
     // Creates the folder `path` (its parent exists).
     virtual bool createFolder(const QString &path, QString *detail) = 0;
-    // Gives the folder `target` the modification time and the attributes of `source`.
+    // Gives the folder `target` the modification time and the attributes of `source` (macOS:
+    // the extended ones too).
     virtual void copyFolderMetadata(const QString &source, const QString &target) = 0;
     // Creates at `link` a link with the same target as the link `source` (the link is copied,
     // never followed; a Windows junction stays a junction).
@@ -143,7 +152,9 @@ class LocalTransferFileSystem : public TransferFileSystem
 public:
     static constexpr qint64 kDefaultBlockBytes = 1024 * 1024;
 
-    explicit LocalTransferFileSystem(qint64 blockBytes = kDefaultBlockBytes);
+    // `shareData`: false: a copy never shares its data with the source, so it goes block by block
+    // on every disk (the tests of pause and cancel need that).
+    explicit LocalTransferFileSystem(qint64 blockBytes = kDefaultBlockBytes, bool shareData = true);
 
     QString volumeId(const QString &path) override;
     std::optional<qint64> freeBytes(const QString &folder) override;
@@ -152,6 +163,8 @@ public:
     QString realPath(const QString &path) override;
     CopyResult copyFile(const QString &source, const QString &target,
                         const CopyBlockCallback &onBlock) override;
+    bool isCloudOnly(const QString &path) override;
+    QString cloudName(const QString &path) override;
     bool createFile(const QString &path, QString *detail) override;
     bool createFolder(const QString &path, QString *detail) override;
     void copyFolderMetadata(const QString &source, const QString &target) override;
@@ -175,6 +188,7 @@ public:
 
 private:
     qint64 m_blockBytes;
+    bool m_shareData;
 };
 
 } // namespace duo::core::platform

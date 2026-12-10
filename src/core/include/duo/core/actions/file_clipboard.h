@@ -11,6 +11,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 namespace duo::core {
 
@@ -68,7 +69,9 @@ public:
     void addPane(PaneList *list);
 
     // Puts `names` of `folder` on the clipboard. False: the clipboard did not take them.
-    bool putFiles(const QString &folder, const QStringList &names, bool cut);
+    // `folders`: how many of them are folders, when the caller knows it; then a paste need not look.
+    bool putFiles(const QString &folder, const QStringList &names, bool cut,
+                  std::optional<qint64> folders = {});
     bool putText(const QString &text);
 
     bool hasFiles() const;

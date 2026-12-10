@@ -9,17 +9,27 @@
 #include <optional>
 
 // The OS-specific part of LocalTransferFileSystem: one implementation per OS
-// (windows/windows_transfer_os.cpp, unix_transfer_os.cpp).
+// (windows/windows_transfer_os.cpp; unix_transfer_os.cpp with linux_copy_file.cpp or
+// macos_copy_file.cpp).
 namespace duo::core::platform::transfer_os {
 
-// Copies the file with the OS's own copy call when this OS has one (Windows: CopyFileEx,
-// which overlaps reading and writing, and copies the times and attributes too); `onBlock` is
-// called with each chunk and may block (pause) or return false (cancel). Empty: no such call
-// here, the caller copies block by block.
-std::optional<CopyResult> copyFileNative(const QString &source, const QString &target,
-                                         const CopyBlockCallback &onBlock);
+struct CopyOptions
+{
+    qint64 blockBytes = 0; // Linux; the calls of Windows and macOS have their own
+    bool shareData = true; // the copy may share its data with the source, where the disk can
+};
+
+// TransferFileSystem::copyFile() with the copy calls of the OS. Windows: CopyFileEx, after a
+// cloud-only file is downloaded. macOS: clonefile, then copyfile. Linux: FICLONE, then
+// copy_file_range, then read and write, without the holes. `onBlock` may block (pause) or return
+// false (cancel).
+CopyResult copyFile(const QString &source, const QString &target, const CopyBlockCallback &onBlock,
+                    const CopyOptions &options);
+// TransferFileSystem::isCloudOnly() and cloudName(). Linux has no such mark: never.
+bool isCloudOnly(const QString &path);
+QString cloudName(const QString &path);
 // Gives `target` the attributes of `source` (Windows: read-only, hidden, system, archive;
-// Linux, macOS: the permissions). Best effort.
+// Linux, macOS: the permissions; macOS: the extended attributes too). Best effort.
 void copyAttributes(const QString &source, const QString &target);
 // Sets the modification time of the folder `path`. Best effort.
 void setFolderModificationTime(const QString &path, const QDateTime &time);

@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 
 #include <algorithm>
 
@@ -70,10 +71,12 @@ bool FileClipboard::holds(const ClipboardFiles &expected) const
                          });
 }
 
-bool FileClipboard::putFiles(const QString &folder, const QStringList &names, bool cut)
+bool FileClipboard::putFiles(const QString &folder, const QStringList &names, bool cut,
+                             std::optional<qint64> folders)
 {
     ClipboardFiles files;
     files.cut = cut;
+    files.folders = folders;
     for (const QString &name : names)
         files.paths << QDir::cleanPath(QDir(folder).filePath(name));
     if (files.isEmpty())
@@ -111,19 +114,34 @@ PasteResult FileClipboard::paste(const QString &folder)
     if (pasted.isEmpty())
         return with(State::NoFiles);
     result.cut = pasted.cut;
-    // Another program may have taken them from several folders.
+    // Another program may have taken them from several folders: each folder is compared once.
+    const auto isElsewhere = [&folder](const QString &from) {
+        return paneTransfer(TransferKind::Copy, from, folder, 1) == PaneTransfer::ToFolder;
+    };
     QStringList here;
     QStringList elsewhere;
-    for (const QString &path : pasted.paths) {
-        const bool other = paneTransfer(TransferKind::Copy, QFileInfo(path).absolutePath(), folder, 1)
-                           == PaneTransfer::ToFolder;
-        (other ? elsewhere : here) << path;
+    if (pasted.folders) {
+        (isElsewhere(QFileInfo(pasted.paths.first()).absolutePath()) ? elsewhere : here) = pasted.paths;
+    } else {
+        QHash<QString, bool> known;
+        QStringView last;
+        bool other = false;
+        for (const QString &path : pasted.paths) {
+            const QStringView from = QStringView(path).first(path.lastIndexOf(QLatin1Char('/')) + 1); // a clean path
+            if (from != last) {
+                last = from;
+                const QString name = from.toString();
+                const auto found = known.constFind(name);
+                other = found != known.constEnd() ? *found : *known.insert(name, isElsewhere(name));
+            }
+            (other ? elsewhere : here) << path;
+        }
     }
     if (pasted.cut) {
         if (elsewhere.isEmpty())
             return with(State::SameFolder);
         // All of them: the result says that some were here already.
-        if (m_queue.add(TransferKind::Move, pasted.paths, folder) == 0)
+        if (m_queue.add(TransferKind::Move, pasted.paths, folder, pasted.folders) == 0)
             return with(State::AlreadyQueued);
         m_clipboard.clear(); // as Explorer does: they are not there for a second paste
         setCut({});
@@ -135,9 +153,9 @@ PasteResult FileClipboard::paste(const QString &folder)
     }
     bool started = false;
     if (!elsewhere.isEmpty())
-        started = m_queue.add(TransferKind::Copy, elsewhere, folder) != 0;
+        started = m_queue.add(TransferKind::Copy, elsewhere, folder, pasted.folders) != 0;
     if (!here.isEmpty())
-        started = m_queue.addCopyBeside(here) != 0 || started;
+        started = m_queue.addCopyBeside(here, {}, pasted.folders) != 0 || started;
     return with(started ? State::Started : State::AlreadyQueued);
 }
 

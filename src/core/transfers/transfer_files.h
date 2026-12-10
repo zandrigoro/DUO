@@ -2,33 +2,40 @@
 
 #include <QDateTime>
 #include <QDir>
-#include <QDirIterator>
-#include <QFile>
+#include <QDirListing>
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QStringList>
 #include <QTimeZone>
 
+#include "duo/core/platform/shortcut_file.h"
 #include "duo/core/platform/transfer_file_system.h"
 #include "duo/core/transfers/transfer_types.h"
 
+#include <algorithm>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace duo::core::transfers_detail {
 
 // What the workers see in a folder. A Windows shortcut (.lnk) is an ordinary small file
 // (020-fix-4), but QFileInfo describes the shortcut's target: isDir() and exists() are the
-// target's.
+// target's, and each call reads the shortcut. So the Platform layer is asked first (task 029).
+
+inline bool isShortcut(const QFileInfo &info)
+{
+    return platform::shortcutFile(info.absoluteFilePath()).has_value();
+}
 
 inline bool isLink(const QFileInfo &info)
 {
-    return info.isSymbolicLink() || info.isJunction();
+    return !isShortcut(info) && (info.isSymbolicLink() || info.isJunction());
 }
 
 inline bool isFolder(const QFileInfo &info)
 {
-    return info.isDir() && !info.isShortcut();
+    return !isShortcut(info) && info.isDir();
 }
 
 // A folder to go into: never a link or a junction to one.
@@ -39,32 +46,51 @@ inline bool isRealFolder(const QFileInfo &info)
 
 inline bool existsAt(const QFileInfo &info)
 {
-    return info.exists() || isLink(info) || info.isShortcut(); // a broken link still takes the name
+    return isShortcut(info) || info.exists() || isLink(info); // a broken link still takes the name
 }
 
-// The shortcut's own size and time are read from the open file.
 inline qint64 sizeOf(const QFileInfo &info)
 {
-    if (!info.isShortcut())
-        return info.size();
-    QFile file(info.absoluteFilePath());
-    return file.open(QIODevice::ReadOnly) ? file.size() : 0;
+    const std::optional<platform::ShortcutFile> shortcut = platform::shortcutFile(info.absoluteFilePath());
+    return shortcut ? shortcut->size : info.size();
 }
 
 inline QDateTime modifiedUtcOf(const QFileInfo &info)
 {
-    if (!info.isShortcut())
-        return info.lastModified(QTimeZone::UTC);
-    QFile file(info.absoluteFilePath());
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    return file.fileTime(QFileDevice::FileModificationTime).toTimeZone(QTimeZone::UTC);
+    const std::optional<platform::ShortcutFile> shortcut = platform::shortcutFile(info.absoluteFilePath());
+    return shortcut ? shortcut->modifiedUtc : info.lastModified(QTimeZone::UTC);
 }
 
+// Everything in one folder, in no order. QDir and QDirIterator read every shortcut, and so
+// download the ones that are only in the cloud (task 029); QDirListing does not.
+inline QDirListing entriesOf(const QString &folder)
+{
+    // Broken links are in it too. IncludeBrokenSymlinks is for ExcludeOther, and reads shortcuts.
+    return QDirListing(folder, QDirListing::IteratorFlag::IncludeHidden);
+}
+
+// Folders first, then by name.
 inline QFileInfoList childrenOf(const QString &folder)
 {
-    return QDir(folder).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
-                                      QDir::Name | QDir::DirsFirst);
+    struct Child
+    {
+        bool isFile;
+        QString name;
+        QFileInfo info;
+    };
+    std::vector<Child> children;
+    for (const QDirListing::DirEntry &entry : entriesOf(folder)) {
+        const QFileInfo info = entry.fileInfo();
+        children.push_back({!isFolder(info), info.fileName(), info});
+    }
+    std::sort(children.begin(), children.end(), [](const Child &a, const Child &b) {
+        return a.isFile != b.isFile ? b.isFile : a.name < b.name;
+    });
+    QFileInfoList files;
+    files.reserve(static_cast<qsizetype>(children.size()));
+    for (const Child &child : children)
+        files.append(child.info);
+    return files;
 }
 
 // Why the Trash does not take `info` with all its contents (never behind a link): TooLargeForTrash,
@@ -84,9 +110,8 @@ inline std::optional<TransferErrorKind> whyNotToTrash(platform::TransferFileSyst
     int steps = 0;
     QStringList folders{info.absoluteFilePath()};
     while (!folders.isEmpty()) {
-        QDirIterator it(folders.takeLast(), QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-        while (it.hasNext()) {
-            const QFileInfo entry = it.nextFileInfo();
+        for (const QDirListing::DirEntry &found : entriesOf(folders.takeLast())) {
+            const QFileInfo entry = found.fileInfo();
             if (isRealFolder(entry)) // its own length does not matter there, only that of the files
                 folders.append(entry.absoluteFilePath());
             else if (!fs.trashTakesPath(entry.absoluteFilePath()))

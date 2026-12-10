@@ -6,19 +6,17 @@
 #include "duo/core/transfers/transfer_names.h"
 
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QSet>
 #include <QTimeZone>
+
+#include <algorithm>
 
 namespace duo::core::transfers_detail {
 
 namespace {
 
 constexpr qint64 k4GiB = 4LL * 1024 * 1024 * 1024; // FAT32 holds files up to 4 GiB - 1 byte
-
-constexpr QDir::Filters kAllEntries =
-    QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
 
 QString cleanAbsolute(const QString &path)
 {
@@ -60,6 +58,32 @@ bool TransferShared::checkpoint()
         dirty = true;
     }
     return !cancelRequested;
+}
+
+QList<TransferItem> itemsToRetry(const QList<TransferFailure> &failures)
+{
+    QList<TransferItem> items;
+    QMultiHash<QString, qsizetype> known; // by source: the places in `items`
+    for (const TransferFailure &failure : failures) {
+        const TransferItem &item = failure.item;
+        const auto [first, last] = std::as_const(known).equal_range(item.source);
+        if (std::any_of(first, last, [&](qsizetype at) { return items[at] == item; }))
+            continue;
+        known.insert(item.source, items.size());
+        items.append(item);
+    }
+    return items;
+}
+
+std::optional<QString> Clouds::downloadsFrom(platform::TransferFileSystem &fs, const QFileInfo &file)
+{
+    if (!fs.isCloudOnly(file.absoluteFilePath()))
+        return std::nullopt;
+    const QString folder = file.absolutePath();
+    auto name = m_names.find(folder);
+    if (name == m_names.end())
+        name = m_names.insert(folder, fs.cloudName(folder));
+    return *name;
 }
 
 TransferWorker::TransferWorker(std::shared_ptr<TransferShared> shared,
@@ -232,6 +256,7 @@ void TransferWorker::run()
     if (!m_cancelled)
         removeEmptiedFolders();
 
+    const QList<TransferItem> toRetry = itemsToRetry(m_shared->failures); // written by this thread only
     const std::lock_guard lock(m_shared->mutex);
     qint64 counted = 0;
     for (const ResultGroupInfo &group : std::as_const(m_shared->groups))
@@ -250,6 +275,8 @@ void TransferWorker::run()
     m_shared->question.reset();
     m_shared->state = m_cancelled ? TransferState::Cancelled : TransferState::Done;
     m_shared->currentFile.clear();
+    m_shared->downloadsFrom.reset();
+    m_shared->toRetry = toRetry;
     m_shared->finished = true;
     m_shared->dirty = true;
 }
@@ -412,16 +439,17 @@ TransferWorker::Objects TransferWorker::objectsIn(const QFileInfo &info)
     Objects objects;
     QStringList folders{info.absoluteFilePath()};
     while (!folders.isEmpty()) {
-        QDirIterator it(folders.takeLast(), kAllEntries);
-        if (!it.hasNext())
-            ++objects.folders;
-        while (it.hasNext()) {
-            const QFileInfo entry = it.nextFileInfo();
+        bool empty = true;
+        for (const QDirListing::DirEntry &found : entriesOf(folders.takeLast())) {
+            const QFileInfo entry = found.fileInfo();
+            empty = false;
             if (isRealFolder(entry))
                 folders.append(entry.absoluteFilePath());
             else
                 ++objects.files;
         }
+        if (empty)
+            ++objects.folders;
     }
     return objects;
 }
@@ -430,7 +458,7 @@ bool TransferWorker::isSpecial(const QFileInfo &info)
 {
     // QFileInfo already knows the type, so the Platform layer is asked only about the few
     // that are neither file, folder nor link.
-    if (info.isFile() || info.isDir() || isLink(info) || info.isShortcut() || !info.exists())
+    if (isShortcut(info) || info.isFile() || info.isDir() || isLink(info) || !info.exists())
         return false;
     return m_fs->isSpecialFile(info.absoluteFilePath());
 }
@@ -457,11 +485,10 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
     while (!folders.isEmpty()) {
         ++counts.folders;
         const auto [path, allowed] = folders.takeLast();
-        QDirIterator it(path, kAllEntries);
-        if (!it.hasNext())
-            ++counts.emptyFolders;
-        while (it.hasNext()) {
-            const QFileInfo entry = it.nextFileInfo();
+        bool empty = true;
+        for (const QDirListing::DirEntry &found : entriesOf(path)) {
+            const QFileInfo entry = found.fileInfo();
+            empty = false;
             if (isLink(entry) || isSpecial(entry)) {
                 ++counts.files;
             } else if (isFolder(entry)) {
@@ -479,6 +506,8 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
                     return counts;
             }
         }
+        if (empty)
+            ++counts.emptyFolders;
     }
     return counts;
 }
@@ -886,7 +915,7 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
         addDone(1, sizeOf(source));
         return;
     }
-    setCurrent(source.absoluteFilePath());
+    setCurrent(source.absoluteFilePath(), m_clouds.downloadsFrom(*m_fs, source));
     const QString target = QDir(targetFolder).filePath(name);
     const QString temporary = temporaryPath(targetFolder, name);
     const qint64 size = sizeOf(source);
@@ -1002,6 +1031,7 @@ std::optional<ConflictAnswer> TransferWorker::waitForAnswer()
     if (!m_shared->answer.has_value()) {
         m_shared->state = TransferState::DecisionNeeded; // only the waiting ones are left
         m_shared->currentFile.clear();
+        m_shared->downloadsFrom.reset();
         m_shared->dirty = true;
         m_shared->wake.wait(lock, [this] {
             return m_shared->answer.has_value() || m_shared->cancelRequested;
@@ -1327,10 +1357,11 @@ void TransferWorker::published(const QString &name, int depth)
     m_shared->dirty = true;
 }
 
-void TransferWorker::setCurrent(const QString &path)
+void TransferWorker::setCurrent(const QString &path, const std::optional<QString> &downloadsFrom)
 {
     const std::lock_guard lock(m_shared->mutex);
     m_shared->currentFile = path;
+    m_shared->downloadsFrom = downloadsFrom;
     m_shared->dirty = true;
 }
 
