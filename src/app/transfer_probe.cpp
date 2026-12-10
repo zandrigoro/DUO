@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QPushButton>
@@ -275,6 +276,12 @@ private:
         }
         if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("status")) {
             mockupScenes();
+            m_queue.cancelAllAndWait();
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
+        if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("undo")) {
+            undoScenes();
             m_queue.cancelAllAndWait();
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
             return;
@@ -1481,6 +1488,196 @@ private:
         wait(200);
         expectText(QStringLiteral("samefolder-move"), "Не переміщено: це та сама папка");
         shoot(QStringLiteral("samefolder-move"));
+    }
+
+    // ---- Task 025
+
+    bool waitForText(const char *text)
+    {
+        return waitFor([this, text] { return message()->shownText() == QString::fromUtf8(text); });
+    }
+    // Ctrl+Z or Ctrl+Y in the list, then the text of its result.
+    void step(int key, const QString &name, const char *text, Qt::KeyboardModifiers modifiers = Qt::ControlModifier)
+    {
+        sendKey(left()->currentView(), key, modifiers);
+        waitForText(text);
+        expectText(name, text);
+        shoot(name);
+    }
+    void checkLinks(const QString &name, bool undo, bool redo, const char *toolTip)
+    {
+        const TextLink *link = undo ? message()->undoLink() : message()->redoLink();
+        check(name + QStringLiteral(": the link and its tooltip"),
+              message()->undoLink()->isVisible() == undo && message()->redoLink()->isVisible() == redo
+                  && link->toolTip() == QString::fromUtf8(toolTip),
+              link->text() + QStringLiteral(" | ") + link->toolTip());
+    }
+    void checkMenu(const QString &name, const char *undo, const char *redo)
+    {
+        QStringList texts;
+        for (const QAction *action : m_window.mainMenu()->actions())
+            texts << action->text().section(QLatin1Char('\t'), 0, 0) + (action->isEnabled() ? QString() : QStringLiteral(" (off)"));
+        check(name + QStringLiteral(": the menu"),
+              texts == QStringList{QString::fromUtf8(undo), QString::fromUtf8(redo)}, texts.join(QStringLiteral(" | ")));
+    }
+    void shootMenu(const QString &name)
+    {
+        m_window.mainMenu()->popup(m_window.mapToGlobal(QPoint(20, 60)));
+        wait(300);
+        shootWindow(name, m_window.mainMenu());
+        m_window.mainMenu()->close();
+        wait(100);
+    }
+
+    void undoScenes()
+    {
+        QMenu *menu = m_window.mainMenu();
+        checkMenu(QStringLiteral("nothing done"), "Скасувати (off)", "Повторити (off)");
+        check(QStringLiteral("nothing done: the tooltips"),
+              menu->actions().at(0)->toolTip() == QStringLiteral("Нічого скасовувати")
+                  && menu->actions().at(1)->toolTip() == QStringLiteral("Нічого повторювати"));
+        shootMenu(QStringLiteral("menu-empty"));
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        wait(200);
+        expectText(QStringLiteral("nothing to undo"), "Нічого скасовувати");
+
+        // Three files copied.
+        QStringList photos;
+        for (const char *name : {"u/Фото/1.jpg", "u/Фото/2.jpg", "u/Фото/3.jpg"}) {
+            photos << path(name);
+            writeTimed(photos.last(), 1000, newer());
+        }
+        QDir().mkpath(path("u/Архів"));
+        showPanes(path("u/Фото"), path("u/Архів"));
+        left()->currentView()->setFocus();
+        quint64 id = m_queue.add(core::TransferKind::Copy, photos, path("u/Архів"));
+        waitFor([this, id] { return finished(id); });
+        wait(300);
+        check(QStringLiteral("copied"), files(path("u/Архів")) == 3, message()->shownText());
+        checkLinks(QStringLiteral("copied"), true, false, "Скасувати: скопіювати 3 файли");
+        checkMenu(QStringLiteral("copied"), "Скасувати: скопіювати 3 файли", "Повторити (off)");
+        shoot(QStringLiteral("1-copied"));
+        shootMenu(QStringLiteral("menu-undo"));
+        step(Qt::Key_Z, QStringLiteral("2-copy-undone"), "Скасовано: скопіювати 3 файли");
+        check(QStringLiteral("Ctrl+Z: the copies are gone, the originals stay"),
+              files(path("u/Архів")) == 0 && files(path("u/Фото")) == 3);
+        checkLinks(QStringLiteral("copy undone"), false, true, "Повторити: скопіювати 3 файли");
+        checkMenu(QStringLiteral("copy undone"), "Скасувати (off)", "Повторити: скопіювати 3 файли");
+        step(Qt::Key_Y, QStringLiteral("3-copy-redone"), "Повторено: скопіювати 3 файли");
+        check(QStringLiteral("Ctrl+Y: the copies are back"), files(path("u/Архів")) == 3);
+        checkLinks(QStringLiteral("copy redone"), true, false, "Скасувати: скопіювати 3 файли");
+
+        // One copy changed: it stays, with the reason.
+        writeTimed(path("u/Архів/2.jpg"), 1234, newer().addSecs(600));
+        step(Qt::Key_Z, QStringLiteral("4-changed"), "Скасовано 2 з 3 · «2.jpg» після цього змінено");
+        check(QStringLiteral("the changed copy stays"),
+              QDir(path("u/Архів")).entryList(QDir::Files) == QStringList{QStringLiteral("2.jpg")});
+
+        // A folder moved; undone with the link, redone with Ctrl+Shift+Z.
+        writeTimed(path("u/Фото/Маки/a.jpg"), 1000, newer());
+        id = m_queue.add(core::TransferKind::Move, {path("u/Фото/Маки")}, path("u/Архів"));
+        waitFor([this, id] { return finished(id); });
+        wait(300);
+        check(QStringLiteral("the folder is moved"), QFile::exists(path("u/Архів/Маки/a.jpg")), message()->shownText());
+        sendClick(message()->undoLink());
+        waitForText("Скасовано: перемістити «Маки»");
+        expectText(QStringLiteral("5-move-undone"), "Скасовано: перемістити «Маки»");
+        check(QStringLiteral("the link: the folder is back"),
+              QFile::exists(path("u/Фото/Маки/a.jpg")) && !QFile::exists(path("u/Архів/Маки")));
+        shoot(QStringLiteral("5-move-undone"));
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        waitForText("Повторено: перемістити «Маки»");
+        check(QStringLiteral("Ctrl+Shift+Z: moved again"), QFile::exists(path("u/Архів/Маки/a.jpg")));
+
+        // Deleted to the Trash.
+        showIn(path("u/Фото"), QStringLiteral("1.jpg"));
+        sendKey(left()->currentView(), Qt::Key_Delete);
+        waitFor([this] { return !QFile::exists(path("u/Фото/1.jpg")) && message()->undoLink()->isVisible(); });
+        checkLinks(QStringLiteral("deleted"), true, false, "Скасувати: видалити «1.jpg»");
+        shoot(QStringLiteral("6-deleted"));
+        step(Qt::Key_Z, QStringLiteral("7-delete-undone"), "Скасовано: видалити «1.jpg»");
+        check(QStringLiteral("back from the Trash, and selected"),
+              QFile::exists(path("u/Фото/1.jpg")) && currentName() == QStringLiteral("1.jpg"), currentName());
+
+        // Renamed: the notice has the link too. In the editor Ctrl+Z is the editor's own.
+        sendKey(left()->currentView(), Qt::Key_F2);
+        wait(200);
+        if (RenameEditor *editor = left()->renameEditor()) {
+            editor->selectAll();
+            editor->insert(QStringLiteral("нова.jpg"));
+            sendKey(editor, Qt::Key_Z, Qt::ControlModifier);
+            check(QStringLiteral("Ctrl+Z in the editor: its own undo"),
+                  editor->text() == QStringLiteral("1.jpg") && left()->renameEditor() == editor
+                      && QFile::exists(path("u/Фото/1.jpg")), editor->text());
+            sendKey(editor, Qt::Key_Y, Qt::ControlModifier);
+            check(QStringLiteral("Ctrl+Y in the editor: its own redo"), editor->text() == QStringLiteral("нова.jpg"),
+                  editor->text());
+            sendKey(editor, Qt::Key_Return);
+        }
+        waitFor([this] { return currentName() == QStringLiteral("нова.jpg"); });
+        checkLinks(QStringLiteral("renamed"), true, false, "Скасувати: перейменувати «1.jpg» на «нова.jpg»");
+        shoot(QStringLiteral("8-renamed"));
+        step(Qt::Key_Z, QStringLiteral("9-rename-undone"), "Скасовано: перейменувати «1.jpg» на «нова.jpg»");
+        check(QStringLiteral("the old name"), QFile::exists(path("u/Фото/1.jpg")));
+
+        // A new folder with a file in it.
+        sendKey(left()->currentView(), Qt::Key_F7);
+        waitFor([this] { return left()->renameEditor() != nullptr; });
+        if (left()->renameEditor()) {
+            left()->renameEditor()->setText(QStringLiteral("Рахунки"));
+            sendKey(left()->renameEditor(), Qt::Key_Return);
+        }
+        waitFor([this] { return currentName() == QStringLiteral("Рахунки"); });
+        checkLinks(QStringLiteral("new folder"), true, false, "Скасувати: створити папку «Рахунки»");
+        writeTimed(path("u/Фото/Рахунки/a.txt"), 10, newer());
+        step(Qt::Key_Z, QStringLiteral("10-folder-not-empty"), "Не скасовано: у папці «Рахунки» вже є файли");
+        check(QStringLiteral("the folder stays"), QFile::exists(path("u/Фото/Рахунки/a.txt")));
+        reset();
+
+        // While an undo runs, the next one is refused with the reason.
+        QStringList slow;
+        for (int i = 1; i <= 60; ++i) {
+            slow << path("u/Маки/повільно %1.jpg").arg(i);
+            writeTimed(slow.last(), 100, newer());
+        }
+        QDir().mkpath(path("u/Копії"));
+        showPanes(path("u/Маки"), path("u/Копії"));
+        id = m_queue.add(core::TransferKind::Copy, slow, path("u/Копії"));
+        waitFor([this, id] { return finished(id); });
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        wait(1000);
+        shoot(QStringLiteral("11-undoing"));
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        wait(200);
+        expectText(QStringLiteral("busy"), "Не скасовано: попереднє скасування або повторення ще триває");
+        save(QStringLiteral("status-busy"), message());
+        waitForText("Скасовано: скопіювати 60 файлів");
+        check(QStringLiteral("the running undo went on"), files(path("u/Копії")) == 0, message()->shownText());
+        reset();
+
+        // A disk without a Trash asks, with "назавжди".
+        QDir().mkpath(path("u/no-trash"));
+        showPanes(path("u/Фото"), path("u/no-trash"));
+        id = m_queue.add(core::TransferKind::Copy, {photos.at(0), photos.at(1)}, path("u/no-trash"));
+        waitFor([this, id] { return finished(id); });
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        wait(400);
+        DeleteQuestion *question = m_window.deleteQuestion();
+        check(QStringLiteral("no Trash: the question, without “do not ask again”"),
+              question && !question->checkBox()->isVisible() && files(path("u/no-trash")) == 2);
+        if (!question)
+            return;
+        shootWindow(QStringLiteral("12-question-no-trash"), question);
+        sendKey(question, Qt::Key_Escape);
+        wait(300);
+        check(QStringLiteral("no Trash, Escape: nothing is done"), files(path("u/no-trash")) == 2);
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        wait(300);
+        if (m_window.deleteQuestion())
+            m_window.deleteQuestion()->deleteButton()->click();
+        waitForText("Скасовано: скопіювати 2 файли");
+        check(QStringLiteral("no Trash, agreed: the copies are gone"), files(path("u/no-trash")) == 0,
+              message()->shownText());
     }
 
     // ---- The steps
