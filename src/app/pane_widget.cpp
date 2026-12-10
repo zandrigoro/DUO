@@ -652,7 +652,7 @@ void PaneWidget::startDrag(int row)
     if (files.isEmpty())
         return;
     auto *drag = new QDrag(this); // Qt deletes it
-    drag->setMimeData(core::platform::makeClipboardFiles(files).release());
+    drag->setMimeData(core::platform::makeDraggedFiles(files).release());
     const QPixmap picture = dragPicture(m_list.model()->itemAt(row).isFolder, files.paths.size(), *this);
     drag->setPixmap(picture);
     const QSizeF size = picture.deviceIndependentSize();

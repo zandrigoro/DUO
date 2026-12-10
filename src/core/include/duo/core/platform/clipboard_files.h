@@ -30,6 +30,10 @@ struct ClipboardFiles
 // readClipboardFiles() takes `files` back as they are, when the clipboard still has this object.
 std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, PlatformOs os = currentOs());
 
+// The same for a drag, without "Preferred DropEffect": Explorer would take it as the user's choice
+// and copy where a drag on the same disk moves (task 031). The keys and the disks decide there.
+std::unique_ptr<QMimeData> makeDraggedFiles(const ClipboardFiles &files, PlatformOs os = currentOs());
+
 // The name under which the app gives the list of files as Windows has it (CF_HDROP, a DROPFILES
 // block) from the clipboard or a drag of another program. Qt only makes URLs of it, which takes too
 // long for 100,000 files (task 031).

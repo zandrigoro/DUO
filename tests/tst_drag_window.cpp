@@ -332,6 +332,8 @@ private slots:
         QVERIFY(drag);
         QCOMPARE(drag->mimeData()->urls(), (QList<QUrl>{QUrl::fromLocalFile(d.root + QStringLiteral("/left/1.txt")),
                                                         QUrl::fromLocalFile(d.root + QStringLiteral("/left/2.txt"))}));
+        // No "Preferred DropEffect": Explorer would copy where the drag moves.
+        QVERIFY(!drag->mimeData()->formats().join(QLatin1Char(' ')).contains(QLatin1String("Preferred DropEffect")));
         QVERIFY(!drag->pixmap().isNull());
         QCOMPARE(drag->supportedActions(), Duo::kOffered);
         d.mouse(QEvent::MouseButtonRelease, one);

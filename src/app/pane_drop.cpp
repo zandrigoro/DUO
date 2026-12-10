@@ -95,9 +95,9 @@ void PaneDrop::show(const QDropEvent &event, const Place &place)
     const bool allowed = place.effect != core::DropEffect::None;
     setDropRow(allowed ? place.row : -1);
     const QString name = allowed && place.row >= 0 ? QFileInfo(place.folder).fileName() : QString();
-    if (showSystemDropHint(*event.mimeData(), place.effect, name))
-        return;
-    if (!allowed) {
+    // The system says it under the picture: one text is enough. Explorer may start showing its text
+    // only after a few moves, so a hint that was already up goes away then.
+    if (showSystemDropHint(*event.mimeData(), place.effect, name) || !allowed) {
         if (m_hint)
             m_hint->hide();
         return;

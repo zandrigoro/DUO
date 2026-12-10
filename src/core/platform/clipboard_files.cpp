@@ -187,6 +187,13 @@ std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, Platf
     return data;
 }
 
+std::unique_ptr<QMimeData> makeDraggedFiles(const ClipboardFiles &files, PlatformOs os)
+{
+    std::unique_ptr<QMimeData> data = makeClipboardFiles(files, os);
+    data->removeFormat(kDropEffect);
+    return data;
+}
+
 QStringList foldersOf(const ClipboardFiles &files)
 {
     QStringList folders;

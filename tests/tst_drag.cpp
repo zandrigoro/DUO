@@ -237,6 +237,20 @@ private slots:
         data.setData(QLatin1String(kWindowsFileList), windowsList({paths.first()}).chopped(4));
         QCOMPARE(readClipboardFiles(data, PlatformOs::Windows).paths, QStringList{paths.first()});
     }
+
+    // What a drag gives other programs: the data of Ctrl+C without the effect Explorer would obey.
+    void draggedData()
+    {
+        const QString root = duo::tests::isWindows() ? QStringLiteral("C:/") : QStringLiteral("/");
+        const ClipboardFiles files{{root + QStringLiteral("a/1.txt")}, false};
+        const QString effect = QStringLiteral("application/x-qt-windows-mime;value=\"Preferred DropEffect\"");
+        QVERIFY(makeClipboardFiles(files, PlatformOs::Windows)->hasFormat(effect));
+        const auto dragged = makeDraggedFiles(files, PlatformOs::Windows);
+        QVERIFY(!dragged->hasFormat(effect));
+        QCOMPARE(dragged->urls(), QList<QUrl>{QUrl::fromLocalFile(files.paths.first())});
+        QCOMPARE(readClipboardFiles(*dragged, PlatformOs::Windows).paths, files.paths);
+        QVERIFY(makeDraggedFiles(files, PlatformOs::Linux)->hasFormat(QStringLiteral("x-special/gnome-copied-files")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestDrag)
