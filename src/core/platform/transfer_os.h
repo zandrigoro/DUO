@@ -48,6 +48,9 @@ bool removeFolder(const QString &path, QString *detail);
 // (Windows: a fixed disk, not a removable or network one; macOS: a local volume; Linux: the
 // home Trash on that device, or a top-level ".Trash-<uid>" that can be made).
 bool hasTrash(const QString &folder);
+// The file in which the Trash keeps the old place of its object `where` (Windows: "$I..." next to
+// "$R..."; Linux: "info/<name>.trashinfo"). Empty: there is none (macOS), or `where` is in no Trash.
+QString trashNoteOf(const QString &where);
 // The disk of `folder` is a removable one. Only Windows tells (there such a disk has no
 // Recycle Bin); Linux and macOS: false, removable disks have a Trash of their own.
 bool isRemovable(const QString &folder);

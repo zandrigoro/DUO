@@ -33,6 +33,7 @@ private:
     QList<TransferItem> m_items;
     bool m_forGood;
     bool m_cancelled = false;
+    QList<DoneObject> m_journal; // what went to the Trash, for undo
     qint64 m_files = 0;
     qint64 m_folders = 0;
 };

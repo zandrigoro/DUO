@@ -1,5 +1,6 @@
 #pragma once
 
+#include "duo/core/actions/action_history.h"
 #include "duo/core/actions/item_name.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
@@ -19,19 +20,6 @@ namespace duo::core {
 
 class TransferQueue;
 
-// What was done, kept for undo (task 023).
-struct FileActionRecord
-{
-    enum class Kind {
-        Delete,    // items: before -> its place in the Trash (empty: not known, or for good)
-        Rename,    // one item: the old path -> the new one
-        NewFolder, // one item: empty -> the new folder
-    };
-    Kind kind = Kind::Delete;
-    QList<DeletedItem> items;
-    bool forGood = false; // Delete: not to the Trash, so it cannot be undone
-};
-
 // What the Delete key is about to do. Nothing is deleted before FileActions::startDelete().
 struct DeleteRequest
 {
@@ -42,6 +30,7 @@ struct DeleteRequest
     bool hasTrash = true;  // the disk has a Trash
     bool withShift = false; // asked with Shift
     bool ask = false;      // the question comes first (see FileActions)
+    bool mayStopAsking = true; // "do not ask again" is offered
 
     bool isEmpty() const { return paths.isEmpty(); }
 };
@@ -58,14 +47,13 @@ struct FileActionResult
 
 // Delete, rename, new folder (task 022): the actions behind the commands, for both panes.
 // Delete runs in the transfer queue; rename and new folder are done at once. The panes, the
-// trees and the tabs follow a renamed folder. Every finished action leaves a record.
+// trees and the tabs follow a renamed folder, also when an undo renames it back. Holds the
+// history of all file actions (task 025).
 class FileActions : public QObject
 {
     Q_OBJECT
 
 public:
-    static constexpr qsizetype kMaxRecords = 100;
-
     // `queue` and `state` must outlive this object; `fs` is the queue's.
     FileActions(std::shared_ptr<platform::TransferFileSystem> fs, TransferQueue &queue,
                 WindowLayoutState &state, QObject *parent = nullptr);
@@ -86,24 +74,30 @@ public:
     // was asked. Returns the task's id, or 0 (nothing to delete, or the same task waits).
     quint64 startDelete(const DeleteRequest &request, bool doNotAskAgain = false);
 
+    // The question before a step of the history that deletes copies for good (StepRequest::asks()).
+    static DeleteRequest questionFor(const StepRequest &request);
+
     // The name `newName` for the existing object `path`, against its folder and disk.
     NameCheck checkName(const QString &path, const QString &newName);
     // The name `name` for a copy of something in `folder`: also never the original's own.
     NameCheck checkNewName(const QString &folder, const QString &name) const;
-    FileActionResult rename(const QString &path, const QString &newName);
+    // `newFolder`: the first name of a folder just created; one step of the history with it.
+    FileActionResult rename(const QString &path, const QString &newName, bool newFolder = false);
     // Creates `baseName` in `folder`, or "baseName (2)", "(3)"... when it is taken.
     FileActionResult createFolder(const QString &folder, const QString &baseName);
 
-    const QList<FileActionRecord> &records() const { return m_records; } // oldest first
+    ActionHistory &history() { return m_history; }
+    const ActionHistory &history() const { return m_history; }
 
 signals:
     void asksChanged();
-    void recordAdded();
 
 private:
     void onTaskStarting(quint64 id);
     void onTaskFinished(quint64 id);
-    void addRecord(FileActionRecord record);
+    // The panes, trees and tabs go on under the new name.
+    void followRename(const QString &from, const QString &to, bool isFolder);
+    void refreshPanes(const TransferTaskInfo &task);
     // Nothing of DUO keeps these folders open (PaneList::setHeldFolders).
     void hold(const QStringList &extra = {});
 
@@ -117,8 +111,8 @@ private:
     TransferQueue &m_queue;
     WindowLayoutState &m_state;
     QList<Pane> m_panes;
-    QHash<quint64, QStringList> m_deleting; // started Delete tasks
-    QList<FileActionRecord> m_records;
+    ActionHistory m_history;
+    QHash<quint64, QStringList> m_held; // by started Delete, Undo or Redo task: its objects
     bool m_askWithoutTrash = true;
     bool m_askForGood = true;
 };

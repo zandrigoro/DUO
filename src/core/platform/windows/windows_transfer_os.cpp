@@ -345,6 +345,15 @@ bool hasTrash(const QString &folder)
     return GetDriveTypeW(root) == DRIVE_FIXED;
 }
 
+QString trashNoteOf(const QString &where)
+{
+    const QFileInfo info(where);
+    if (!info.fileName().startsWith(QLatin1String("$R")))
+        return {};
+    const QString note = info.absolutePath() + QLatin1String("/$I") + info.fileName().mid(2);
+    return QFileInfo::exists(note) ? note : QString();
+}
+
 bool isRemovable(const QString &folder)
 {
     wchar_t root[MAX_PATH + 1] = {};

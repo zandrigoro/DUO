@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include "duo/core/platform/transfer_file_system.h"
+#include "duo/core/transfers/action_step.h"
 
 #include <array>
 #include <optional>
@@ -17,6 +18,8 @@ enum class TransferKind {
     Copy,
     Move,
     Delete, // to the Trash, or for good (task 022)
+    Undo,   // takes back a step of the history (task 025)
+    Redo,   // does an undone step again
 };
 
 // The state of a transfer task (task 020, inventory section 12).
@@ -74,6 +77,17 @@ enum class TransferErrorKind {
     CannotTrash,  // it could not be moved to the Trash; it stays where it is
     CannotDelete, // it could not be deleted for good
     NoTrash,      // the disk has no Trash (any more): never deleted for good without asking
+    // Undo and redo (task 025). The object stays as it is.
+    ChangedSince,       // it is not what the action left
+    PlaceTaken,         // something else is where it was (TransferFailure::stuck)
+    PlaceMissing,       // the folder it was in is gone
+    DiskGone,           // the disk is not connected
+    NotInTrash,         // it is no longer in the Trash
+    FolderNotEmpty,     // the created folder has something in it
+    ReplacedForGood,    // the file it replaced was deleted for good
+    ReplacedNotInTrash, // the file it replaced is no longer in the Trash
+    CannotMoveBack,     // the system refused
+    CannotRestore,      // the system refused to take it out of the Trash
 };
 
 struct TransferFailure
@@ -86,16 +100,6 @@ struct TransferFailure
     QString stuck = {};
 
     const QString &object() const { return stuck.isEmpty() ? item.source : stuck; }
-};
-
-// One chosen object a Delete task removed (task 022).
-struct DeletedItem
-{
-    QString before; // where it was
-    QString after;  // where it is in the Trash; empty: deleted for good, or the system did not say
-    bool folder = false;
-
-    bool operator==(const DeletedItem &) const = default;
 };
 
 // Trying this object again can help (no access, in use, disk full, a read error); a source
@@ -326,11 +330,15 @@ struct TransferTaskInfo
     // The folders written in as "name (2)" by "Окремою папкою" (their names).
     QStringList separateFolders;
     QStringList numberedNames; // the names the objects of ResultGroup::Numbered got
-    // Delete: the chosen objects that are gone from their folder. The objects of the groups
-    // are the chosen ones (Done, Failed or Cancelled), never what is inside a folder.
-    QList<DeletedItem> deleted;
+    // What was done on the disk, in order, for the history (task 025); when finished. Nothing
+    // for what was deleted for good. (The groups of a Delete hold the chosen objects, never what
+    // is inside a folder.)
+    QList<DoneObject> journal;
+    ActionStep step;        // Undo, Redo: the step
+    QList<DoneObject> left; // Undo, Redo: what of it can be tried another time
 
     const ResultGroupInfo &group(ResultGroup which) const { return groups[size_t(which)]; }
+    bool takesStep() const { return kind == TransferKind::Undo || kind == TransferKind::Redo; }
     // Copied or moved, replaced, or saved as "(2)": what the line counts as done.
     qint64 doneObjects() const
     {
@@ -343,7 +351,8 @@ struct TransferTaskInfo
     // user chose (skipped, cancelled) and what was already there is none.
     bool hasFailed() const;
     // "Повторити" is offered: the task did not start for lack of space, or some object failed
-    // in a way another try can fix. Never for "into itself" or a target folder that is gone.
+    // in a way another try can fix. Never for "into itself" or a target folder that is gone,
+    // nor for an undo: the history keeps what can be tried again.
     bool canRetry() const;
 };
 

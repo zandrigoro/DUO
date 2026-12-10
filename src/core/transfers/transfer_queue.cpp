@@ -3,6 +3,7 @@
 #include "duo/core/transfers/transfer_names.h"
 #include "delete_worker.h"
 #include "transfer_worker.h"
+#include "undo_worker.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -42,7 +43,7 @@ bool TransferTaskInfo::canRetry() const
 {
     if (state == TransferState::Failed)
         return problem && problem->kind == TransferProblem::Kind::NotEnoughSpace;
-    return isFinishedTransferState(state)
+    return isFinishedTransferState(state) && !takesStep()
            && std::any_of(failures.begin(), failures.end(), isRetryableFailure);
 }
 
@@ -69,6 +70,7 @@ using transfers_detail::DeleteWorker;
 using transfers_detail::TransferShared;
 using transfers_detail::TransferTask;
 using transfers_detail::TransferWorker;
+using transfers_detail::UndoWorker;
 
 namespace {
 
@@ -105,8 +107,10 @@ bool pull(TransferTask &task)
     info.totalObjects = shared.totalObjects;
     info.separateFolders = shared.separateFolders;
     info.numberedNames = shared.numberedNames;
-    if (shared.finished)
-        info.deleted = shared.deleted;
+    if (shared.finished) {
+        info.journal = shared.journal;
+        info.left = shared.left;
+    }
     if (!shared.counting) { // until then: what was chosen
         info.folderCount = shared.folderCount;
         info.fileCount = shared.fileCount;
@@ -148,6 +152,12 @@ bool samePaths(const QString &a, const QString &b)
            == 0;
 }
 
+// Works on its objects only; the folder they are in is not its target.
+bool worksOnObjects(const TransferTask &task)
+{
+    return task.info.kind == TransferKind::Delete || task.info.takesStep();
+}
+
 bool isFinished(const TransferShared &shared)
 {
     return shared.finished;
@@ -173,6 +183,10 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
                && !source.isJunction();
     });
     info.fileCount = info.items.size() - info.folderCount;
+    if (info.takesStep()) {
+        info.folderCount = info.step.folders();
+        info.fileCount = info.step.files();
+    }
     info.waitsForFolders = false;
     info.state = TransferState::Queued;
     info.counting = true;
@@ -191,7 +205,8 @@ void resetForRun(TransferTask &task, QList<TransferItem> items)
     info.groups = {};
     info.separateFolders.clear();
     info.numberedNames.clear();
-    info.deleted.clear();
+    info.journal.clear();
+    info.left.clear();
     task.shared.reset();
     task.lastBytes = 0;
     task.runningMs = 0;
@@ -278,6 +293,23 @@ quint64 TransferQueue::addDelete(const QStringList &sources, bool forGood)
     task->info.targetFolder = folder;
     task->info.forGood = forGood;
     return enqueue(std::move(task), itemsInto(sources, folder));
+}
+
+quint64 TransferQueue::addStep(const ActionStep &step, bool redo, bool forGood)
+{
+    if (step.objects.isEmpty())
+        return 0;
+    auto task = std::make_unique<TransferTask>();
+    task->info.kind = redo ? TransferKind::Redo : TransferKind::Undo;
+    task->info.step = step;
+    task->info.forGood = forGood;
+    // Where the objects come to.
+    const bool back = !redo && step.kind == ActionKind::Move;
+    task->info.targetFolder = back ? step.sourceFolder : step.targetFolder;
+    task->realTarget = m_fs->realPath(task->info.targetFolder);
+    // Its folders stand for its objects, which may be very many.
+    task->realSources = {m_fs->realPath(step.sourceFolder), m_fs->realPath(step.targetFolder)};
+    return enqueue(std::move(task), {});
 }
 
 quint64 TransferQueue::enqueue(std::unique_ptr<TransferTask> task, QList<TransferItem> items)
@@ -556,8 +588,11 @@ void TransferQueue::start(TransferTask &task)
     task.clock.start();
     emit taskStarting(task.info.id);
     task.thread = std::thread([shared = task.shared, fs = m_fs, kind = task.info.kind,
-                               items = task.info.items, forGood = task.info.forGood] {
-        if (kind == TransferKind::Delete)
+                               items = task.info.items, forGood = task.info.forGood, step = task.info.step,
+                               target = task.info.targetFolder] {
+        if (kind == TransferKind::Undo || kind == TransferKind::Redo)
+            UndoWorker(shared, fs, step, target, forGood).run();
+        else if (kind == TransferKind::Delete)
             DeleteWorker(shared, fs, items, forGood).run();
         else
             TransferWorker(shared, fs, kind, items).run();
@@ -568,13 +603,10 @@ void TransferQueue::start(TransferTask &task)
 
 bool TransferQueue::overlaps(const TransferTask &task, const TransferTask &other)
 {
-    // A Delete works on its objects only, wherever the other one reads or writes; the folder
-    // they are in is not its target.
-    const bool deletes = task.info.kind == TransferKind::Delete;
-    const bool otherDeletes = other.info.kind == TransferKind::Delete;
-    if (deletes || otherDeletes) {
+    // A Delete (an undo, a redo) works on its objects only, wherever the other one reads or writes.
+    if (worksOnObjects(task) || worksOnObjects(other)) {
         const auto touches = [](const TransferTask &a, const TransferTask &b) {
-            return b.info.kind != TransferKind::Delete
+            return !worksOnObjects(b)
                    && std::any_of(a.realSources.begin(), a.realSources.end(),
                                   [&b](const QString &s) { return nested(s, b.realTarget); });
         };
@@ -613,8 +645,7 @@ bool TransferQueue::isBlocked(const TransferTask &task) const
         const bool started = other->thread.joinable();
         // Copy X, then delete X: never the other way round, also when the copy has to wait.
         const bool before = earlier && other->info.state == TransferState::Queued
-                            && (task.info.kind == TransferKind::Delete
-                                || other->info.kind == TransferKind::Delete);
+                            && (worksOnObjects(task) || worksOnObjects(*other));
         if ((started || before) && overlaps(task, *other))
             return true;
     }

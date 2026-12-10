@@ -19,26 +19,6 @@ constexpr qint64 k4GiB = 4LL * 1024 * 1024 * 1024; // FAT32 holds files up to 4 
 constexpr QDir::Filters kAllEntries =
     QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
 
-// QFileInfo describes a shortcut's target (transfer_files.h), so the shortcut's own size and
-// time are read from the open file.
-qint64 sizeOf(const QFileInfo &info)
-{
-    if (!info.isShortcut())
-        return info.size();
-    QFile file(info.absoluteFilePath());
-    return file.open(QIODevice::ReadOnly) ? file.size() : 0;
-}
-
-QDateTime modifiedUtcOf(const QFileInfo &info)
-{
-    if (!info.isShortcut())
-        return info.lastModified(QTimeZone::UTC);
-    QFile file(info.absoluteFilePath());
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    return file.fileTime(QFileDevice::FileModificationTime).toTimeZone(QTimeZone::UTC);
-}
-
 QString cleanAbsolute(const QString &path)
 {
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
@@ -271,6 +251,7 @@ void TransferWorker::run()
         // Every object is in exactly one group (design section 7).
         Q_ASSERT(counted == m_shared->totalObjects);
     }
+    m_shared->journal = m_journal;
     m_shared->question.reset();
     m_shared->state = m_cancelled ? TransferState::Cancelled : TransferState::Done;
     m_shared->currentFile.clear();
@@ -653,7 +634,7 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
         return;
     }
     case Kind::Same:
-        sameFile(source, targetFolder, mode);
+        sameFile(source, *existing, targetFolder, mode);
         return;
     case Kind::Merge:
         mergeFolder(source, targetFolder, existing->absoluteFilePath(), mode, depth);
@@ -699,7 +680,9 @@ void TransferWorker::renameNew(const QFileInfo &source, const QString &targetFol
     // A whole folder renamed counts as one folder; its files are not counted (020-fix-11).
     // Asked before the rename: afterwards the source path is gone.
     const bool folder = isRealFolder(source);
-    if (m_fs->rename(source.absoluteFilePath(), QDir(targetFolder).filePath(name), &detail)) {
+    const QString target = QDir(targetFolder).filePath(name);
+    if (m_fs->rename(source.absoluteFilePath(), target, &detail)) {
+        noteMoved(source.absoluteFilePath(), target, folder ? 0 : 1, folder ? 1 : 0);
         bump(folder ? &TransferShared::copiedFolders : &TransferShared::copiedFiles);
         record(m_writeGroup, source.absoluteFilePath(), folder ? 0 : 1, folder ? 1 : 0);
         published(name, depth);
@@ -737,10 +720,11 @@ void TransferWorker::mergeFolder(const QFileInfo &source, const QString &targetF
         published(QFileInfo(existing).fileName(), depth);
     // A move: the source folder goes at the end, when everything in it went (section 5).
     if (mode != Mode::Copy)
-        m_emptied.append({source.absoluteFilePath(), targetFolder, mode});
+        m_emptied.append({source.absoluteFilePath(), targetFolder, mode, {}, children.isEmpty()});
 }
 
-void TransferWorker::sameFile(const QFileInfo &source, const QString &targetFolder, Mode mode)
+void TransferWorker::sameFile(const QFileInfo &source, const QFileInfo &existing, const QString &targetFolder,
+                              Mode mode)
 {
     const qint64 bytes = mode == Mode::Rename ? 0 : sizeOf(source);
     if (mode == Mode::Copy) { // nothing to do: it is there already
@@ -750,8 +734,13 @@ void TransferWorker::sameFile(const QFileInfo &source, const QString &targetFold
         return;
     }
     // A move: the same file is there, so the source goes and the file counts as moved.
+    DoneObject gone{DoneObject::Kind::Gone, source.absoluteFilePath(), existing.absoluteFilePath()};
+    gone.stamp = stampOf(gone.path);
+    gone.fromStamp = stampOf(gone.from);
+    gone.files = 1;
     QString detail;
     if (m_fs->removeFile(source.absoluteFilePath(), &detail)) {
+        m_journal.append(gone);
         bump(&TransferShared::copiedFiles);
         recordFile(ResultGroup::SameRemoved, source.absoluteFilePath());
     } else {
@@ -780,6 +769,11 @@ void TransferWorker::copyFolder(const QFileInfo &source, const QString &targetFo
     const QFileInfoList children = childrenOf(source.absoluteFilePath());
     if (children.isEmpty()) // an empty folder is one object
         record(m_writeGroup, source.absoluteFilePath(), 0, 1);
+    DoneObject made{DoneObject::Kind::MadeFolder, QFileInfo(target).absoluteFilePath()};
+    if (mode != Mode::Copy)
+        made.from = source.absoluteFilePath();
+    made.folders = children.isEmpty() ? 1 : 0;
+    m_journal.append(made);
     const Index empty; // a new folder: everything inside is new
     for (const QFileInfo &child : children) {
         processItem(child, target, child.fileName(), mode, depth + 1, empty);
@@ -788,7 +782,7 @@ void TransferWorker::copyFolder(const QFileInfo &source, const QString &targetFo
     }
     m_fs->copyFolderMetadata(source.absoluteFilePath(), target);
     if (!m_cancelled && mode == Mode::CopyThenRemove)
-        m_emptied.append({source.absoluteFilePath(), targetFolder, mode});
+        m_emptied.append({source.absoluteFilePath(), targetFolder, mode, made.path});
 }
 
 void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFolder,
@@ -797,6 +791,7 @@ void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFold
     setCurrent(source.absoluteFilePath());
     const QString target = QDir(targetFolder).filePath(name);
     QString detail;
+    ReplacedFile replaced;
     bool ok = false;
     if (replace) {
         const QString temporary = QDir(targetFolder).filePath(
@@ -804,7 +799,7 @@ void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFold
                 .arg(name)
                 .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
         ok = m_fs->copySymbolicLink(source.absoluteFilePath(), temporary, &detail);
-        if (ok && m_volumes.trash && !m_fs->moveToTrash(target, &detail, nullptr)) {
+        if (ok && !putAway(target, &detail, replaced)) {
             removeQuietly(temporary);
             fail(source, targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
             addDone(1, 0);
@@ -831,10 +826,14 @@ void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFold
         ++m_shared->copiedFiles;
     }
     published(name, depth);
-    if (mode == Mode::CopyThenRemove && !m_fs->removeFile(source.absoluteFilePath(), &detail))
+    noteCopied(source, target, replaced);
+    if (mode == Mode::CopyThenRemove && !m_fs->removeFile(source.absoluteFilePath(), &detail)) {
         fail(source, targetFolder, TransferErrorKind::CannotRemoveSource, detail);
-    else
+    } else {
+        if (mode == Mode::CopyThenRemove)
+            m_journal.last().kind = DoneObject::Kind::Moved;
         recordFile(replace ? replacedGroup() : m_writeGroup, source.absoluteFilePath());
+    }
     addDone(1, 0);
 }
 
@@ -908,7 +907,8 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
     QString detail;
     // The replaced file goes to the Trash first, where the disk has one (section 8); else it
     // is replaced in one step.
-    if (replace && m_volumes.trash && !m_fs->moveToTrash(target, &detail, nullptr)) {
+    ReplacedFile replaced;
+    if (replace && !putAway(target, &detail, replaced)) {
         removeQuietly(temporary);
         fail(source, targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
         finish();
@@ -928,10 +928,14 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
         ++m_shared->copiedFiles;
     }
     published(name, depth);
-    if (mode == Mode::CopyThenRemove && !m_fs->removeFile(source.absoluteFilePath(), &detail))
+    noteCopied(source, target, replaced);
+    if (mode == Mode::CopyThenRemove && !m_fs->removeFile(source.absoluteFilePath(), &detail)) {
         fail(source, targetFolder, TransferErrorKind::CannotRemoveSource, detail);
-    else
+    } else {
+        if (mode == Mode::CopyThenRemove)
+            m_journal.last().kind = DoneObject::Kind::Moved;
         recordFile(replace ? replacedGroup() : m_writeGroup, source.absoluteFilePath());
+    }
     finish();
 }
 
@@ -1084,10 +1088,12 @@ void TransferWorker::settleOne(const Waiting &waiting, Keep keep)
             setCurrent(source.absoluteFilePath());
             const QString there = waiting.existing.absoluteFilePath();
             QString detail;
-            if (m_volumes.trash && !m_fs->moveToTrash(there, &detail, nullptr)) {
+            ReplacedFile replaced;
+            if (!putAway(there, &detail, replaced)) {
                 fail(source, waiting.targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
             } else if (m_volumes.trash ? m_fs->rename(source.absoluteFilePath(), there, &detail)
                                        : m_fs->replace(source.absoluteFilePath(), there, &detail)) {
+                noteMoved(source.absoluteFilePath(), there, 1, 0, replaced);
                 bump(&TransferShared::copiedFiles);
                 recordFile(replacedGroup(), source.absoluteFilePath());
                 published(existingName, waiting.depth);
@@ -1125,8 +1131,10 @@ void TransferWorker::writeSeparate(qsizetype index)
         // One rename of the whole folder; its objects were counted, so they count as moved.
         setCurrent(source.absoluteFilePath());
         QString detail;
-        if (m_fs->rename(source.absoluteFilePath(), QDir(item.targetFolder).filePath(name), &detail)) {
+        const QString target = QDir(item.targetFolder).filePath(name);
+        if (m_fs->rename(source.absoluteFilePath(), target, &detail)) {
             const Objects objects = m_itemObjects[index];
+            noteMoved(source.absoluteFilePath(), target, objects.files, objects.folders);
             const Counts totals = m_itemTotals[index];
             bump(&TransferShared::copiedFolders);
             record(ResultGroup::Separate, source.absoluteFilePath(), objects.files, objects.folders);
@@ -1163,8 +1171,48 @@ void TransferWorker::removeEmptiedFolders()
                  folder.mode == Mode::Rename ? TransferErrorKind::CannotRemoveMovedFolder
                                              : TransferErrorKind::CannotRemoveSource,
                  detail);
+            continue;
         }
+        DoneObject removed{DoneObject::Kind::RemovedFolder, folder.path, folder.made};
+        removed.folders = folder.empty ? 1 : 0;
+        m_journal.append(removed);
     }
+}
+
+void TransferWorker::noteMoved(const QString &source, const QString &target, qint64 files, qint64 folders,
+                               const ReplacedFile &replaced)
+{
+    DoneObject moved{DoneObject::Kind::Moved, QFileInfo(target).absoluteFilePath(), source};
+    moved.stamp = stampOf(moved.path);
+    moved.replaced = replaced;
+    moved.files = files;
+    moved.folders = folders;
+    m_journal.append(moved);
+}
+
+void TransferWorker::noteCopied(const QFileInfo &source, const QString &target, const ReplacedFile &replaced)
+{
+    DoneObject copied{DoneObject::Kind::Appeared, QFileInfo(target).absoluteFilePath(), source.absoluteFilePath()};
+    copied.stamp = stampOf(copied.path);
+    copied.fromStamp = stampOf(copied.from);
+    copied.replaced = replaced;
+    copied.files = 1;
+    m_journal.append(copied);
+}
+
+bool TransferWorker::putAway(const QString &target, QString *detail, ReplacedFile &replaced)
+{
+    using Replaced = DoneObject::Replaced;
+    if (!m_volumes.trash) { // it is replaced in one step, for good
+        replaced = std::make_shared<Replaced>(Replaced{Replaced::State::Lost});
+        return true;
+    }
+    const ObjectStamp stamp = stampOf(target);
+    QString where;
+    if (!m_fs->moveToTrash(target, detail, &where))
+        return false;
+    replaced = std::make_shared<Replaced>(Replaced{Replaced::State::InTrash, where, stamp});
+    return true;
 }
 
 void TransferWorker::record(ResultGroup group, const QString &path, qint64 files, qint64 folders)

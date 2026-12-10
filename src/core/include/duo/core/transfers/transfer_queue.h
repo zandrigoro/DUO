@@ -36,7 +36,8 @@ PaneTransfer paneTransfer(TransferKind kind, const QString &from, const QString 
 // A task answered or resumed goes on at once. But two tasks whose folders overlap (the same
 // target, one target inside the other, or one's source in or around the other's target)
 // never run at the same time: the later one stays queued until the other ends (020-fix-7).
-// A Delete never overtakes an earlier task with the same objects, nor is it overtaken (task 022).
+// A Delete never overtakes an earlier task with the same objects, nor is it overtaken (task 022);
+// an undo or redo likewise, with the folders of its step (task 025).
 //
 // Before anything is written the task classifies every object against the target
 // (docs/design/transfer-conflicts.md): new ones are written, the same file is left alone (a
@@ -85,6 +86,10 @@ public:
     // good (task 022). A disk without a Trash needs forGood = true, after the user said so:
     // otherwise its objects stay and fail with NoTrash. Returns 0 as add() does.
     quint64 addDelete(const QStringList &sources, bool forGood);
+
+    // A new task: does the reverse of `step` (Undo), or of what its undo did (Redo). `forGood`: the
+    // user agreed that copies on a disk without a Trash are deleted for good (task 025).
+    quint64 addStep(const ActionStep &step, bool redo, bool forGood);
 
     // All tasks in list order: running and queued in their order, finished ones too (at most
     // kKeptFinished that failed and as many others; the oldest goes first).

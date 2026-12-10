@@ -104,6 +104,9 @@ public:
     // disk; never deletes it for good instead. `where`: the path it has there, or empty when
     // the system does not tell.
     virtual bool moveToTrash(const QString &path, QString *detail, QString *where) = 0;
+    // Moves what moveToTrash() put at `where` out of the Trash to the free path `to` (its folder
+    // exists, on the same disk); never replaces. The Trash no longer lists it.
+    virtual bool restoreFromTrash(const QString &where, const QString &to, QString *detail) = 0;
     // `path` itself (not what is inside) may be moved or deleted now. False: `detail` says why
     // (open in another program, no access). Changes nothing.
     virtual bool canRemove(const QString &path, QString *detail) = 0;
@@ -142,6 +145,7 @@ public:
     bool removeFolder(const QString &path, QString *detail) override;
     bool hasTrash(const QString &folder) override;
     bool moveToTrash(const QString &path, QString *detail, QString *where) override;
+    bool restoreFromTrash(const QString &where, const QString &to, QString *detail) override;
     bool canRemove(const QString &path, QString *detail) override;
     NameRules nameRules(const QString &folder) override;
     bool isRemovable(const QString &folder) override;

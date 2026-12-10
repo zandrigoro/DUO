@@ -39,6 +39,7 @@ FileActions::FileActions(std::shared_ptr<platform::TransferFileSystem> fs, Trans
     , m_fs(std::move(fs))
     , m_queue(queue)
     , m_state(state)
+    , m_history(m_fs, queue)
 {
     connect(&m_queue, &TransferQueue::taskStarting, this, &FileActions::onTaskStarting);
     connect(&m_queue, &TransferQueue::taskFinished, this, &FileActions::onTaskFinished);
@@ -94,6 +95,23 @@ quint64 FileActions::startDelete(const DeleteRequest &request, bool doNotAskAgai
     return m_queue.addDelete(request.paths, request.forGood);
 }
 
+DeleteRequest FileActions::questionFor(const StepRequest &request)
+{
+    DeleteRequest question;
+    question.paths = request.forGood;
+    question.files = request.files;
+    question.folders = request.folders;
+    if (question.paths.size() == 1 && isRealFolder(QFileInfo(question.paths.first()))) { // named itself
+        question.files = 0;
+        question.folders = 1;
+    }
+    question.forGood = true;
+    question.hasTrash = false;
+    question.ask = request.asks();
+    question.mayStopAsking = false; // Ctrl+Z never deletes for good by itself
+    return question;
+}
+
 NameCheck FileActions::checkName(const QString &path, const QString &newName)
 {
     const QFileInfo info(path);
@@ -121,7 +139,7 @@ NameCheck FileActions::checkNewName(const QString &folder, const QString &name) 
     return existsAt(QDir(folder).filePath(name)) ? NameCheck{NameProblem::Taken} : NameCheck{};
 }
 
-FileActionResult FileActions::rename(const QString &path, const QString &newName)
+FileActionResult FileActions::rename(const QString &path, const QString &newName, bool newFolder)
 {
     FileActionResult result;
     const QFileInfo info(path);
@@ -152,25 +170,40 @@ FileActionResult FileActions::rename(const QString &path, const QString &newName
     }
     if (result.ok) {
         result.path = to;
-        for (const Pane &pane : std::as_const(m_panes)) {
-            if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), folder))
-                pane.list->itemRenamed(info.fileName(), newName);
+        followRename(from, to, isFolder);
+        if (!newFolder || !m_history.nameNewFolder(from, to)) {
+            DoneObject renamed{DoneObject::Kind::Moved, to, from, stampOf(to)};
+            ++(renamed.stamp.kind == ObjectStamp::Kind::Folder ? renamed.folders : renamed.files);
+            m_history.add({.kind = ActionKind::Rename,
+                           .name = info.fileName(),
+                           .newName = newName,
+                           .sourceFolder = folder,
+                           .targetFolder = folder,
+                           .objects = {renamed}});
         }
-        if (isFolder) {
-            // The lists and trees first: when the tabs follow, they find nothing to move to.
-            for (const Pane &pane : std::as_const(m_panes)) {
-                if (pane.list)
-                    pane.list->folderRenamed(from, to);
-                if (pane.tree)
-                    pane.tree->model()->renameFolder(from, to);
-            }
-            m_state.renameFolder(from, to);
-        }
-        addRecord({FileActionRecord::Kind::Rename, {{from, to, isRealFolder(QFileInfo(to))}}});
     }
     if (isFolder)
         hold();
     return result;
+}
+
+void FileActions::followRename(const QString &from, const QString &to, bool isFolder)
+{
+    const QFileInfo before(from);
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), before.absolutePath()))
+            pane.list->itemRenamed(before.fileName(), QFileInfo(to).fileName());
+    }
+    if (!isFolder)
+        return;
+    // The lists and trees first: when the tabs follow, they find nothing to move to.
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (pane.list)
+            pane.list->folderRenamed(from, to);
+        if (pane.tree)
+            pane.tree->model()->renameFolder(from, to);
+    }
+    m_state.renameFolder(from, to);
 }
 
 FileActionResult FileActions::createFolder(const QString &folder, const QString &baseName)
@@ -196,50 +229,72 @@ FileActionResult FileActions::createFolder(const QString &folder, const QString 
         if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), folder))
             pane.list->refreshAfterChange();
     }
-    addRecord({FileActionRecord::Kind::NewFolder, {{{}, result.path, true}}});
+    DoneObject made{DoneObject::Kind::MadeFolder, QFileInfo(result.path).absoluteFilePath()};
+    made.folders = 1;
+    m_history.add({.kind = ActionKind::NewFolder,
+                   .name = QFileInfo(result.path).fileName(),
+                   .sourceFolder = folder,
+                   .targetFolder = folder,
+                   .objects = {made}});
     return result;
 }
 
 void FileActions::onTaskStarting(quint64 id)
 {
     const std::optional<TransferTaskInfo> task = m_queue.task(id);
-    if (!task || task->kind != TransferKind::Delete)
+    if (!task || (task->kind != TransferKind::Delete && !task->takesStep()))
         return;
-    QStringList &paths = m_deleting[id];
+    QStringList &paths = m_held[id];
     for (const TransferItem &item : task->items)
         paths.append(item.source);
+    // Of a step: the folders chosen then, not all that is inside them.
+    const TargetComparer &comparer = TargetComparer::standard();
+    for (const DoneObject &object : task->step.objects) {
+        const bool folder = object.stamp.kind != ObjectStamp::Kind::File;
+        const QString parent = folder ? QFileInfo(object.path).absolutePath() : QString();
+        if (folder && (comparer.pathsEqual(parent, task->step.targetFolder)
+                       || comparer.pathsEqual(parent, task->step.sourceFolder)))
+            paths.append(object.path);
+    }
     hold();
 }
 
 void FileActions::onTaskFinished(quint64 id)
 {
-    if (m_deleting.remove(id) == 0)
-        return; // not a Delete, or it never started
-    hold();
+    if (m_held.remove(id) == 0)
+        return; // another kind, or it never started
     const std::optional<TransferTaskInfo> task = m_queue.task(id);
-    if (!task)
-        return;
-    for (const Pane &pane : std::as_const(m_panes)) {
-        if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), task->targetFolder))
-            pane.list->refreshAfterChange();
+    if (task && task->takesStep() && task->step.kind == ActionKind::Rename && !task->journal.isEmpty()) {
+        // Before the panes look again, or they would leave a folder that is only renamed.
+        const DoneObject &renamed = task->journal.first();
+        const QFileInfo info(renamed.path);
+        followRename(renamed.from, renamed.path, info.isDir() && !info.isShortcut());
     }
-    if (!task->deleted.isEmpty())
-        addRecord({FileActionRecord::Kind::Delete, task->deleted, task->forGood});
+    hold();
+    if (task)
+        refreshPanes(*task);
 }
 
-void FileActions::addRecord(FileActionRecord record)
+void FileActions::refreshPanes(const TransferTaskInfo &task)
 {
-    m_records.append(std::move(record));
-    if (m_records.size() > kMaxRecords)
-        m_records.removeFirst();
-    emit recordAdded();
+    const TargetComparer &comparer = TargetComparer::standard();
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (!pane.list)
+            continue;
+        const QString shown = pane.list->folderPath();
+        if (comparer.pathsEqual(shown, task.targetFolder)
+            || (task.takesStep()
+                && (comparer.pathsEqual(shown, task.step.sourceFolder)
+                    || comparer.pathsEqual(shown, task.step.targetFolder))))
+            pane.list->refreshAfterChange();
+    }
 }
 
 void FileActions::hold(const QStringList &extra)
 {
     QStringList paths = extra;
-    for (const QStringList &deleting : std::as_const(m_deleting))
-        paths.append(deleting);
+    for (const QStringList &held : std::as_const(m_held))
+        paths.append(held);
     for (const Pane &pane : std::as_const(m_panes)) {
         if (pane.list)
             pane.list->setHeldFolders(paths);

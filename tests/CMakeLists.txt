@@ -30,6 +30,7 @@ duo_add_test(tst_state)
 duo_add_test(tst_history)
 duo_add_test(tst_transfers)
 duo_add_test(tst_file_actions)
+duo_add_test(tst_undo)
 duo_add_test(tst_selection)
 
 # The mouse and the keys of the selection in the two real views (task 023). The only test with
