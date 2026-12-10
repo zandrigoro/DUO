@@ -1,6 +1,7 @@
 #include "transfer_probe.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -50,6 +51,7 @@
 #include "transfer_texts.h"
 #include "transfer_windows.h"
 #include "transfers_panel.h"
+#include "view_mode_button.h"
 
 namespace duo::app {
 
@@ -282,6 +284,12 @@ private:
         }
         if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("undo")) {
             undoScenes();
+            m_queue.cancelAllAndWait();
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
+        if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("clipboard")) {
+            clipboardScenes();
             m_queue.cancelAllAndWait();
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
             return;
@@ -1515,7 +1523,7 @@ private:
     void checkMenu(const QString &name, const char *undo, const char *redo)
     {
         QStringList texts;
-        for (const QAction *action : m_window.mainMenu()->actions())
+        for (const QAction *action : m_window.mainMenu()->actions().first(2))
             texts << action->text().section(QLatin1Char('\t'), 0, 0) + (action->isEnabled() ? QString() : QStringLiteral(" (off)"));
         check(name + QStringLiteral(": the menu"),
               texts == QStringList{QString::fromUtf8(undo), QString::fromUtf8(redo)}, texts.join(QStringLiteral(" | ")));
@@ -1678,6 +1686,193 @@ private:
         waitForText("Скасовано: скопіювати 2 файли");
         check(QStringLiteral("no Trash, agreed: the copies are gone"), files(path("u/no-trash")) == 0,
               message()->shownText());
+    }
+
+    // ---- Task 026
+
+    PaneWidget *right() const { return m_window.pane(core::PaneSide::Right); }
+    void ctrl(PaneWidget *in, int key, Qt::KeyboardModifiers more = Qt::NoModifier)
+    {
+        in->currentView()->setFocus();
+        m_state.setActivePane(in == left() ? core::PaneSide::Left : core::PaneSide::Right);
+        sendKey(in->currentView(), key, Qt::ControlModifier | more);
+        wait(200);
+    }
+    static QString cutNames(const PaneWidget *in)
+    {
+        const auto *model = static_cast<const core::FileListModel *>(in->currentView()->model());
+        QStringList names;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            if (model->isRowCut(row))
+                names << model->itemAt(row).name;
+        }
+        return names.join(QLatin1Char(' '));
+    }
+    void selectPhotos(const QStringList &names)
+    {
+        left()->selectNamesWhenShown(names);
+        waitFor([this, names] { return left()->selectedNames() == names; });
+    }
+    QAction *menuItem(const QString &text) const
+    {
+        for (QAction *action : m_window.mainMenu()->actions()) {
+            if (action->text().section(QLatin1Char('\t'), 0, 0) == text)
+                return action;
+        }
+        return nullptr;
+    }
+
+    void clipboardScenes()
+    {
+        const QClipboard *clipboard = QGuiApplication::clipboard();
+        for (const char *name : {"c/Фото/1.jpg", "c/Фото/2.jpg", "c/Фото/3.jpg"})
+            writeTimed(path(name), 1000, newer());
+        QDir().mkpath(path("c/Архів"));
+        showPanes(path("c/Фото"), path("c/Архів"));
+        const QStringList one{QStringLiteral("1.jpg")};
+        const QStringList two{QStringLiteral("1.jpg"), QStringLiteral("2.jpg")};
+
+        // No files on the clipboard.
+        QGuiApplication::clipboard()->setText(QStringLiteral("text"));
+        ctrl(right(), Qt::Key_V);
+        expectText(QStringLiteral("1-no-files"), "У буфері обміну немає файлів");
+        shoot(QStringLiteral("1-no-files"));
+        shootMenu(QStringLiteral("menu-no-files"));
+        const QAction *paste = menuItem(QStringLiteral("Вставити"));
+        check(QStringLiteral("no files: “Вставити” is off and says why"),
+              paste && !paste->isEnabled() && paste->toolTip() == QStringLiteral("У буфері обміну немає файлів"));
+
+        // Ctrl+C, Ctrl+V into the other pane, Ctrl+Z.
+        selectPhotos(two);
+        ctrl(left(), Qt::Key_C);
+        check(QStringLiteral("Ctrl+C: two files on the clipboard, nothing faded"),
+              clipboard->mimeData()->urls().size() == 2 && cutNames(left()).isEmpty());
+        shootMenu(QStringLiteral("menu-files"));
+        check(QStringLiteral("files: “Вставити” is on"), paste && paste->isEnabled());
+        if (const QAction *as = menuItem(QStringLiteral("Копіювати як…"))) {
+            as->menu()->popup(m_window.mapToGlobal(QPoint(60, 100)));
+            wait(300);
+            shootWindow(QStringLiteral("menu-copy-as"), as->menu());
+            as->menu()->close();
+            wait(100);
+        }
+        ctrl(right(), Qt::Key_V);
+        waitForText("Скопійовано 2 файли з «Фото» у «Архів»");
+        expectText(QStringLiteral("2-pasted"), "Скопійовано 2 файли з «Фото» у «Архів»");
+        check(QStringLiteral("Ctrl+V: the copies are there, the originals stay"),
+              files(path("c/Архів")) == 2 && files(path("c/Фото")) == 3);
+        shoot(QStringLiteral("2-pasted"));
+        sendKey(right()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        waitForText("Скасовано: скопіювати 2 файли");
+        check(QStringLiteral("Ctrl+Z: the copies are gone"), files(path("c/Архів")) == 0, message()->shownText());
+
+        // Ctrl+X: faded in both views; Esc; the same folder; another content; then the move.
+        selectPhotos(two);
+        ctrl(left(), Qt::Key_X);
+        check(QStringLiteral("Ctrl+X: faded, nothing moved"),
+              cutNames(left()) == two.join(QLatin1Char(' ')) && files(path("c/Фото")) == 3, cutNames(left()));
+        selectPhotos({QStringLiteral("3.jpg")});
+        shoot(QStringLiteral("3-cut"));
+        sendClick(left()->viewModeButton());
+        wait(400);
+        shoot(QStringLiteral("4-cut-icons"));
+        sendClick(left()->viewModeButton());
+        wait(400);
+        sendKey(right()->currentView(), Qt::Key_Escape);
+        check(QStringLiteral("Esc in the other pane: still cut"), !cutNames(left()).isEmpty());
+        sendKey(left()->currentView(), Qt::Key_Escape);
+        wait(200);
+        check(QStringLiteral("Esc: no longer cut, no files on the clipboard"),
+              cutNames(left()).isEmpty() && clipboard->mimeData()->urls().isEmpty());
+        selectPhotos(two);
+        ctrl(left(), Qt::Key_X);
+        ctrl(left(), Qt::Key_V);
+        expectText(QStringLiteral("5-cut-same-folder"), "Не переміщено: файли вже в цій папці");
+        shoot(QStringLiteral("5-cut-same-folder"));
+        QGuiApplication::clipboard()->setText(QStringLiteral("text"));
+        wait(300);
+        check(QStringLiteral("other text on the clipboard: no longer cut"), cutNames(left()).isEmpty());
+        ctrl(left(), Qt::Key_X);
+        ctrl(right(), Qt::Key_V);
+        waitForText("Переміщено 2 файли з «Фото» у «Архів»");
+        expectText(QStringLiteral("6-moved"), "Переміщено 2 файли з «Фото» у «Архів»");
+        check(QStringLiteral("Ctrl+X, Ctrl+V: moved, no files on the clipboard"),
+              files(path("c/Архів")) == 2 && files(path("c/Фото")) == 1 && clipboard->mimeData()->urls().isEmpty());
+        shoot(QStringLiteral("6-moved"));
+        sendKey(right()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        waitForText("Скасовано: перемістити 2 файли");
+        check(QStringLiteral("Ctrl+Z: they are back"), files(path("c/Фото")) == 3, message()->shownText());
+        reset();
+
+        // Into the same folder: the box for one, numbers for several.
+        selectPhotos(one);
+        ctrl(left(), Qt::Key_C);
+        ctrl(left(), Qt::Key_V);
+        CopyNameBox *box = left()->copyNameBox();
+        check(QStringLiteral("one file beside itself: the box"),
+              box && box->edit()->text() == QStringLiteral("1 (2).jpg"));
+        shoot(QStringLiteral("7-beside"));
+        if (box)
+            sendKey(box->edit(), Qt::Key_Return);
+        waitFor([this] { return QFile::exists(path("c/Фото/1 (2).jpg")) && !m_queue.hasActiveTasks(); });
+        check(QStringLiteral("one file beside itself: copied"), files(path("c/Фото")) == 4);
+        selectPhotos({QStringLiteral("2.jpg"), QStringLiteral("3.jpg")});
+        ctrl(left(), Qt::Key_C);
+        ctrl(left(), Qt::Key_V);
+        waitFor([this] { return QFile::exists(path("c/Фото/3 (2).jpg")) && !m_queue.hasActiveTasks(); });
+        check(QStringLiteral("several beside themselves: numbered without asking"),
+              !left()->copyNameBox() && files(path("c/Фото")) == 6);
+        reset();
+
+        // A name that is taken: the usual card.
+        writeTimed(path("c/Архів/1.jpg"), 2000, older());
+        selectPhotos(one);
+        ctrl(left(), Qt::Key_C);
+        ctrl(right(), Qt::Key_V);
+        waitFor([this] { return message()->status().state == State::Waiting; });
+        check(QStringLiteral("a taken name: the card"), panel()->isVisible() && panel()->hasQuestion());
+        shoot(QStringLiteral("8-conflict"));
+        m_queue.cancelAll();
+        waitFor([this] { return !m_queue.hasActiveTasks(); });
+        reset();
+
+        // Text.
+        const QString native = QDir::toNativeSeparators(path("c/Фото/1.jpg"));
+        selectPhotos(one);
+        ctrl(left(), Qt::Key_C, Qt::ShiftModifier);
+        check(QStringLiteral("Ctrl+Shift+C: the full path"),
+              clipboard->text() == native && message()->shownText() == QStringLiteral("Скопійовано шлях: ") + native,
+              message()->shownText());
+        shoot(QStringLiteral("9-path"));
+        m_window.copyAs(core::CopyAs::QuotedPath);
+        check(QStringLiteral("the path in quotes"), clipboard->text() == QLatin1Char('"') + native + QLatin1Char('"'),
+              clipboard->text());
+        selectPhotos(two);
+        m_window.copyAs(core::CopyAs::Name);
+        check(QStringLiteral("the names"), clipboard->text() == QStringLiteral("1.jpg\n2.jpg"));
+        expectText(QStringLiteral("names"), "Скопійовано імена: 2");
+        ctrl(left(), Qt::Key_C, Qt::ShiftModifier);
+        expectText(QStringLiteral("10-paths"), "Скопійовано шляхи: 2");
+        shoot(QStringLiteral("10-paths"));
+
+        // In the rename editor the keys are its own.
+        selectPhotos(one);
+        left()->currentView()->setFocus();
+        sendKey(left()->currentView(), Qt::Key_F2);
+        wait(200);
+        RenameEditor *editor = left()->renameEditor();
+        check(QStringLiteral("the rename editor is open"), editor != nullptr);
+        if (editor) {
+            editor->selectAll();
+            sendKey(editor, Qt::Key_C, Qt::ControlModifier);
+            const bool copied = clipboard->text() == QStringLiteral("1.jpg") && clipboard->mimeData()->urls().isEmpty();
+            sendKey(editor, Qt::Key_X, Qt::ControlModifier);
+            const bool cut = editor->text().isEmpty() && cutNames(left()).isEmpty();
+            sendKey(editor, Qt::Key_V, Qt::ControlModifier);
+            check(QStringLiteral("in the editor: its own copy, cut and paste"),
+                  copied && cut && editor->text() == QStringLiteral("1.jpg"), editor->text());
+            sendKey(editor, Qt::Key_Escape);
+        }
     }
 
     // ---- The steps

@@ -45,6 +45,10 @@ class MainWindow;
 // delete and a rename, the links of the status bar, the menu, the question without a Trash, and
 // the keys in a text field (the interface in Ukrainian).
 //
+// DUO_TRANSFER_SHOTS_SCENES=clipboard runs those of task 026: Ctrl+C, Ctrl+X and Ctrl+V between the
+// panes and in one folder, the faded items, Ctrl+Shift+C, the menu, and the keys in a text field
+// (the interface in Ukrainian). It uses the real clipboard: what was on it is lost.
+//
 // DUO_TRANSFER_LIST_PROBE=<log file>: the conflict list with 100,000 files, scrolled for five
 // seconds by the wheel's step and for five from end to end; writes the frame times.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
