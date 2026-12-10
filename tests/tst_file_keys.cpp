@@ -1,5 +1,5 @@
-// Tasks 022, 023, 025: the keys of delete, rename, new folder, the selection, undo and redo, also in the
-// Ukrainian layout.
+// Tasks 022, 023, 025, 026: the keys of delete, rename, new folder, the selection, undo, redo and the
+// clipboard, also in the Ukrainian layout.
 
 #include <QKeyEvent>
 #include <QTest>
@@ -119,6 +119,40 @@ private slots:
             QVERIFY(!navigationActionFor(event));
             QVERIFY(!fileActionFor(event));
             QVERIFY(!selectionActionFor(event));
+        }
+    }
+
+    void clipboardKeys()
+    {
+        const PhysicalKey c{0x43, 0x08, 54};
+        const PhysicalKey x{0x58, 0x07, 53};
+        const PhysicalKey v{0x56, 0x09, 55};
+        const Qt::KeyboardModifiers ctrl = Qt::ControlModifier;
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+        QCOMPARE(clipboardActionFor(press(Qt::Key_C, ctrl, c)), ClipboardAction::Copy);
+        QCOMPARE(clipboardActionFor(press(Qt::Key_X, ctrl, x)), ClipboardAction::Cut);
+        QCOMPARE(clipboardActionFor(press(Qt::Key_V, ctrl, v)), ClipboardAction::Paste);
+        QCOMPARE(clipboardActionFor(press(Qt::Key_C, ctrlShift, c)), ClipboardAction::CopyPath);
+        // The Ukrainian layout: the keys type "с", "ч" and "м".
+        QCOMPARE(clipboardActionFor(press(0x0421, ctrl, c)), ClipboardAction::Copy);
+        QCOMPARE(clipboardActionFor(press(0x0427, ctrl, x)), ClipboardAction::Cut);
+        QCOMPARE(clipboardActionFor(press(0x041C, ctrl, v)), ClipboardAction::Paste);
+        QCOMPARE(clipboardActionFor(press(0x0421, ctrlShift, c)), ClipboardAction::CopyPath);
+        // Typed as text, and other keys.
+        QVERIFY(!clipboardActionFor(press(Qt::Key_C, Qt::NoModifier, c, QStringLiteral("c"))));
+        QVERIFY(!clipboardActionFor(press(0x0421, Qt::NoModifier, c, QStringLiteral("с"))));
+        QVERIFY(!clipboardActionFor(press(Qt::Key_V, ctrlShift, v)));
+        QVERIFY(!clipboardActionFor(press(Qt::Key_Z, ctrl, kZ)));
+        for (const ClipboardKeyBinding &binding : clipboardKeyBindings()) {
+            const QKeyEvent event = press(binding.key, binding.modifiers, binding.physical);
+            QCOMPARE(clipboardActionFor(event), binding.action);
+            QVERIFY(!clipboardShortcutText(binding.action).isEmpty());
+            QVERIFY(!tabActionFor(event));
+            QVERIFY(!transferActionFor(event));
+            QVERIFY(!navigationActionFor(event));
+            QVERIFY(!fileActionFor(event));
+            QVERIFY(!selectionActionFor(event));
+            QVERIFY(!historyActionFor(event));
         }
     }
 

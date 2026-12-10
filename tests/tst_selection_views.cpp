@@ -1,7 +1,8 @@
-// Task 023: the mouse and the keys of the selection in the two real views, the table and the
-// icons, without a screen (Qt's "offscreen" platform).
+// Tasks 023 and 026: the mouse and the keys of the selection, and the look of cut items, in the two
+// real views, the table and the icons, without a screen (Qt's "offscreen" platform).
 
 #include <QApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QHeaderView>
@@ -13,14 +14,17 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <cstdlib>
 #include <memory>
 
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/transfers/transfer_queue.h"
 #include "file_list_view.h"
 #include "icon_list_view.h"
+#include "qt_clipboard.h"
 #include "test_support.h"
 
 using namespace duo::core;
@@ -494,6 +498,65 @@ private slots:
         QVERIFY(picture(2) != plain);
         s.key(Qt::Key_Escape);
         QCOMPARE(picture(2), plain);
+    }
+
+    // Cut items are half faded, until they are pasted, Esc, or another content of the clipboard
+    // (here the one of the "offscreen" platform, with Qt's real signal).
+    void cutLook_data() { bothViews(); }
+    void cutLook()
+    {
+        SHOW(s);
+        QtClipboard system;
+        TransferQueue queue;
+        FileClipboard clipboard(system, queue);
+        clipboard.addPane(&s.list);
+        connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &clipboard, &FileClipboard::followClipboard);
+        s.view()->setCurrentIndex(s.list.model()->index(5, 0));
+        const auto picture = [&s](int row) {
+            QCoreApplication::processEvents();
+            return s.view()->viewport()->grab(s.view()->visualRect(s.list.model()->index(row, 0))).toImage();
+        };
+        const QImage plain = picture(2);
+        const QImage other = picture(3);
+        const QStringList names{s.list.model()->itemAt(2).name};
+        const auto cut = [&] { return clipboard.putFiles(m_dir.path(), names, true); };
+
+        QVERIFY(cut());
+        const QImage faded = picture(2);
+        QCOMPARE(picture(3), other);
+        // Every pixel is half way to the background.
+        const QColor ground = s.view()->viewport()->palette().color(s.view()->viewport()->backgroundRole());
+        int changed = 0;
+        for (int y = 0; y < plain.height(); ++y) {
+            for (int x = 0; x < plain.width(); ++x) {
+                const QColor before = plain.pixelColor(x, y);
+                const QColor now = faded.pixelColor(x, y);
+                QVERIFY(std::abs(now.red() - (before.red() + ground.red()) / 2) <= 3);
+                QVERIFY(std::abs(now.blue() - (before.blue() + ground.blue()) / 2) <= 3);
+                changed += now != before;
+            }
+        }
+        QVERIFY(changed > 20);
+
+        clipboard.cancelCut(m_dir.path()); // what Esc does
+        QCOMPARE(picture(2), plain);
+        QVERIFY(cut());
+        QCOMPARE(picture(2), faded);
+        QGuiApplication::clipboard()->setText(QStringLiteral("text"));
+        QCOMPARE(picture(2), plain);
+        // Selected and with the keyboard on it: drawn without the cache, faded too.
+        s.click(2);
+        const QImage selected = picture(2);
+        QVERIFY(cut());
+        QVERIFY(picture(2) != selected);
+
+        QTemporaryDir target;
+        QCOMPARE(clipboard.paste(target.path()).state, PasteResult::State::Started);
+        QVERIFY(!s.list.model()->isRowCut(2));
+        QTRY_VERIFY_WITH_TIMEOUT(!queue.hasActiveTasks(), kWaitMs);
+        const QString moved = QDir(target.path()).filePath(names.first());
+        QVERIFY(QFile::exists(moved));
+        QVERIFY(QFile::rename(moved, QDir(m_dir.path()).filePath(names.first()))); // for the next test
     }
 
     // A sort, a refresh and the other view keep the selection, and the view shows it.
