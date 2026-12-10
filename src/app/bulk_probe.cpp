@@ -179,29 +179,29 @@ private:
         measure(QStringLiteral("F5, all refused"), [this] { m_window.runTransfer(TransferAction::CopyToOtherPane); });
         copiesFail = false;
         measure(QStringLiteral("Retry"), [this] { m_queue.retryFailed(m_queue.tasks().constLast().id); });
-        show("copied", "dropped", 0);
+        show("copied", "dropped", files);
         QList<QUrl> urls;
         for (const QString &name : QDir(path("copied")).entryList(QDir::Files))
             urls << QUrl::fromLocalFile(path("copied") + QLatin1Char('/') + name);
         const std::unique_ptr<QMimeData> dragged = fromOther(urls);
-        measure(QStringLiteral("Drop from another program"), [this, &dragged] { drop(*dragged); });
-        QTimer::singleShot(200, qApp, &QCoreApplication::quit);
-    }
-
-    // Into the right pane, as Qt gives a drag of another program: in, a move, the drop.
-    void drop(const QMimeData &data)
-    {
+        // The drag comes in long before the drop: it is timed on its own.
         QWidget *viewport = m_window.pane(core::PaneSide::Right)->currentView()->viewport();
         const QPointF at(viewport->width() / 2.0, viewport->height() - 5.0);
         const Qt::DropActions offered = Qt::DropActions(Qt::CopyAction) | Qt::MoveAction;
-        QDragEnterEvent enter(at, offered, &data, Qt::LeftButton, Qt::ControlModifier);
+        QElapsedTimer in;
+        in.start();
+        QDragEnterEvent enter(at, offered, dragged.get(), Qt::LeftButton, Qt::ControlModifier);
         QCoreApplication::sendEvent(viewport, &enter);
-        QDragMoveEvent move(at, offered, &data, Qt::LeftButton, Qt::ControlModifier);
+        QDragMoveEvent move(at, offered, dragged.get(), Qt::LeftButton, Qt::ControlModifier);
         QCoreApplication::sendEvent(viewport, &move);
-        QDropEvent drop(at, offered, &data, Qt::NoButton, Qt::ControlModifier);
-        QCoreApplication::sendEvent(viewport, &drop);
-        if (!drop.isAccepted())
-            log(QStringLiteral("the drop was refused"));
+        log(QStringLiteral("Drag of another program comes in: %1 ms").arg(in.elapsed()));
+        if (!move.isAccepted())
+            log(QStringLiteral("the drag was refused"));
+        measure(QStringLiteral("Drop from another program"), [&] {
+            QDropEvent drop(at, offered, dragged.get(), Qt::NoButton, Qt::ControlModifier);
+            QCoreApplication::sendEvent(viewport, &drop);
+        });
+        QTimer::singleShot(200, qApp, &QCoreApplication::quit);
     }
 
     static QString path(const char *name) { return dataFolder() + QLatin1Char('/') + QLatin1String(name); }

@@ -6,6 +6,8 @@
 #include <QUrl>
 #include <QtEndian>
 
+#include <vector>
+
 namespace duo::core::platform {
 
 namespace {
@@ -59,36 +61,65 @@ QList<QUrl> urlsOf(const QMimeData &data, PlatformOs os)
 }
 
 // Takes the paths one by one: clean, each once, no drives.
-struct Reader
+class Reader
 {
-    ClipboardFiles files;
-    QSet<QString> seen;
-    QString folder; // of the last path that was taken, with "/" at the end
-
+public:
     void reserve(qsizetype count)
     {
-        seen.reserve(count);
         files.paths.reserve(count);
+        grow(count);
     }
 
     void add(QString path)
     {
         // Most are files of one folder: then only the name is new (100,000 of them, task 029).
         const QStringView name = QStringView(path).sliced(path.lastIndexOf(QLatin1Char('/')) + 1);
-        const bool sameFolder = !folder.isEmpty() && path.size() == folder.size() + name.size()
-                                && path.startsWith(folder);
+        const bool sameFolder = !m_folder.isEmpty() && path.size() == m_folder.size() + name.size()
+                                && path.startsWith(m_folder);
         if (!sameFolder || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) {
             path = QDir::cleanPath(path); // Finder ends a folder with "/"
             // A drive or the root has no name to copy it under.
             if (!QDir::isAbsolutePath(path) || QFileInfo(path).fileName().isEmpty())
                 return;
-            folder = path.left(path.lastIndexOf(QLatin1Char('/')) + 1);
+            m_folder = path.left(path.lastIndexOf(QLatin1Char('/')) + 1);
         }
-        const qsizetype known = seen.size();
-        seen.insert(path);
-        if (seen.size() > known)
-            files.paths << path;
+        if (2 * (files.paths.size() + 1) > qsizetype(m_slots.size()))
+            grow(2 * files.paths.size() + 1);
+        if (qsizetype *slot = slotOf(path); *slot == 0) {
+            files.paths << std::move(path);
+            *slot = files.paths.size();
+        }
     }
+
+    ClipboardFiles files;
+
+private:
+    // Each path once, without a set of strings: the slots keep where a path is in the list, plus 1
+    // (task 031: 100,000 names of another program, read on the window's thread).
+    qsizetype *slotOf(const QString &path)
+    {
+        const size_t mask = m_slots.size() - 1;
+        for (size_t at = qHash(path) & mask;; at = (at + 1) & mask) {
+            qsizetype &slot = m_slots[at];
+            if (slot == 0 || files.paths.at(slot - 1) == path)
+                return &slot;
+        }
+    }
+
+    void grow(qsizetype count)
+    {
+        size_t size = 16;
+        while (size < size_t(2 * count))
+            size *= 2;
+        if (size <= m_slots.size())
+            return;
+        m_slots.assign(size, 0);
+        for (qsizetype i = 0; i < files.paths.size(); ++i)
+            *slotOf(files.paths.at(i)) = i + 1;
+    }
+
+    std::vector<qsizetype> m_slots;
+    QString m_folder; // of the last path that was taken, with "/" at the end
 };
 
 // A DROPFILES block: where the names begin (DWORD), a point, a flag, whether they are UTF-16 (DWORD);
@@ -104,8 +135,15 @@ bool readWindowsList(const QByteArray &block, Reader &reader)
         return false;
     QString names((block.size() - begin) / 2, Qt::Uninitialized);
     qFromLittleEndian<char16_t>(block.constData() + begin, names.size(), names.data());
-    names.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    reader.reserve(names.count(QChar(u'\0')));
+    // Plain loops over the letters, not replace() and count(): 100,000 long paths (task 031).
+    char16_t *letters = reinterpret_cast<char16_t *>(names.data());
+    const qsizetype size = names.size();
+    for (qsizetype i = 0; i < size; ++i)
+        letters[i] = letters[i] == u'\\' ? u'/' : letters[i];
+    qsizetype zeros = 0;
+    for (qsizetype i = 0; i < size; ++i)
+        zeros += letters[i] == 0;
+    reader.reserve(zeros);
     for (qsizetype at = 0; at < names.size();) {
         const qsizetype zero = names.indexOf(QChar(u'\0'), at);
         const qsizetype end = zero < 0 ? names.size() : zero;

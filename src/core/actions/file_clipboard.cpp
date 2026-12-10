@@ -66,17 +66,33 @@ PasteResult placeFiles(TransferQueue &queue, const ClipboardFiles &pasted, const
         (isElsewhere(QFileInfo(pasted.paths.first()).absolutePath()) ? elsewhere : here) = pasted.paths;
     } else {
         QHash<QString, bool> known;
-        QStringView last;
-        bool other = false;
-        for (const QString &path : pasted.paths) {
-            const QStringView from = QStringView(path).first(path.lastIndexOf(QLatin1Char('/')) + 1); // a clean path
-            if (from != last) {
-                last = from;
-                const QString name = from.toString();
-                const auto found = known.constFind(name);
-                other = found != known.constEnd() ? *found : *known.insert(name, isElsewhere(name));
+        const auto isElsewhereOf = [&](const QString &path) {
+            const QString from = path.first(path.lastIndexOf(QLatin1Char('/')) + 1); // a clean path
+            const auto found = known.constFind(from);
+            return found != known.constEnd() ? *found : *known.insert(from, isElsewhere(from));
+        };
+        // The folder changes seldom: it is looked up only when it does.
+        const auto sameFolder = [](const QString &a, const QString &b) {
+            const qsizetype slash = a.lastIndexOf(QLatin1Char('/'));
+            return slash == b.lastIndexOf(QLatin1Char('/'))
+                   && QStringView(a).first(slash) == QStringView(b).first(slash);
+        };
+        const bool first = isElsewhereOf(pasted.paths.first());
+        bool oneSide = true;
+        for (qsizetype i = 1; i < pasted.paths.size() && oneSide; ++i) {
+            if (!sameFolder(pasted.paths.at(i), pasted.paths.at(i - 1)))
+                oneSide = isElsewhereOf(pasted.paths.at(i)) == first;
+        }
+        if (oneSide) { // the list is shared, not copied path by path (task 031)
+            (first ? elsewhere : here) = pasted.paths;
+        } else {
+            bool side = first;
+            for (qsizetype i = 0; i < pasted.paths.size(); ++i) {
+                const QString &path = pasted.paths.at(i);
+                if (i > 0 && !sameFolder(path, pasted.paths.at(i - 1)))
+                    side = isElsewhereOf(path);
+                (side ? elsewhere : here) << path;
             }
-            (other ? elsewhere : here) << path;
         }
     }
     if (pasted.cut) {
