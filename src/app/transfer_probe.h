@@ -41,6 +41,10 @@ class MainWindow;
 // texts word for word (the interface in Ukrainian), one height of the status bar, its columns
 // under those of the panel rows, the one toggle, and F5 / F6 inside one folder.
 //
+// DUO_TRANSFER_SHOTS_SCENES=undo runs those of task 025: Ctrl+Z and Ctrl+Y after a copy, a move, a
+// delete and a rename, the links of the status bar, the menu, the question without a Trash, and
+// the keys in a text field (the interface in Ukrainian).
+//
 // DUO_TRANSFER_LIST_PROBE=<log file>: the conflict list with 100,000 files, scrolled for five
 // seconds by the wheel's step and for five from end to end; writes the frame times.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,

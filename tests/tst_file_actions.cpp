@@ -245,19 +245,17 @@ private slots:
         QVERIFY(QFile::exists(outside + QStringLiteral("/kept.txt")));
 
         // The record for undo: where each one was and is.
-        QCOMPARE(m_actions->records().size(), 1);
-        const FileActionRecord record = m_actions->records().first();
-        QCOMPARE(record.kind, FileActionRecord::Kind::Delete);
-        QCOMPARE(record.forGood, forGood);
-        QCOMPARE(record.items.size(), 4);
-        QCOMPARE(record.items[2].before, at("folder"));
-        QVERIFY(record.items[2].folder);
-        for (const DeletedItem &item : record.items) {
-            QCOMPARE(item.after.isEmpty(), forGood);
-            if (!forGood)
-                QVERIFY(isThere(item.after));
-        }
         QCOMPARE(m_fs->trashed.load(), forGood ? 0 : 4);
+        QCOMPARE(steps().size(), forGood ? 0 : 1); // for good: nothing to undo
+        if (forGood)
+            return;
+        const ActionStep step = steps().first();
+        QCOMPARE(step.kind, ActionKind::Delete);
+        QCOMPARE(step.objects.size(), 4);
+        QCOMPARE(step.objects[2].path, at("folder"));
+        QCOMPARE(step.objects[2].folders, 1);
+        for (const DoneObject &object : step.objects)
+            QVERIFY(isThere(object.trashed));
     }
 
     void brokenLinkIsDeleted()
@@ -308,7 +306,8 @@ private slots:
         QVERIFY(!isThere(at("1.txt")) && !isThere(at("3.txt")));
         QVERIFY(isThere(at("2.txt")) && isThere(at("folder/deep/open.txt")));
         QCOMPARE(isThere(at("folder/other.txt")), !forGood); // the Trash takes it whole or not
-        QCOMPARE(m_actions->records().last().items.size(), 2);
+        if (!forGood)
+            QCOMPARE(steps().last().objects.size(), 2);
 
         first.close();
         second.close();
@@ -317,8 +316,9 @@ private slots:
         task = run(id);
         QVERIFY(task.failures.isEmpty());
         QVERIFY(!isThere(at("2.txt")) && !isThere(at("folder")));
-        QCOMPARE(m_actions->records().size(), 2);
-        QCOMPARE(m_actions->records().last().items.size(), 2);
+        QCOMPARE(steps().size(), forGood ? 0 : 2);
+        if (!forGood)
+            QCOMPARE(steps().last().objects.size(), 2);
     }
 
     // Linux, macOS: nothing can be removed from a read-only folder.
@@ -373,8 +373,9 @@ private slots:
         QVERIFY(!isThere(paths[0]) && !isThere(paths[1]) && !isThere(paths[2]));
         QVERIFY(isThere(paths[3]) && isThere(paths[4]));
         // What went is kept for undo.
-        QCOMPARE(m_actions->records().size(), 1);
-        QCOMPARE(m_actions->records().first().items.size(), 3);
+        QCOMPARE(steps().size(), forGood ? 0 : 1);
+        if (!forGood)
+            QCOMPARE(steps().first().objects.size(), 3);
     }
 
     // No Trash on the disk: a question, and nothing is deleted before the answer.
@@ -537,13 +538,13 @@ private slots:
         QVERIFY2(result.ok, qPrintable(result.detail));
         QCOMPARE(result.path, at("б.md"));
         QVERIFY(!isThere(at("a.txt")) && isThere(at("б.md")));
-        QCOMPARE(m_actions->records().size(), 1);
-        QCOMPARE(m_actions->records().first().kind, FileActionRecord::Kind::Rename);
-        QCOMPARE(m_actions->records().first().items,
-                 (QList<DeletedItem>{{at("a.txt"), at("б.md"), false}}));
+        QCOMPARE(steps().size(), 1);
+        QCOMPARE(steps().first().kind, ActionKind::Rename);
+        QCOMPARE(steps().first().objects.first().from, at("a.txt"));
+        QCOMPARE(steps().first().objects.first().path, at("б.md"));
         // The same name: nothing to do, nothing to undo.
         QVERIFY(m_actions->rename(at("б.md"), QStringLiteral("б.md")).ok);
-        QCOMPARE(m_actions->records().size(), 1);
+        QCOMPARE(steps().size(), 1);
         // Wrong names are refused before the disk is touched.
         QCOMPARE(m_actions->rename(at("б.md"), QStringLiteral(" ")).check.problem, NameProblem::Empty);
         QCOMPARE(m_actions->rename(at("б.md"), QStringLiteral("x/y")).check.problem,
@@ -613,7 +614,7 @@ private slots:
         QVERIFY(!result.ok);
         QVERIFY(result.check.ok());
         QCOMPARE(result.cause, SystemErrorCause::InUse);
-        QVERIFY(m_actions->records().isEmpty());
+        QVERIFY(steps().isEmpty());
     }
 
     // A folder open in the other pane (and in its tree, with real watches on all of it) is
@@ -718,9 +719,9 @@ private slots:
             made << QFileInfo(result.path).fileName();
         }
         QCOMPARE(made, (QStringList{"Нова папка", "Нова папка (2)", "Нова папка (3)"}));
-        QCOMPARE(m_actions->records().size(), 3);
-        QCOMPARE(m_actions->records().last().kind, FileActionRecord::Kind::NewFolder);
-        QCOMPARE(m_actions->records().last().items.first().after, at("Нова папка (3)"));
+        QCOMPARE(steps().size(), 3);
+        QCOMPARE(steps().last().kind, ActionKind::NewFolder);
+        QCOMPARE(steps().last().objects.first().path, at("Нова папка (3)"));
         // A file with that name takes it too.
         QVERIFY(QDir().rmdir(at("Нова папка (2)")));
         QVERIFY(writeFile(at("Нова папка (2)")));
@@ -736,11 +737,12 @@ private slots:
         const FileActionResult result = m_actions->createFolder(m_work, QStringLiteral("Нова папка"));
         QVERIFY(!result.ok);
         QCOMPARE(result.cause, SystemErrorCause::NoAccess);
-        QVERIFY(m_actions->records().isEmpty());
+        QVERIFY(steps().isEmpty());
     }
 
 private:
     QString at(const char *name) const { return m_work + QLatin1Char('/') + QString::fromUtf8(name); }
+    const QList<ActionStep> &steps() const { return m_actions->history().undoSteps(); }
     // Waits until the task ends and is announced.
     TransferTaskInfo run(quint64 id)
     {

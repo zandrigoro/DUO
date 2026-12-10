@@ -60,9 +60,10 @@ void PanelToggle::paintEvent(QPaintEvent *)
 
 // ---------------------------------------------------------------- StatusMessage
 
-StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
+StatusMessage::StatusMessage(core::TransferQueue &queue, const core::ActionHistory &history, QWidget *parent)
     : QWidget(parent)
     , m_queue(queue)
+    , m_history(history)
 {
     setFont(withTabularDigits(font()));
     const int buttonHeight = std::max(kButtonHeight, fontMetrics().height() + 4);
@@ -80,6 +81,10 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
     text->setSpacing(0);
     m_label = new ElidedLabel(m_textPage);
     text->addWidget(m_label);
+    m_undo = new TextLink(TransferTexts::undoLink(), m_textPage);
+    m_redo = new TextLink(TransferTexts::redoLink(), m_textPage);
+    text->addWidget(m_undo);
+    text->addWidget(m_redo);
     m_details = new TextLink(TransferTexts::detailsLink(), m_textPage);
     m_retry = new TextLink(TransferTexts::retryLink(), m_textPage);
     m_dismiss = new DismissButton(tr("Remove the message"), m_textPage);
@@ -87,7 +92,7 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
     text->addWidget(m_retry);
     text->addSpacing(4);
     text->addWidget(m_dismiss);
-    for (QWidget *action : std::initializer_list<QWidget *>{m_details, m_retry, m_dismiss})
+    for (QWidget *action : std::initializer_list<QWidget *>{m_undo, m_redo, m_details, m_retry, m_dismiss})
         action->hide();
     text->addStretch(1);
     layout->addWidget(m_textPage, 1);
@@ -102,6 +107,9 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, QWidget *parent)
         else
             m_queue.cancel(m_status.task);
     });
+    connect(m_undo, &QAbstractButton::clicked, this, [this] { emit stepWanted(false); });
+    connect(m_redo, &QAbstractButton::clicked, this, [this] { emit stepWanted(true); });
+    connect(&m_history, &core::ActionHistory::changed, this, [this] { showStepLinks(!m_notice.isEmpty()); });
     connect(m_details, &QAbstractButton::clicked, this, [this] { emit detailsWanted(m_status.task); });
     connect(m_retry, &QAbstractButton::clicked, this, [this] { retryTransfer(m_queue, m_status.task); });
     connect(m_dismiss, &QAbstractButton::clicked, this, [this] { m_queue.remove(m_status.task); });
@@ -187,13 +195,30 @@ void StatusMessage::showStatus()
     m_label->setHeadColor(state == State::Failed    ? colors.bad
                           : state == State::Waiting ? colors.waiting
                                                     : QColor());
+    showStepLinks(notice);
     m_details->setVisible(!notice && m_status.details);
     m_retry->setVisible(!notice && m_status.retry);
     m_dismiss->setVisible(!notice && m_status.close);
 }
 
-void StatusMessage::showNotice(const QString &text, int ms, TransferTexts::State state)
+void StatusMessage::showStepLinks(bool notice)
 {
+    // Only for the step that goes next: the link does what the key does.
+    const auto show = [this, notice](TextLink *link, bool redo) {
+        const core::ActionStep *step = m_history.next(redo);
+        const bool shown = step
+                           && (notice ? m_noticeStep != 0 && step->id == m_noticeStep
+                                      : step->task != 0 && step->task == m_status.task && m_status.active == 0);
+        link->setVisible(shown);
+        link->setToolTip(shown ? TransferTexts::stepCommand(step, redo) : QString());
+    };
+    show(m_undo, false);
+    show(m_redo, true);
+}
+
+void StatusMessage::showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step)
+{
+    m_noticeStep = step;
     m_notice = text;
     m_noticeState = state;
     m_noticeTimer.start(ms);

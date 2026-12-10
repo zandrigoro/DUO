@@ -129,6 +129,26 @@ std::optional<FileAction> fileActionFor(const QKeyEvent &event);
 // The name of the command, translated ("Видалити назавжди").
 QString fileActionName(FileAction action);
 
+// Undo and redo of the file actions (task 025), wherever the keyboard is in the window; in a text
+// field they are the field's own.
+enum class HistoryAction {
+    Undo, // Ctrl+Z
+    Redo, // Ctrl+Y, Ctrl+Shift+Z
+};
+
+struct HistoryKeyBinding
+{
+    HistoryAction action;
+    Qt::KeyboardModifiers modifiers;
+    Qt::Key key;
+    PhysicalKey physical;
+};
+
+const QList<HistoryKeyBinding> &historyKeyBindings();
+std::optional<HistoryAction> historyActionFor(const QKeyEvent &event);
+// "Ctrl+Z"
+QString historyShortcutText(HistoryAction action);
+
 // The selection (task 023), in the list that has the keyboard.
 enum class SelectionAction {
     Toggle, // Space: the focused item, then one row down

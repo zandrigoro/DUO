@@ -83,6 +83,7 @@ DeleteQuestion::DeleteQuestion(const core::DeleteRequest &request, QWidget *pare
     layout->addWidget(text);
     m_again = new CheckBox(tr("Do not ask again"), this);
     layout->addWidget(m_again);
+    m_again->setVisible(request.mayStopAsking);
 
     auto *buttons = new QHBoxLayout;
     buttons->addStretch(1);

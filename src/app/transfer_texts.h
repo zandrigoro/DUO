@@ -85,6 +85,17 @@ public:
     static Status status(const QList<core::TransferTaskInfo> &tasks, quint64 result);
     static QString retryLink(); // "Повторити"
 
+    // ---- Undo and redo (task 025)
+
+    static QString undoLink(); // "Скасувати"
+    static QString redoLink(); // "Повторити дію"
+    // "перемістити 12 файлів"
+    static QString stepName(const core::ActionStep &step);
+    // "Скасувати: перемістити 12 файлів", for the menu and the tooltips; nullptr: only "Скасувати".
+    static QString stepCommand(const core::ActionStep *step, bool redo);
+    static QString nothingToDo(bool redo); // "Нічого скасовувати"
+    static QString stepBusy(bool redo);    // an undo or a redo still runs
+
     // ---- Results and failures
 
     // What was done and why not all of it, in one line, never with a zero (task 024):
@@ -199,6 +210,12 @@ private:
     static QString notDeleted(const core::TransferTaskInfo &task);
     static QString notDeletedObjects(const core::TransferTaskInfo &task); // "3 файли з «Маки»"
     static QString problem(const core::TransferTaskInfo &task);
+    // One object, as a whole sentence with its name: "«звіт.pdf» після цього змінено".
+    static QString failureSentence(const core::TransferFailure &failure);
+    // The Undo and Redo tasks (task 025).
+    static Row stepRow(const core::TransferTaskInfo &task);
+    static Line stepResult(const core::TransferTaskInfo &task);
+    static QString stepReasons(const core::TransferTaskInfo &task);
     static QString toolTip(const core::TransferTaskInfo &task);
 };
 

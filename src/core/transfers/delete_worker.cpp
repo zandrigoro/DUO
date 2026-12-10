@@ -72,6 +72,7 @@ void DeleteWorker::run()
                          || (m_cancelled && m_shared->doneFiles < m_shared->totalFiles);
     m_shared->state = stopped ? TransferState::Cancelled : TransferState::Done;
     m_shared->currentFile.clear();
+    m_shared->journal = m_journal;
     m_shared->finished = true;
     m_shared->dirty = true;
 }
@@ -113,10 +114,14 @@ bool DeleteWorker::toTrash(const QFileInfo &info, const TransferItem &item)
     }
     QString detail;
     QString where;
+    DoneObject object{DoneObject::Kind::Gone, info.absoluteFilePath()};
+    object.stamp = stampOf(object.path);
+    object.files = folder ? 0 : 1;
+    object.folders = folder ? 1 : 0;
     const bool gone = m_fs->moveToTrash(item.source, &detail, &where);
     if (gone) {
-        const std::lock_guard lock(m_shared->mutex);
-        m_shared->deleted.append({item.source, where, folder});
+        object.trashed = where;
+        m_journal.append(object);
     } else {
         // The Trash says only that it did not work: look for the object in the way.
         int budget = kStuckBudget;
@@ -150,10 +155,6 @@ bool DeleteWorker::deleteTree(const QFileInfo &info, const TransferItem &item)
         gone = folder ? m_fs->removeFolder(path, &detail) : m_fs->removeFile(path, &detail);
         if (!gone)
             fail(item, TransferErrorKind::CannotDelete, detail, chosen ? QString() : path);
-    }
-    if (gone && chosen) {
-        const std::lock_guard lock(m_shared->mutex);
-        m_shared->deleted.append({item.source, {}, folder});
     }
     step(path);
     return gone;

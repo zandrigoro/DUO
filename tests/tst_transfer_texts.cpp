@@ -1209,6 +1209,105 @@ private slots:
         QCOMPARE(FileActionTexts::notRenamed(FileActionTexts::renameReason(QStringLiteral("a"), refused)),
                  QStringLiteral("Не перейменовано: «a» відкритий в іншій програмі"));
     }
+
+    // --- Undo and redo (task 025)
+
+    static ActionStep stepOf(ActionKind kind, qint64 files, const QString &name = {}, const QString &newName = {})
+    {
+        ActionStep step;
+        step.kind = kind;
+        step.name = name;
+        step.newName = newName;
+        step.sourceFolder = QStringLiteral("C:/Фото");
+        step.targetFolder = QStringLiteral("D:/Архів");
+        DoneObject object;
+        object.files = files;
+        step.objects << object;
+        return step;
+    }
+    static TransferTaskInfo undone(const ActionStep &step, qint64 done, bool redo = false)
+    {
+        TransferTaskInfo task;
+        task.id = 1;
+        task.finishedOrder = 1;
+        task.kind = redo ? TransferKind::Redo : TransferKind::Undo;
+        task.state = TransferState::Done;
+        task.counting = false;
+        task.step = step;
+        task.targetFolder = step.sourceFolder;
+        task.fileCount = step.files();
+        task.totalObjects = step.files();
+        task.groups[size_t(ResultGroup::Done)].files = done;
+        task.groups[size_t(ResultGroup::Failed)].files = step.files() - done;
+        return task;
+    }
+    static TransferFailure failed(const QString &path, TransferErrorKind kind)
+    {
+        TransferFailure failure;
+        failure.item.source = path;
+        failure.kind = kind;
+        return failure;
+    }
+
+    void stepNames()
+    {
+        use("uk");
+        const ActionStep move = stepOf(ActionKind::Move, 12);
+        QCOMPARE(TransferTexts::stepCommand(&move, false), QStringLiteral("Скасувати: перемістити 12 файлів"));
+        QCOMPARE(TransferTexts::stepCommand(&move, true), QStringLiteral("Повторити: перемістити 12 файлів"));
+        QCOMPARE(TransferTexts::stepCommand(nullptr, false), QStringLiteral("Скасувати"));
+        QCOMPARE(TransferTexts::stepCommand(nullptr, true), QStringLiteral("Повторити"));
+        QCOMPARE(TransferTexts::nothingToDo(false), QStringLiteral("Нічого скасовувати"));
+        QCOMPARE(TransferTexts::undoLink(), QStringLiteral("Скасувати"));
+        QCOMPARE(TransferTexts::redoLink(), QStringLiteral("Повторити дію"));
+        QCOMPARE(TransferTexts::stepBusy(false),
+                 QStringLiteral("Не скасовано: попереднє скасування або повторення ще триває"));
+        QCOMPARE(TransferTexts::stepName(stepOf(ActionKind::Copy, 1, QStringLiteral("звіт.pdf"))),
+                 QStringLiteral("скопіювати «звіт.pdf»"));
+        QCOMPARE(TransferTexts::stepName(stepOf(ActionKind::Delete, 3)), QStringLiteral("видалити 3 файли"));
+        QCOMPARE(TransferTexts::stepName(stepOf(ActionKind::Rename, 1, QStringLiteral("a%2"), QStringLiteral("b"))),
+                 QStringLiteral("перейменувати «a%2» на «b»"));
+        QCOMPARE(TransferTexts::stepName(stepOf(ActionKind::NewFolder, 1, QStringLiteral("X"))),
+                 QStringLiteral("створити папку «X»"));
+        ActionStep mixed = stepOf(ActionKind::Move, 3);
+        mixed.objects.first().folders = 1;
+        QCOMPARE(TransferTexts::stepName(mixed), QStringLiteral("перемістити 3 файли і 1 папку"));
+        use("en");
+        QCOMPARE(TransferTexts::stepCommand(&move, false), QStringLiteral("Undo: move 12 files"));
+    }
+
+    void stepResults()
+    {
+        use("uk");
+        const ActionStep move = stepOf(ActionKind::Move, 12);
+        QCOMPARE(TransferTexts::result(undone(move, 12)), QStringLiteral("Скасовано: перемістити 12 файлів"));
+        QCOMPARE(TransferTexts::result(undone(move, 12, true)), QStringLiteral("Повторено: перемістити 12 файлів"));
+        TransferTaskInfo task = undone(move, 11);
+        task.failures << failed(QStringLiteral("D:/Архів/звіт.pdf"), TransferErrorKind::ChangedSince);
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скасовано 11 з 12 · «звіт.pdf» після цього змінено"));
+        QVERIFY(!task.canRetry());
+        TransferTaskInfo folder = undone(stepOf(ActionKind::NewFolder, 1, QStringLiteral("Фото")), 0);
+        folder.failures << failed(QStringLiteral("D:/Архів/Фото"), TransferErrorKind::FolderNotEmpty);
+        QCOMPARE(TransferTexts::result(folder), QStringLiteral("Не скасовано: у папці «Фото» вже є файли"));
+        TransferTaskInfo cancelled = undone(move, 5);
+        cancelled.state = TransferState::Cancelled;
+        cancelled.groups[size_t(ResultGroup::Failed)].files = 0;
+        cancelled.groups[size_t(ResultGroup::Cancelled)].files = 7;
+        QVERIFY(TransferTexts::result(cancelled).startsWith(QStringLiteral("Скасовано 5 з 12 · ")));
+        // Every reason has words, with the name and without it.
+        using enum TransferErrorKind;
+        for (const TransferErrorKind kind : {ChangedSince, PlaceTaken, PlaceMissing, DiskGone, NotInTrash,
+                                             FolderNotEmpty, ReplacedForGood, ReplacedNotInTrash, CannotMoveBack,
+                                             CannotRestore}) {
+            const TransferFailure failure = failed(QStringLiteral("D:/Архів/звіт.pdf"), kind);
+            QVERIFY(!TransferTexts::error(kind).isEmpty());
+            QVERIFY(!TransferTexts::shortReason(failure).isEmpty());
+            TransferTaskInfo one = undone(move, 0);
+            one.failures << failure;
+            QVERIFY2(TransferTexts::result(one).contains(QStringLiteral("«звіт.pdf»")),
+                     qPrintable(TransferTexts::result(one)));
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTransferTexts)

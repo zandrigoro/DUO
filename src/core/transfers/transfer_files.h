@@ -1,7 +1,10 @@
 #pragma once
 
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QTimeZone>
 
 namespace duo::core::transfers_detail {
 
@@ -28,6 +31,25 @@ inline bool isRealFolder(const QFileInfo &info)
 inline bool existsAt(const QFileInfo &info)
 {
     return info.exists() || isLink(info) || info.isShortcut(); // a broken link still takes the name
+}
+
+// The shortcut's own size and time are read from the open file.
+inline qint64 sizeOf(const QFileInfo &info)
+{
+    if (!info.isShortcut())
+        return info.size();
+    QFile file(info.absoluteFilePath());
+    return file.open(QIODevice::ReadOnly) ? file.size() : 0;
+}
+
+inline QDateTime modifiedUtcOf(const QFileInfo &info)
+{
+    if (!info.isShortcut())
+        return info.lastModified(QTimeZone::UTC);
+    QFile file(info.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return file.fileTime(QFileDevice::FileModificationTime).toTimeZone(QTimeZone::UTC);
 }
 
 inline QFileInfoList childrenOf(const QString &folder)

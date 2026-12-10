@@ -4,6 +4,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include "duo/core/actions/action_history.h"
 #include "duo/core/transfers/transfer_queue.h"
 #include "transfer_looks.h"
 #include "transfer_texts.h"
@@ -42,12 +43,15 @@ private:
 // scrolling and the window only gaining focus do not count; the click or key still does its own
 // job. A failure stays until a newer task, or until it is closed. An application event filter
 // is installed only meanwhile.
+//
+// After an action that can be undone comes "Скасувати", after an undo "Повторити дію" (task 025),
+// as long as that is what Ctrl+Z or Ctrl+Y would do next.
 class StatusMessage : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit StatusMessage(core::TransferQueue &queue, QWidget *parent = nullptr);
+    StatusMessage(core::TransferQueue &queue, const core::ActionHistory &history, QWidget *parent = nullptr);
 
     static constexpr int kResultMinMs = 1500;
     static constexpr int kBarHeight = 32;
@@ -56,8 +60,8 @@ public:
     // Reads the queue again (on its changed()).
     void refreshFromQueue();
     // Another message for `ms` milliseconds, or until the state of the transfers changes.
-    // Failed: its first words, up to the ":", are red.
-    void showNotice(const QString &text, int ms, TransferTexts::State state);
+    // Failed: its first words, up to the ":", are red. `step`: the step of the history it tells of.
+    void showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step = 0);
     // Shows the result of the finished task `task`; any newer task replaces it.
     void showResult(quint64 task);
     void clearResult();
@@ -77,12 +81,15 @@ public:
     QString shownText() const;
     ElidedLabel *label() const { return m_label; }
     TransferLine *line() const { return m_line; } // hidden when nothing is at work
+    TextLink *undoLink() const { return m_undo; }
+    TextLink *redoLink() const { return m_redo; }
     TextLink *detailsLink() const { return m_details; }
     TextLink *retryLink() const { return m_retry; }
     DismissButton *dismissButton() const { return m_dismiss; }
     PanelToggle *toggle() const { return m_toggle; }
 
 signals:
+    void stepWanted(bool redo);
     void detailsWanted(quint64 task);
     void panelToggled();
     void resultShown(quint64 task); // 0: no longer any
@@ -97,11 +104,15 @@ protected:
 
 private:
     void showStatus();
+    void showStepLinks(bool notice);
 
     core::TransferQueue &m_queue;
+    const core::ActionHistory &m_history;
     TransferLine *m_line = nullptr;
     QWidget *m_textPage = nullptr;
     ElidedLabel *m_label = nullptr;
+    TextLink *m_undo = nullptr;
+    TextLink *m_redo = nullptr;
     TextLink *m_details = nullptr;
     TextLink *m_retry = nullptr;
     DismissButton *m_dismiss = nullptr;
@@ -110,6 +121,7 @@ private:
     TransferTexts::Status m_status;
     QString m_notice;
     TransferTexts::State m_noticeState = TransferTexts::State::Idle;
+    quint64 m_noticeStep = 0;
     QTimer m_noticeTimer;
     quint64 m_result = 0;
     QElapsedTimer m_resultClock; // started once the window is active with the result shown

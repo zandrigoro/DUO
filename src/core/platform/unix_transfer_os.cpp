@@ -218,6 +218,17 @@ bool hasTrash(const QString &folder)
 #endif
 }
 
+QString trashNoteOf(const QString &where)
+{
+    const QFileInfo info(where);
+    const QFileInfo folder(info.absolutePath());
+    if (folder.fileName() != QLatin1String("files"))
+        return {};
+    const QString note =
+        folder.absolutePath() + QLatin1String("/info/") + info.fileName() + QLatin1String(".trashinfo");
+    return QFileInfo::exists(note) ? note : QString();
+}
+
 bool isRemovable(const QString &)
 {
     return false; // a removable disk has a Trash of its own here

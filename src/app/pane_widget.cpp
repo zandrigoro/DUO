@@ -511,7 +511,7 @@ void PaneWidget::renameTo(const QString &name, bool leaving)
     const QString path = QDir(m_renameFolder).filePath(old);
     if (leaving)
         editor->finish(); // whatever comes: the user is elsewhere already
-    const core::FileActionResult result = m_actions.rename(path, name);
+    const core::FileActionResult result = m_actions.rename(path, name, m_renamesNewFolder);
     if (!result.ok) {
         const QString reason = FileActionTexts::renameReason(old, result);
         if (leaving)

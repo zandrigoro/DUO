@@ -89,12 +89,16 @@ add_library(duo_core STATIC
 
     # Transfer queue: copy and move in the background, conflicts, safe publish (task 020)
     include/duo/core/transfers/transfer_types.h
+    include/duo/core/transfers/action_step.h
     include/duo/core/transfers/transfer_names.h
     include/duo/core/transfers/transfer_times.h
     include/duo/core/transfers/transfer_queue.h
     include/duo/core/transfers/conflict_list_model.h
     transfers/conflict_list_model.cpp
+    transfers/action_step.cpp
     transfers/transfer_names.cpp
+    transfers/undo_worker.h
+    transfers/undo_worker.cpp
     transfers/transfer_times.cpp
     transfers/transfer_queue.cpp
     transfers/transfer_files.h
@@ -105,8 +109,10 @@ add_library(duo_core STATIC
 
     # Delete, rename, new folder (task 022)
     include/duo/core/actions/item_name.h
+    include/duo/core/actions/action_history.h
     include/duo/core/actions/file_actions.h
     actions/item_name.cpp
+    actions/action_history.cpp
     actions/file_actions.cpp
 
     # Platform layer: the only place with OS-specific code

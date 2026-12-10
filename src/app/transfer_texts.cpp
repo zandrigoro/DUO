@@ -158,6 +158,14 @@ QString TransferTexts::withRoute(const core::TransferTaskInfo &task, const QStri
 
 QStringList TransferTexts::placeNames(const core::TransferTaskInfo &task)
 {
+    if (task.takesStep()) {
+        QStringList names;
+        for (const QString &name : {task.step.name, task.step.newName}) {
+            if (!name.isEmpty())
+                names << quoted(name);
+        }
+        return names;
+    }
     if (isDelete(task))
         return {quoted(core::folderName(task.targetFolder))};
     const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
@@ -166,6 +174,8 @@ QStringList TransferTexts::placeNames(const core::TransferTaskInfo &task)
 
 QString TransferTexts::places(const core::TransferTaskInfo &task)
 {
+    if (task.takesStep())
+        return stepName(task.step); // what matters is the action
     if (isDelete(task))
         return (task.forGood ? tr("from “%1” for good") : tr("from “%1” to the Trash"))
             .arg(core::folderName(task.targetFolder));
@@ -193,7 +203,9 @@ QString TransferTexts::ofAll(const core::TransferTaskInfo &task)
 QStringList TransferTexts::rowKinds()
 {
     return {tr("Copying"), tr("Moving"), tr("Copied"), tr("Moved"), tr("Not copied"), tr("Not moved"),
-            tr("Deleting"), tr("Deleted"), tr("Not deleted")};
+            tr("Deleting"), tr("Deleted"), tr("Not deleted"),
+            tr("Undoing"), tr("Undone"), tr("Not undone"),
+            tr("Redoing"), tr("Redone"), tr("Not redone")};
 }
 
 QStringList TransferTexts::widestBytes()
@@ -234,17 +246,40 @@ QString TransferTexts::deleteRoute(const core::TransferTaskInfo &task, const QSt
 
 QString TransferTexts::notDeleted(const core::TransferTaskInfo &task)
 {
-    if (task.failures.size() != 1)
-        return failureSummary(task);
-    // One object: a whole sentence, with its name.
+    return task.failures.size() == 1 ? failureSentence(task.failures.first()) : failureSummary(task);
+}
+
+QString TransferTexts::failureSentence(const core::TransferFailure &failure)
+{
+    using core::TransferErrorKind;
     using core::platform::SystemErrorCause;
-    const core::TransferFailure &failure = task.failures.first();
     const QString name = QFileInfo(failure.object()).fileName();
+    switch (failure.kind) { // undo and redo
+    case TransferErrorKind::ChangedSince:
+        return tr("“%1” was changed after that").arg(name);
+    case TransferErrorKind::PlaceTaken:
+        return tr("“%1” is already in “%2”", "another file has its name there")
+            .arg(name, core::folderName(QFileInfo(failure.object()).absolutePath()));
+    case TransferErrorKind::PlaceMissing:
+        return tr("the folder where “%1” was is no longer there").arg(name);
+    case TransferErrorKind::DiskGone:
+        return tr("the disk with “%1” is not connected").arg(name);
+    case TransferErrorKind::NotInTrash:
+        return tr("“%1” is no longer in the Trash").arg(name);
+    case TransferErrorKind::FolderNotEmpty:
+        return tr("the folder “%1” already has files in it").arg(name);
+    case TransferErrorKind::ReplacedForGood:
+        return tr("the old version of “%1” is deleted for good").arg(name);
+    case TransferErrorKind::ReplacedNotInTrash:
+        return tr("the old version of “%1” is no longer in the Trash").arg(name);
+    default:
+        break;
+    }
     if (failure.cause == SystemErrorCause::InUse)
         return tr("“%1” is open in another program").arg(name);
     if (failure.cause == SystemErrorCause::NoAccess)
         return tr("no access to “%1”").arg(name);
-    if (failure.kind == core::TransferErrorKind::SourceMissing)
+    if (failure.kind == TransferErrorKind::SourceMissing)
         return tr("“%1” is no longer there").arg(name);
     return tr("“%1”: %2", "a file and why it was not deleted").arg(name, shortReason(failure));
 }
@@ -322,6 +357,105 @@ TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
     return row;
 }
 
+QString TransferTexts::undoLink()
+{
+    return tr("Undo", "after the result line");
+}
+
+QString TransferTexts::redoLink()
+{
+    return tr("Redo the action", "after the result line of an undo");
+}
+
+QString TransferTexts::stepName(const core::ActionStep &step)
+{
+    const QString what = step.name.isEmpty() ? filesAndFolders(step.files(), step.folders()) : quoted(step.name);
+    switch (step.kind) {
+    case core::ActionKind::Copy:
+        return tr("copy %1", "Undo: copy 12 files").arg(what);
+    case core::ActionKind::Move:
+        return tr("move %1", "Undo: move 12 files").arg(what);
+    case core::ActionKind::Delete:
+        return tr("delete %1", "Undo: delete 12 files").arg(what);
+    case core::ActionKind::Rename:
+        return tr("rename “%1” to “%2”", "Undo: rename …").arg(step.name, step.newName);
+    case core::ActionKind::NewFolder:
+        return tr("create the folder “%1”", "Undo: create …").arg(step.name);
+    }
+    return {};
+}
+
+QString TransferTexts::stepCommand(const core::ActionStep *step, bool redo)
+{
+    if (!step)
+        return redo ? tr("Redo", "the menu") : tr("Undo", "the menu");
+    return (redo ? tr("Redo: %1") : tr("Undo: %1")).arg(stepName(*step));
+}
+
+QString TransferTexts::nothingToDo(bool redo)
+{
+    return redo ? tr("Nothing to redo") : tr("Nothing to undo");
+}
+
+QString TransferTexts::stepBusy(bool redo)
+{
+    return (redo ? tr("Not redone: %1") : tr("Not undone: %1"))
+        .arg(tr("the previous undo or redo is still running"));
+}
+
+QString TransferTexts::stepReasons(const core::TransferTaskInfo &task)
+{
+    QStringList why;
+    if (!task.failures.isEmpty())
+        why << (task.failures.size() == 1 ? failureSentence(task.failures.first()) : failureSummary(task));
+    if (task.state == TransferState::Cancelled)
+        why << youCancelled();
+    return why.join(dot());
+}
+
+TransferTexts::Line TransferTexts::stepResult(const core::TransferTaskInfo &task)
+{
+    const bool redo = task.kind == core::TransferKind::Redo;
+    const QString why = stepReasons(task);
+    if (task.doneObjects() == 0) {
+        // One reason names its object; several need to say of what.
+        const QString what = task.failures.size() > 1 ? stepName(task.step) + dot() + why : why;
+        return Line::of((redo ? tr("Not redone: %1") : tr("Not undone: %1")).arg(what));
+    }
+    if (why.isEmpty())
+        return Line::of((redo ? tr("Redone: %1") : tr("Undone: %1")).arg(stepName(task.step)));
+    return {redo ? tr("Redone") : tr("Undone"), QLatin1Char(' ') + ofAll(task) + dot() + why};
+}
+
+TransferTexts::Row TransferTexts::stepRow(const core::TransferTaskInfo &task)
+{
+    const bool redo = task.kind == core::TransferKind::Redo;
+    Row row;
+    row.state = stateOf(task);
+    row.toolTip = toolTip(task);
+    if (!core::isFinishedTransferState(task.state)) {
+        row.kind = redo ? tr("Redoing") : tr("Undoing");
+        addProgress(task, row);
+        return row;
+    }
+    const bool any = task.doneObjects() > 0;
+    row.kind = any ? (redo ? tr("Redone") : tr("Undone")) : (redo ? tr("Not redone") : tr("Not undone"));
+    row.details = hasDetails(task);
+    if (row.state == State::Failed)
+        row.tone = Row::Tone::Bad;
+    row.names = placeNames(task);
+    row.what = places(task);
+    row.places = row.what.size();
+    const QString why = stepReasons(task);
+    if (!why.isEmpty()) {
+        if (any)
+            row.what += dot() + ofAll(task);
+        row.what += dot() + why;
+        row.tail = dot().size() + why.size();
+    }
+    return row;
+}
+
 TransferTexts::State TransferTexts::stateOf(const core::TransferTaskInfo &task)
 {
     if (transferNeedsDecision(task))
@@ -335,6 +469,8 @@ TransferTexts::Row TransferTexts::row(const core::TransferTaskInfo &task)
 {
     if (isDelete(task))
         return deleteRow(task);
+    if (task.takesStep())
+        return stepRow(task);
     const bool copy = isCopy(task);
     Row row;
     row.state = stateOf(task);
@@ -386,7 +522,8 @@ void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
     row.what = places(task);
     row.places = row.what.size();
     row.names = placeNames(task);
-    row.what += dot() + objectCount(task);
+    if (!task.takesStep()) // its name says it
+        row.what += dot() + objectCount(task);
     if (transferNeedsDecision(task))
         row.tone = Row::Tone::Waiting;
     if (task.state == TransferState::Queued) {
@@ -416,8 +553,8 @@ QString TransferTexts::toolTip(const core::TransferTaskInfo &task)
 {
     if (task.problem && task.problem->kind == core::TransferProblem::Kind::IntoItself)
         return QDir::toNativeSeparators(task.problem->path);
-    QString text = QDir::toNativeSeparators(sourceFolder(task));
-    if (!isDelete(task))
+    QString text = QDir::toNativeSeparators(task.takesStep() ? task.targetFolder : sourceFolder(task));
+    if (!isDelete(task) && !task.takesStep())
         text = tr("%1 → %2").arg(text, QDir::toNativeSeparators(task.targetFolder));
     if (task.state != TransferState::Running && task.state != TransferState::Paused)
         return text;
@@ -465,13 +602,17 @@ TransferTexts::Row TransferTexts::severalTasks(const QList<const core::TransferT
         if (first->state != TransferState::Running && task->state == TransferState::Running)
             first = task;
     }
-    const QString work = isDelete(*first) ? tr("deleting", "one of several tasks")
+    const QString work = first->kind == core::TransferKind::Undo   ? tr("undoing", "one of several tasks")
+                         : first->kind == core::TransferKind::Redo ? tr("redoing", "one of several tasks")
+                         : isDelete(*first) ? tr("deleting", "one of several tasks")
                          : isCopy(*first) ? tr("copying", "one of several tasks")
                                           : tr("moving", "one of several tasks");
     QString others = tr("%n more wait", nullptr, static_cast<int>(active.size() - 1));
     if (active.size() == 2) {
         const core::TransferTaskInfo &other = *(active.first() == first ? active.last() : active.first());
-        others = isDelete(other) ? tr("deleting waits") : isCopy(other) ? tr("copying waits") : tr("moving waits");
+        others = other.kind == core::TransferKind::Undo   ? tr("undoing waits")
+                 : other.kind == core::TransferKind::Redo ? tr("redoing waits")
+                 : isDelete(other) ? tr("deleting waits") : isCopy(other) ? tr("copying waits") : tr("moving waits");
     }
     Row row;
     row.state = stateOf(*first);
@@ -751,6 +892,8 @@ TransferTexts::Line TransferTexts::resultLine(const core::TransferTaskInfo &task
 {
     if (isDelete(task))
         return deleteResult(task);
+    if (task.takesStep())
+        return stepResult(task);
     const bool copy = isCopy(task);
     const Outcome outcome = outcomeOf(task);
     QString text;
@@ -806,6 +949,14 @@ QString TransferTexts::groupTitle(const core::TransferTaskInfo &task, ResultGrou
             return task.forGood ? tr("Deleted for good") : tr("Deleted to the Trash");
         return group == ResultGroup::Cancelled ? tr("Not deleted: you cancelled")
                                                : tr("Not deleted: an error");
+    }
+    if (task.takesStep()) {
+        const bool redo = task.kind == core::TransferKind::Redo;
+        if (group == ResultGroup::Done)
+            return redo ? tr("Redone") : tr("Undone");
+        if (group == ResultGroup::Cancelled)
+            return (redo ? tr("Not redone: %1") : tr("Not undone: %1")).arg(youCancelled());
+        return redo ? tr("Not redone") : tr("Not undone");
     }
     const bool copy = isCopy(task);
     const bool one = task.group(group).objects() == 1;
@@ -907,6 +1058,26 @@ QString TransferTexts::shortReason(const core::TransferFailure &failure)
         return tr("cannot be deleted");
     case TransferErrorKind::NoTrash:
         return tr("this disk has no Trash");
+    case TransferErrorKind::ChangedSince:
+        return tr("changed after that");
+    case TransferErrorKind::PlaceTaken:
+        return tr("the place is taken");
+    case TransferErrorKind::PlaceMissing:
+        return tr("the folder is no longer there");
+    case TransferErrorKind::DiskGone:
+        return tr("the disk is not connected");
+    case TransferErrorKind::NotInTrash:
+        return tr("no longer in the Trash");
+    case TransferErrorKind::FolderNotEmpty:
+        return tr("the folder already has files in it");
+    case TransferErrorKind::ReplacedForGood:
+        return tr("the old version is deleted for good");
+    case TransferErrorKind::ReplacedNotInTrash:
+        return tr("the old version is no longer in the Trash");
+    case TransferErrorKind::CannotMoveBack:
+        return tr("cannot be moved back");
+    case TransferErrorKind::CannotRestore:
+        return tr("cannot be taken out of the Trash");
     }
     return {};
 }
@@ -989,6 +1160,26 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("Cannot be deleted");
     case TransferErrorKind::NoTrash:
         return tr("This disk has no Trash, so it was kept");
+    case TransferErrorKind::ChangedSince:
+        return tr("Changed after that, so it was left as it is");
+    case TransferErrorKind::PlaceTaken:
+        return tr("Something else with this name is in its place");
+    case TransferErrorKind::PlaceMissing:
+        return tr("The folder where it was is no longer there");
+    case TransferErrorKind::DiskGone:
+        return tr("The disk is not connected");
+    case TransferErrorKind::NotInTrash:
+        return tr("It is no longer in the Trash");
+    case TransferErrorKind::FolderNotEmpty:
+        return tr("The folder already has files in it");
+    case TransferErrorKind::ReplacedForGood:
+        return tr("The old version is deleted for good, so nothing was changed");
+    case TransferErrorKind::ReplacedNotInTrash:
+        return tr("The old version is no longer in the Trash, so nothing was changed");
+    case TransferErrorKind::CannotMoveBack:
+        return tr("Cannot be moved back");
+    case TransferErrorKind::CannotRestore:
+        return tr("Cannot be taken out of the Trash");
     }
     return {};
 }

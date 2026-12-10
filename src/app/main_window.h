@@ -55,8 +55,9 @@ public:
     void applyGeometry(const std::optional<core::WindowGeometry> &saved);
 
     // A message in the status bar for `ms` milliseconds: Idle without a dot, Done, or Failed (red).
+    // `step`: the step of the history it tells of, with the link "Скасувати".
     void showNotice(const QString &text, int ms = 15000,
-                    TransferTexts::State state = TransferTexts::State::Idle);
+                    TransferTexts::State state = TransferTexts::State::Idle, quint64 step = 0);
 
     // F5 / F6 (task 020): the selection of the active pane (or its focused item) into the
     // folder of the other pane, as a task of the transfer queue. Nothing, with a short message,
@@ -65,6 +66,10 @@ public:
     void runTransfer(TransferAction action);
     // Delete, rename, new folder (task 022) in the active pane.
     void runFileAction(FileAction action);
+    // Ctrl+Z, Ctrl+Y (task 025): the next step of the history of file actions. Asks first when
+    // copies would be deleted for good; says so when there is nothing to do or one still runs.
+    void runHistoryAction(HistoryAction action);
+    QMenu *mainMenu() const { return m_mainMenu; }
     // The open question before deleting for good, or nullptr.
     DeleteQuestion *deleteQuestion() const { return m_deleteQuestion; }
     StatusMessage *statusMessage() const { return m_message; }
@@ -92,12 +97,14 @@ private:
     QWidget *createTopBar();
     QWidget *createActionBar();
     QWidget *createPanes();
+    QMenu *createMainMenu(QWidget *parent);
     QMenu *createSettingsMenu(QWidget *parent);
 
     // Shows the current Core state.
     void refresh();
     void applyTheme();
     void syncSettingsMenu();
+    void syncMainMenu();
     void onTransfersChanged();
     void onTransferFinished(quint64 id);
     // The exit question while transfers run; true when the window may close.
@@ -120,6 +127,9 @@ private:
     QBoxLayout *m_panesLayout = nullptr;
     PaneWidget *m_left = nullptr;
     PaneWidget *m_right = nullptr;
+    QMenu *m_mainMenu = nullptr;
+    QAction *m_undo = nullptr;
+    QAction *m_redo = nullptr;
     QAction *m_themeSystem = nullptr;
     QAction *m_themeLight = nullptr;
     QAction *m_themeDark = nullptr;

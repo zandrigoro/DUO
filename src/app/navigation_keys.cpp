@@ -172,6 +172,41 @@ std::optional<FileAction> fileActionFor(const QKeyEvent &event)
     return std::nullopt;
 }
 
+const QList<HistoryKeyBinding> &historyKeyBindings()
+{
+    // Z: Windows VK_Z 0x5A, macOS kVK_ANSI_Z 0x06, XKB 52 (evdev KEY_Z 44 + 8).
+    // Y: Windows VK_Y 0x59, macOS kVK_ANSI_Y 0x10, XKB 29 (evdev KEY_Y 21 + 8).
+    static const QList<HistoryKeyBinding> bindings{
+        {HistoryAction::Undo, Qt::ControlModifier, Qt::Key_Z, {0x5A, 0x06, 52}},
+        {HistoryAction::Redo, Qt::ControlModifier, Qt::Key_Y, {0x59, 0x10, 29}},
+        {HistoryAction::Redo, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Z, {0x5A, 0x06, 52}},
+    };
+    return bindings;
+}
+
+std::optional<HistoryAction> historyActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    // The letter first: on a German keyboard Z and Y have changed places.
+    for (const bool byLetter : {true, false}) {
+        for (const HistoryKeyBinding &binding : historyKeyBindings()) {
+            if (modifiers == binding.modifiers
+                && (byLetter ? event.key() == binding.key : samePhysicalKey(binding.physical, event)))
+                return binding.action;
+        }
+    }
+    return std::nullopt;
+}
+
+QString historyShortcutText(HistoryAction action)
+{
+    for (const HistoryKeyBinding &binding : historyKeyBindings()) {
+        if (binding.action == action)
+            return QKeySequence(binding.modifiers | binding.key).toString(QKeySequence::NativeText);
+    }
+    return {};
+}
+
 const QList<SelectionKeyBinding> &selectionKeyBindings()
 {
     // A: Windows VK_A 0x41, macOS kVK_ANSI_A 0x00, XKB 38 (evdev KEY_A 30 + 8).

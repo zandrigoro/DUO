@@ -11,7 +11,8 @@ namespace duo::app {
 
 // The question before something is deleted for good (task 022): a disk without a Trash, or
 // Shift+Delete. It can lose data, so no button is the default one: Enter does nothing, Escape
-// cancels. "Do not ask again" counts only with "Delete for good". Accepted: delete.
+// cancels. "Do not ask again", where it is offered, counts only with "Delete for good". Accepted:
+// delete.
 class DeleteQuestion : public QDialog
 {
     Q_OBJECT

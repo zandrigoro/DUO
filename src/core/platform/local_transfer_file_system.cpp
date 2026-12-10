@@ -190,6 +190,16 @@ bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail, 
     return false;
 }
 
+bool LocalTransferFileSystem::restoreFromTrash(const QString &where, const QString &to, QString *detail)
+{
+    if (!rename(where, to, detail))
+        return false;
+    const QString note = transfer_os::trashNoteOf(where);
+    if (!note.isEmpty())
+        transfer_os::removeFile(note, nullptr);
+    return true;
+}
+
 bool LocalTransferFileSystem::canRemove(const QString &path, QString *detail)
 {
     return transfer_os::canRemove(path, detail);

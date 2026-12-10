@@ -56,7 +56,8 @@ struct TransferShared
     qint64 folderCount = 0;
     qint64 fileCount = 0;
     bool finished = false;
-    QList<DeletedItem> deleted;
+    QList<DoneObject> journal; // when finished
+    QList<DoneObject> left;
     bool dirty = false; // something changed since the queue last looked
 
     // Worker: waits while the task is paused. False when it is cancelled.
@@ -142,7 +143,10 @@ private:
         QString path;
         QString targetFolder;
         Mode mode = Mode::Copy;
+        QString made;       // the folder made for it on the other disk; empty: it was there
+        bool empty = false; // it had nothing inside: one object of the result
     };
+    using ReplacedFile = std::shared_ptr<const DoneObject::Replaced>;
 
     // Waits while paused. False when the task is cancelled.
     bool checkpoint();
@@ -183,7 +187,7 @@ private:
                    int depth);
     void mergeFolder(const QFileInfo &source, const QString &targetFolder, const QString &existing,
                      Mode mode, int depth);
-    void sameFile(const QFileInfo &source, const QString &targetFolder, Mode mode);
+    void sameFile(const QFileInfo &source, const QFileInfo &existing, const QString &targetFolder, Mode mode);
     void copyFolder(const QFileInfo &source, const QString &targetFolder, const QString &name,
                     Mode mode, int depth);
     void copyLink(const QFileInfo &source, const QString &targetFolder, const QString &name,
@@ -199,6 +203,14 @@ private:
     void writeSeparate(qsizetype index);
     std::optional<ConflictAnswer> waitForAnswer();
     void removeEmptiedFolders();
+
+    // The journal for undo (task 025). `replaced`: the file that was at `target` before.
+    void noteMoved(const QString &source, const QString &target, qint64 files, qint64 folders,
+                   const ReplacedFile &replaced = {});
+    void noteCopied(const QFileInfo &source, const QString &target, const ReplacedFile &replaced);
+    // The existing file `target` goes to the Trash, where the disk has one; `replaced` describes
+    // it. False: it could not, and stays.
+    bool putAway(const QString &target, QString *detail, ReplacedFile &replaced);
 
     // The name an item is written under when it is a copy next to the original.
     QString besideName(const TransferItem &item, const QFileInfo &source) const;
@@ -255,6 +267,7 @@ private:
     QHash<QString, TransferItem> m_besideItems; // by source: a retry needs the name too
     bool m_vanished = false; // a source went away after the counting: totals may differ
     QList<Emptied> m_emptied;
+    QList<DoneObject> m_journal;
     Volumes m_volumes;                  // of the item being counted or written
     QHash<QString, QString> m_fileSystems; // folder -> file system type, asked once
     QHash<QString, bool> m_trashes;        // target folder -> it has a Trash, asked once

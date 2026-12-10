@@ -1,4 +1,4 @@
-// Tasks 022, 023: the keys of delete, rename, new folder and the selection, also in the
+// Tasks 022, 023, 025: the keys of delete, rename, new folder, the selection, undo and redo, also in the
 // Ukrainian layout.
 
 #include <QKeyEvent>
@@ -26,6 +26,10 @@ constexpr int kCyrillicTe = 0x0422; // "Т": what the N key types in the Ukraini
 const PhysicalKey kN{0x4E, 0x2D, 57};
 constexpr int kCyrillicEf = 0x0424; // "Ф": the A key
 const PhysicalKey kA{0x41, 0x00, 38};
+constexpr int kCyrillicYa = 0x042F; // "Я": the Z key
+const PhysicalKey kZ{0x5A, 0x06, 52};
+constexpr int kCyrillicEn = 0x041D; // "Н": the Y key
+const PhysicalKey kY{0x59, 0x10, 29};
 
 } // namespace
 
@@ -85,6 +89,36 @@ private slots:
             QVERIFY(!transferActionFor(event));
             QVERIFY(!navigationActionFor(event));
             QVERIFY(!fileActionFor(event));
+        }
+    }
+
+    void historyKeys()
+    {
+        const Qt::KeyboardModifiers ctrlShift = Qt::ControlModifier | Qt::ShiftModifier;
+        QCOMPARE(historyActionFor(press(Qt::Key_Z, Qt::ControlModifier, kZ)), HistoryAction::Undo);
+        QCOMPARE(historyActionFor(press(Qt::Key_Y, Qt::ControlModifier, kY)), HistoryAction::Redo);
+        QCOMPARE(historyActionFor(press(Qt::Key_Z, ctrlShift, kZ)), HistoryAction::Redo);
+        // The Ukrainian layout.
+        QCOMPARE(historyActionFor(press(kCyrillicYa, Qt::ControlModifier, kZ)), HistoryAction::Undo);
+        QCOMPARE(historyActionFor(press(kCyrillicEn, Qt::ControlModifier, kY)), HistoryAction::Redo);
+        QCOMPARE(historyActionFor(press(kCyrillicYa, ctrlShift, kZ)), HistoryAction::Redo);
+        // The German one: the letters have changed places, the letter counts.
+        QCOMPARE(historyActionFor(press(Qt::Key_Z, Qt::ControlModifier, kY)), HistoryAction::Undo);
+        QCOMPARE(historyActionFor(press(Qt::Key_Y, Qt::ControlModifier, kZ)), HistoryAction::Redo);
+        // Typed as text, and other keys.
+        QVERIFY(!historyActionFor(press(Qt::Key_Z, Qt::NoModifier, kZ, QStringLiteral("z"))));
+        QVERIFY(!historyActionFor(press(kCyrillicYa, Qt::NoModifier, kZ, QStringLiteral("я"))));
+        QVERIFY(!historyActionFor(press(Qt::Key_A, Qt::ControlModifier, kA)));
+        QVERIFY(!historyActionFor(press(Qt::Key_Y, ctrlShift, kY)));
+        for (const HistoryKeyBinding &binding : historyKeyBindings()) {
+            const QKeyEvent event = press(binding.key, binding.modifiers, binding.physical);
+            QCOMPARE(historyActionFor(event), binding.action);
+            QVERIFY(!historyShortcutText(binding.action).isEmpty());
+            QVERIFY(!tabActionFor(event));
+            QVERIFY(!transferActionFor(event));
+            QVERIFY(!navigationActionFor(event));
+            QVERIFY(!fileActionFor(event));
+            QVERIFY(!selectionActionFor(event));
         }
     }
 
