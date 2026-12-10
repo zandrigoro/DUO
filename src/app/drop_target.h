@@ -32,7 +32,9 @@ class DropTarget : public QObject
 
 public:
     static constexpr int kSpringMs = 1000;
-    static constexpr int kScrollEdge = 32; // logical pixels from the upper or the lower edge
+    // Logical pixels from the upper or the lower edge, as Qt's item views: less than a row, so the
+    // last row shown can still take a drop without scrolling away.
+    static constexpr int kScrollEdge = 16;
     static constexpr int kScrollMs = 40;
 
     // How many scroll steps a drag at height `y` of a view `height` high scrolls in kScrollMs: up
