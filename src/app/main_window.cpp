@@ -48,7 +48,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
                        core::PaneTree &leftTree, core::PaneTree &rightTree,
                        core::HistoryStore &history, core::TransferQueue &transfers,
                        core::FileActions &actions, core::FileClipboard &clipboard,
-                       core::FileOpener &opener, QWidget *parent)
+                       core::FileOpener &opener, core::FileDrag &drag, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
@@ -61,6 +61,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_actions(actions)
     , m_clipboard(clipboard)
     , m_opener(opener)
+    , m_drag(drag)
 {
     setWindowTitle(tr("DUO"));
 
@@ -387,14 +388,18 @@ QWidget *MainWindow::createPanes()
     m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
     m_panesLayout->setContentsMargins(4, 4, 4, 4);
     m_panesLayout->setSpacing(4);
-    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, m_actions, m_opener, panes);
-    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, m_opener, panes);
+    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, m_actions, m_opener, m_drag, panes);
+    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, m_opener, m_drag, panes);
     for (PaneWidget *shown : {m_left, m_right}) {
         connect(shown, &PaneWidget::notice, this, [this](const QString &text, bool bad) {
             // What a pane tells of is a rename, a new folder or a new file it has just done: the last step.
             const core::ActionStep *step = bad ? nullptr : m_actions.history().next(false);
             showNotice(text, bad ? kNotDoneNoticeMs : kDoneNoticeMs,
                        bad ? TransferTexts::State::Failed : TransferTexts::State::Done, step ? step->id : 0);
+        });
+        connect(shown, &PaneWidget::dropped, this, [this](const core::PasteResult &result) {
+            if (result.state == core::PasteResult::State::AlreadyQueued)
+                showAlreadyQueued(result.cut);
         });
         connect(shown, &PaneWidget::copyNamed, this, [this](const QString &source, const QString &name) {
             if (m_transfers.addCopyBeside({source}, name) == 0)
@@ -543,10 +548,15 @@ void MainWindow::paste()
         into->askCopyName(result.source);
         break;
     case State::AlreadyQueued:
-        showNotice(result.cut ? tr("This move is already in the queue") : tr("This copy is already in the queue"),
-                   kDoneNoticeMs);
+        showAlreadyQueued(result.cut);
         break;
     }
+}
+
+void MainWindow::showAlreadyQueued(bool move)
+{
+    showNotice(move ? tr("This move is already in the queue") : tr("This copy is already in the queue"),
+               kDoneNoticeMs);
 }
 
 void MainWindow::runHistoryAction(HistoryAction action)

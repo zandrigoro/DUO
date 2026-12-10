@@ -15,7 +15,8 @@ class MainWindow;
 //
 // DUO_BULK_PROBE=<log file>, DUO_BULK_PROBE_DATA=<empty folder>: makes DUO_BULK_PROBE_FILES (100,000)
 // small files there, selects them all and copies them, moves them, deletes them, pastes them
-// (copied in DUO, by another program, cut in DUO), and repeats a copy that failed for all of them. For each writes
+// (copied in DUO, by another program, cut in DUO), repeats a copy that failed for all of them, and drops them
+// as another program would (task 031). For each writes
 // the time from the key to the painted status bar line, and the longest time the window's thread was
 // away: while the task is prepared (from the key to the end of the counting), at work, and after its
 // end. Then quits. DUO_BULK_PROBE_KEEP=1 only makes the files and opens them, for a try by hand.

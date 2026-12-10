@@ -18,6 +18,7 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_drag.h"
 #include "duo/core/actions/file_opener.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/history/history_store.h"
@@ -123,9 +124,10 @@ struct Duo
         , clipboard(systemClipboard, queue)
         , launcher(std::make_shared<FakeLauncher>())
         , opener(launcher)
+        , drag(fs, queue)
         , finished(&opener, &FileOpener::finished)
         , window(state, settings, leftList, rightList, leftTree, rightTree, history, queue, actions, clipboard,
-                 opener)
+                 opener, drag)
     {
         actions.addPane(&leftList, &leftTree);
         actions.addPane(&rightList, &rightTree);
@@ -186,6 +188,7 @@ struct Duo
     FileClipboard clipboard;
     std::shared_ptr<FakeLauncher> launcher;
     FileOpener opener;
+    FileDrag drag;
     QSignalSpy finished;
     MainWindow window;
 };

@@ -7,6 +7,7 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_drag.h"
 #include "duo/core/actions/file_opener.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/history/history_journal.h"
@@ -29,6 +30,7 @@
 #include "start_workspace.h"
 #include "startup_probe.h"
 #include "state_probe.h"
+#include "system_drop.h"
 #include "titlebar_fonts.h"
 #include "transfer_probe.h"
 #include "tree_probe.h"
@@ -111,13 +113,17 @@ int main(int argc, char* argv[])
     fileClipboard.addPane(&rightList);
     QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &fileClipboard,
                      &duo::core::FileClipboard::followClipboard);
+    // Files dragged over the panes (task 031).
+    duo::app::installSystemDrop();
+    duo::core::FileDrag fileDrag(transferFiles, transfers);
     // Files open in the programs of the system (task 027).
     std::shared_ptr<duo::core::platform::DefaultAppLauncher> launcher = duo::app::transferProbeLauncher();
     if (!launcher)
         launcher = duo::core::platform::createDefaultAppLauncher();
     duo::core::FileOpener fileOpener(launcher);
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
-                                rightTree, historyStore, transfers, fileActions, fileClipboard, fileOpener);
+                                rightTree, historyStore, transfers, fileActions, fileClipboard, fileOpener,
+                                fileDrag);
     window.applyGeometry(loaded.state.window);
     if (loaded.broken) {
         window.showNotice(QCoreApplication::translate(

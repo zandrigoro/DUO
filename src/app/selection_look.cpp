@@ -34,4 +34,17 @@ void paintFocusFrame(QPainter *painter, const QRect &rect, const QPalette &palet
     painter->restore();
 }
 
+void paintDropTarget(QPainter *painter, const QRect &rect, const QPalette &palette)
+{
+    const QColor accent = palette.color(QPalette::Highlight);
+    QColor tint = accent;
+    tint.setAlphaF(0.25f);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(QPen(accent, 2));
+    painter->setBrush(tint);
+    painter->drawRoundedRect(QRectF(rect).adjusted(1, 1, -1, -1), kRadius, kRadius);
+    painter->restore();
+}
+
 } // namespace duo::app

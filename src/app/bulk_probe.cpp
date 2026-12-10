@@ -1,5 +1,6 @@
 #include "bulk_probe.h"
 
+#include <QAbstractItemView>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -8,6 +9,9 @@
 #include <QFile>
 #include <QMimeData>
 #include <QTextStream>
+#include <QUrl>
+#include <QtEndian>
+#include <QDropEvent>
 #include <QTimer>
 
 #include <algorithm>
@@ -17,6 +21,8 @@
 
 #include "after_first_paint.h"
 #include "duo/core/list/file_list_model.h"
+#include "duo/core/platform/clipboard_files.h"
+#include "duo/core/platform/platform_os.h"
 #include "main_window.h"
 #include "navigation_keys.h"
 #include "pane_widget.h"
@@ -63,6 +69,30 @@ private:
     std::atomic<int> m_count{0};
 };
 
+// A DROPFILES block, as Explorer gives it.
+QByteArray windowsList(const QList<QUrl> &urls)
+{
+    QByteArray block(20, '\0');
+    qToLittleEndian<quint32>(20, block.data());
+    qToLittleEndian<quint32>(1, block.data() + 16);
+    QString names;
+    for (const QUrl &url : urls)
+        names += QDir::toNativeSeparators(url.toLocalFile()) + QChar(u'\0');
+    names += QChar(u'\0');
+    QByteArray text(names.size() * 2, '\0');
+    qToLittleEndian<char16_t>(names.utf16(), names.size(), text.data());
+    return block + text;
+}
+
+std::unique_ptr<QMimeData> fromOther(const QList<QUrl> &urls)
+{
+    auto data = std::make_unique<QMimeData>();
+    data->setUrls(urls);
+    if (core::platform::currentOs() == core::platform::PlatformOs::Windows)
+        data->setData(QLatin1String(core::platform::kWindowsFileList), windowsList(urls));
+    return data;
+}
+
 // The clipboard of the system belongs to the user.
 class BulkClipboard : public core::SystemClipboard
 {
@@ -71,19 +101,16 @@ public:
     void setData(std::unique_ptr<QMimeData> data) override { m_data = std::move(data); }
     void clear() override { m_data.reset(); }
 
-    // The same files as another program puts them there: only what every program understands.
-    void takeFromOther()
-    {
-        auto data = std::make_unique<QMimeData>();
-        data->setUrls(m_data->urls());
-        m_data = std::move(data);
-    }
+    // The same files as another program puts them there: only what every program understands, and on
+    // Windows the list of the system as the app reads it (task 031).
+    void takeFromOther() { m_data = fromOther(m_data->urls()); }
 
 private:
     std::unique_ptr<QMimeData> m_data;
 };
 
 BulkClipboard *clipboard = nullptr;
+
 class BulkProbe : public QObject
 {
 public:
@@ -116,7 +143,7 @@ private:
     void run()
     {
         const int files = qEnvironmentVariable("DUO_BULK_PROBE_FILES", QStringLiteral("100000")).toInt();
-        for (const char *name : {"source", "copied", "moved", "trash", "cut", "retried"})
+        for (const char *name : {"source", "copied", "moved", "trash", "cut", "retried", "dropped"})
             QDir().mkpath(path(name));
         for (int i = 0; i < files; ++i) {
             if (i % 200 == 0)
@@ -152,7 +179,29 @@ private:
         measure(QStringLiteral("F5, all refused"), [this] { m_window.runTransfer(TransferAction::CopyToOtherPane); });
         copiesFail = false;
         measure(QStringLiteral("Retry"), [this] { m_queue.retryFailed(m_queue.tasks().constLast().id); });
+        show("copied", "dropped", 0);
+        QList<QUrl> urls;
+        for (const QString &name : QDir(path("copied")).entryList(QDir::Files))
+            urls << QUrl::fromLocalFile(path("copied") + QLatin1Char('/') + name);
+        const std::unique_ptr<QMimeData> dragged = fromOther(urls);
+        measure(QStringLiteral("Drop from another program"), [this, &dragged] { drop(*dragged); });
         QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+    }
+
+    // Into the right pane, as Qt gives a drag of another program: in, a move, the drop.
+    void drop(const QMimeData &data)
+    {
+        QWidget *viewport = m_window.pane(core::PaneSide::Right)->currentView()->viewport();
+        const QPointF at(viewport->width() / 2.0, viewport->height() - 5.0);
+        const Qt::DropActions offered = Qt::DropActions(Qt::CopyAction) | Qt::MoveAction;
+        QDragEnterEvent enter(at, offered, &data, Qt::LeftButton, Qt::ControlModifier);
+        QCoreApplication::sendEvent(viewport, &enter);
+        QDragMoveEvent move(at, offered, &data, Qt::LeftButton, Qt::ControlModifier);
+        QCoreApplication::sendEvent(viewport, &move);
+        QDropEvent drop(at, offered, &data, Qt::NoButton, Qt::ControlModifier);
+        QCoreApplication::sendEvent(viewport, &drop);
+        if (!drop.isAccepted())
+            log(QStringLiteral("the drop was refused"));
     }
 
     static QString path(const char *name) { return dataFolder() + QLatin1Char('/') + QLatin1String(name); }

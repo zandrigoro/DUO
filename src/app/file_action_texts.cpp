@@ -165,6 +165,19 @@ QString FileActionTexts::clipboardRefused()
     return tr("the clipboard is busy, try again");
 }
 
+QString FileActionTexts::dropHint(core::DropEffect effect, const QString &folder)
+{
+    switch (effect) {
+    case core::DropEffect::None:
+        break;
+    case core::DropEffect::Copy:
+        return folder.isEmpty() ? tr("Copy", "what a drop does") : tr("Copy to “%1”", "what a drop does").arg(folder);
+    case core::DropEffect::Move:
+        return folder.isEmpty() ? tr("Move", "what a drop does") : tr("Move to “%1”", "what a drop does").arg(folder);
+    }
+    return {};
+}
+
 QString FileActionTexts::openReason(const QString &path, const core::platform::OpenResult &result)
 {
     using core::platform::OpenStatus;

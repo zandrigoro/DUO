@@ -5,6 +5,7 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_drag.h"
 #include "duo/core/actions/file_opener.h"
 #include "duo/core/list/pane_list.h"
 #include "navigation_keys.h"
@@ -44,6 +45,9 @@ public:
     static QString noFilesToPaste();    // "У буфері обміну немає файлів"
     static QString alreadyInFolder();   // "файли вже в цій папці"
     static QString clipboardRefused();  // another program holds the clipboard
+
+    // At the mouse during a drag (task 031): "Копіювати", "Перемістити в «Фото»". Empty for None.
+    static QString dropHint(core::DropEffect effect, const QString &folder);
 
     // Opening files (task 027): what was not opened and why, in one line. Empty: all were.
     static QString notOpened(const core::OpenReport &report);

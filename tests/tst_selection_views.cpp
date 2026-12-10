@@ -215,6 +215,8 @@ private slots:
         s.click(1, kCtrl);
         QCOMPARE(s.rows(), QStringLiteral("1 3"));
         QTest::mouseDClick(s.view()->viewport(), Qt::LeftButton, kCtrl, s.centre(1));
+        // QTest leaves the button down; a selected item is taken off when it goes up (task 031).
+        QTest::mouseRelease(s.view()->viewport(), Qt::LeftButton, kCtrl, s.centre(1));
         QCOMPARE(opened.count(), 1);
         QCOMPARE(s.rows(), QStringLiteral("3"));
     }

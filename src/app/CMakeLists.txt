@@ -14,6 +14,8 @@ qt_add_executable(duo
     copy_name_box.cpp
     delete_question.h
     delete_question.cpp
+    drop_hint.h
+    drop_hint.cpp
     file_action_texts.h
     file_action_texts.cpp
     font_warmup.h
@@ -50,6 +52,8 @@ qt_add_executable(duo
     navigation_button.cpp
     navigation_keys.h
     navigation_keys.cpp
+    pane_drop.h
+    pane_drop.cpp
     pane_widget.h
     qt_clipboard.h
     pane_widget.cpp
@@ -70,6 +74,7 @@ qt_add_executable(duo
     tab_bar.cpp
     tab_list_popup.h
     tab_list_popup.cpp
+    system_drop.h
     status_message.h
     status_message.cpp
     startup_probe.h
@@ -110,6 +115,9 @@ set_target_properties(duo PROPERTIES
 
 if(WIN32)
     target_sources(duo PRIVATE duo.manifest) # instead of the one Qt would add
+    target_sources(duo PRIVATE windows_system_drop.cpp)
+else()
+    target_sources(duo PRIVATE other_system_drop.cpp)
 endif()
 
 target_link_libraries(duo PRIVATE duo_core Qt6::Widgets duo_warnings)

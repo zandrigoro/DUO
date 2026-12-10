@@ -411,6 +411,8 @@ void FileListView::drawRow(QPainter *painter, const QStyleOptionViewItem &option
     if (core::platform::currentOs() == core::platform::PlatformOs::MacOS && hasFocus()
         && index.row() == currentIndex().row())
         paintFocusFrame(painter, cells, palette());
+    if (index.row() == dropRow())
+        paintDropTarget(painter, cells.intersected(viewport()->rect()), palette());
 }
 
 QList<FileListModel::RowRun> FileListView::rowsIn(const QRect &area) const

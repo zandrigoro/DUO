@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "duo/core/actions/file_actions.h"
+#include "duo/core/actions/file_drag.h"
 #include "duo/core/actions/file_opener.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
@@ -58,7 +59,7 @@ class PaneWidget : public QWidget
 public:
     PaneWidget(core::WindowLayoutState &state, core::PaneList &list, core::PaneTree &tree,
                core::HistoryStore &history, core::FileActions &actions, core::FileOpener &opener,
-               QWidget *parent = nullptr);
+               core::FileDrag &drag, QWidget *parent = nullptr);
 
     FileListView *listView() const { return m_listView; }
     IconListView *iconView() const { return m_iconView; }
@@ -131,6 +132,8 @@ public:
     void finishRename();
 
 signals:
+    // Files were dragged into this pane and dropped (task 031).
+    void dropped(const core::PasteResult &result);
     // What was done or not (`bad`), for the window status bar.
     void notice(const QString &text, bool bad);
     // The name for the copy of `source` was given.
@@ -154,6 +157,8 @@ private:
     void renameTo(const QString &name, bool leaving);
     // A press, release or key in the list views, for the slow second click.
     void followSlowClick(QObject *watched, QEvent *event);
+    // The mouse drags the selected items out of the list, seized at `row` (task 031).
+    void startDrag(int row);
     void refreshTree();
     void refreshNavigation();
     void refreshNotice();

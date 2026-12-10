@@ -96,6 +96,9 @@ public:
         painter->setOpacity(opacity);
         if (option.state & QStyle::State_HasFocus)
             paintFocusFrame(painter, option.rect, option.palette);
+        const auto *view = static_cast<const IconListView *>(option.widget);
+        if (view && index.row() == view->dropRow())
+            paintDropTarget(painter, option.rect, option.palette);
     }
 
 private:
