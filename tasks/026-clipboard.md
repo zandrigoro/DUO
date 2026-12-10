@@ -1,6 +1,6 @@
 # 026: Clipboard for files, and "Copy as…" (name, path)
 
-Status: open
+Status: done (PR #85, accepted 2026-12-10)
 Roadmap item: C6 "Copy as…", clipboard.
 Depends on: 025 (PR #82, merged).
 Branch: `task/026-clipboard`, new pull request.

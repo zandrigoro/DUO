@@ -1,6 +1,6 @@
 # 026-fix-1: the build fails on macOS (and Linux)
 
-Status: open
+Status: done (PR #85, accepted 2026-12-10)
 Fixes: task 026 (PR #85). Push to the same branch `task/026-clipboard`; no new pull request.
 
 ## Problem
