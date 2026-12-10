@@ -1,6 +1,6 @@
 # 031: Drag and drop (part 1): between panes, onto folders, with other programs
 
-Status: open
+Status: done (PR #102, accepted 2026-12-11)
 Roadmap item: C7 Drag and drop.
 Depends on: 030 (PR #98); uses the data of 026 (`makeClipboardFiles()` / `readClipboardFiles()`).
 Branch: `task/031-drag-and-drop`, new pull request.
