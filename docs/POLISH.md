@@ -12,3 +12,5 @@ touches the same place.
 - Status bar and panel rows: no bold verbs ("Копіювання", "Скасовано:", "Скопійовано"… all regular weight). A task that waits
   for a decision: the verb **and its description** ("Копіювання з «Звідки (9)» у «Куди» · 5 файлів") in the orange accent;
   bytes and % stay grey. Mockup: `docs/design/mockups/status-no-bold.html` (author, 2026-12-10).
+- README picture (`docs/screenshots/016/1-few-tabs-both-panes.png`) is Ukrainian and old: replace it with a current one,
+  English UI, dark theme, both panes with a few tabs and real-looking folders, at the laptop's built-in screen size.
