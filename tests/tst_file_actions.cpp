@@ -1,4 +1,4 @@
-// Task 022: delete to the Trash and for good, rename, new folder.
+// Task 022: delete to the Trash and for good, rename, new folder. Task 027: new file.
 
 #include <QDir>
 #include <QDirIterator>
@@ -10,7 +10,9 @@
 #include <QThread>
 
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <utility>
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/folders/folder_source_registry.h"
@@ -55,6 +57,12 @@ public:
         wait();
         return LocalTransferFileSystem::removeFile(path, detail);
     }
+    bool rename(const QString &from, const QString &to, QString *detail) override
+    {
+        if (beforeRename)
+            std::exchange(beforeRename, {})(to);
+        return LocalTransferFileSystem::rename(from, to, detail);
+    }
     void wait()
     {
         const int call = ++calls;
@@ -62,6 +70,7 @@ public:
             QThread::msleep(5);
     }
 
+    std::function<void(const QString &to)> beforeRename; // once
     QString trashFolder;
     std::atomic<bool> trash = true;
     std::atomic<int> trashed = 0;
@@ -740,7 +749,79 @@ private slots:
         QVERIFY(steps().isEmpty());
     }
 
+    void newFolderInVanishedFolder()
+    {
+        QVERIFY(m_actions->createFolder(at("gone"), QStringLiteral("x")).folderMissing);
+    }
+
+    // --- New file (task 027)
+
+    void newFile()
+    {
+        const int before = static_cast<int>(everything().size());
+        QStringList made;
+        for (const char *base : {"Новий текстовий файл.txt", "Новий текстовий файл.txt", "Новий текстовий файл.txt",
+                                 "Новий файл.md", "Новий файл", "Новий файл"}) {
+            const FileActionResult result = m_actions->createFile(m_work, QString::fromUtf8(base));
+            QVERIFY2(result.ok, qPrintable(result.detail));
+            QVERIFY(QFileInfo(result.path).isFile());
+            QCOMPARE(QFileInfo(result.path).size(), 0);
+            made << QFileInfo(result.path).fileName();
+        }
+        QCOMPARE(made, (QStringList{"Новий текстовий файл.txt", "Новий текстовий файл (2).txt",
+                                    "Новий текстовий файл (3).txt", "Новий файл.md", "Новий файл", "Новий файл (2)"}));
+        QCOMPARE(everything().size(), before + made.size()); // no temporary file is left
+        QCOMPARE(steps().size(), made.size());
+        QCOMPARE(steps().last().kind, ActionKind::NewFile);
+        QCOMPARE(steps().last().objects.first().path, at("Новий файл (2)"));
+    }
+
+    // The name appears between the look and the rename: that file stays, the new one gets a number.
+    void newFileNeverReplaces()
+    {
+        m_fs->beforeRename = [](const QString &to) { writeFile(to, "somebody else's"); };
+        const FileActionResult result = m_actions->createFile(m_work, QStringLiteral("a new one.txt"));
+        QVERIFY(result.ok);
+        QCOMPARE(result.path, at("a new one (2).txt"));
+        QCOMPARE(QFileInfo(result.path).size(), 0);
+        QFile other(at("a new one.txt"));
+        QVERIFY(other.open(QIODevice::ReadOnly));
+        QCOMPARE(other.readAll(), QByteArray("somebody else's"));
+    }
+
+    void newFileWhereItCannotBe()
+    {
+        const FileActionResult gone = m_actions->createFile(at("gone"), QStringLiteral("x.txt"));
+        QVERIFY(!gone.ok && gone.folderMissing);
+        QVERIFY(steps().isEmpty());
+        const QStringList before = everything();
+        const ReadOnlyFolder readOnly(m_work);
+        if (!readOnly.ok)
+            QSKIP("the test could not make a folder read-only (it runs as root)");
+        const FileActionResult refused = m_actions->createFile(m_work, QStringLiteral("x.txt"));
+        QVERIFY(!refused.ok && !refused.folderMissing);
+        QCOMPARE(refused.cause, SystemErrorCause::NoAccess);
+        QCOMPARE(everything(), before);
+        QVERIFY(steps().isEmpty());
+    }
+
+    // Create and the first name are one step.
+    void newFileAndItsNameAreOneStep()
+    {
+        const FileActionResult made = m_actions->createFile(m_work, QStringLiteral("x.txt"));
+        QVERIFY(m_actions->rename(made.path, QStringLiteral("нотатки.txt"), true).ok);
+        QCOMPARE(steps().size(), 1);
+        QCOMPARE(steps().last().name, QStringLiteral("нотатки.txt"));
+        run(m_actions->history().start(m_actions->history().prepare(false)));
+        QVERIFY(!isThere(at("x.txt")) && !isThere(at("нотатки.txt")));
+        QCOMPARE(m_fs->trashed.load(), 1);
+    }
+
 private:
+    QStringList everything() const
+    {
+        return QDir(m_work).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    }
     QString at(const char *name) const { return m_work + QLatin1Char('/') + QString::fromUtf8(name); }
     const QList<ActionStep> &steps() const { return m_actions->history().undoSteps(); }
     // Waits until the task ends and is announced.

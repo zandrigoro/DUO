@@ -65,18 +65,18 @@ struct DoneObject
     bool counts() const { return files + folders > 0; }
 };
 
-enum class ActionKind { Copy, Move, Rename, NewFolder, Delete };
+enum class ActionKind { Copy, Move, Rename, NewFolder, NewFile, Delete };
 
 // One step of the history: a finished action, its objects in the order they were done.
 struct ActionStep
 {
     quint64 id = 0;   // given by the history
-    quint64 task = 0; // the task of the queue that did it; 0: rename, new folder
+    quint64 task = 0; // the task of the queue that did it; 0: rename, new folder, new file
     ActionKind kind = ActionKind::Copy;
     QString name = {};    // the one chosen object; empty: several
     QString newName = {}; // Rename
     QString sourceFolder = {};
-    QString targetFolder = {}; // Rename, NewFolder, Delete: the same
+    QString targetFolder = {}; // Rename, NewFolder, NewFile, Delete: the same
     QList<DoneObject> objects = {};
 
     qint64 files() const;

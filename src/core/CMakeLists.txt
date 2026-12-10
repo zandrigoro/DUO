@@ -107,15 +107,17 @@ add_library(duo_core STATIC
     transfers/transfer_worker.h
     transfers/transfer_worker.cpp
 
-    # Delete, rename, new folder (task 022)
+    # Delete, rename, new folder (task 022), new file and open (task 027)
     include/duo/core/actions/item_name.h
     include/duo/core/actions/action_history.h
     include/duo/core/actions/file_actions.h
     include/duo/core/actions/file_clipboard.h
+    include/duo/core/actions/file_opener.h
     actions/item_name.cpp
     actions/action_history.cpp
     actions/file_actions.cpp
     actions/file_clipboard.cpp
+    actions/file_opener.cpp
 
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h
@@ -156,6 +158,7 @@ if(WIN32)
     target_sources(duo_core PRIVATE
         platform/windows/windows_file_attributes_provider.h
         platform/windows/windows_file_attributes_provider.cpp
+        platform/windows/windows_default_app_launcher.cpp
         platform/windows/windows_directory_lister.cpp
         platform/windows/windows_folder_watcher.cpp
         platform/windows/windows_transfer_os.cpp)
@@ -165,10 +168,20 @@ else()
         platform/qt_file_attributes_provider.cpp
         platform/qt_directory_lister.cpp
         platform/qt_folder_watcher.cpp
+        platform/unix_open_command.h
+        platform/unix_open_command.cpp
         platform/unix_transfer_os.cpp)
+    if(APPLE)
+        target_sources(duo_core PRIVATE platform/macos_default_app_launcher.cpp)
+    else()
+        target_sources(duo_core PRIVATE platform/linux_default_app_launcher.cpp)
+    endif()
 endif()
 
 target_include_directories(duo_core PUBLIC include)
 target_link_libraries(duo_core
     PUBLIC Qt6::Core
     PRIVATE duo_warnings)
+if(WIN32)
+    target_link_libraries(duo_core PRIVATE shell32 ole32)
+endif()

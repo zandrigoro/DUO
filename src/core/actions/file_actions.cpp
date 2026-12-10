@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRandomGenerator>
 #include <QSet>
 #include <QThread>
 
@@ -17,7 +18,7 @@ namespace {
 constexpr int kRenameTries = 5;
 constexpr int kRenameWaitMs = 20;
 
-constexpr int kMaxFolderNumber = 10000;
+constexpr int kMaxNumber = 10000;
 
 bool existsAt(const QString &path)
 {
@@ -139,7 +140,7 @@ NameCheck FileActions::checkNewName(const QString &folder, const QString &name) 
     return existsAt(QDir(folder).filePath(name)) ? NameCheck{NameProblem::Taken} : NameCheck{};
 }
 
-FileActionResult FileActions::rename(const QString &path, const QString &newName, bool newFolder)
+FileActionResult FileActions::rename(const QString &path, const QString &newName, bool newObject)
 {
     FileActionResult result;
     const QFileInfo info(path);
@@ -171,7 +172,7 @@ FileActionResult FileActions::rename(const QString &path, const QString &newName
     if (result.ok) {
         result.path = to;
         followRename(from, to, isFolder);
-        if (!newFolder || !m_history.nameNewFolder(from, to)) {
+        if (!newObject || !m_history.nameNewObject(from, to)) {
             DoneObject renamed{DoneObject::Kind::Moved, to, from, stampOf(to)};
             ++(renamed.stamp.kind == ObjectStamp::Kind::Folder ? renamed.folders : renamed.files);
             m_history.add({.kind = ActionKind::Rename,
@@ -209,7 +210,7 @@ void FileActions::followRename(const QString &from, const QString &to, bool isFo
 FileActionResult FileActions::createFolder(const QString &folder, const QString &baseName)
 {
     FileActionResult result;
-    for (int n = 1; n < kMaxFolderNumber; ++n) {
+    for (int n = 1; n < kMaxNumber; ++n) {
         const QString name = n == 1 ? baseName : numberedName(baseName, n, true);
         const QString path = QDir(folder).filePath(name);
         if (existsAt(path))
@@ -223,20 +224,60 @@ FileActionResult FileActions::createFolder(const QString &folder, const QString 
     }
     if (!result.ok) {
         result.cause = m_fs->errorCause(result.detail);
+        result.folderMissing = !QFileInfo::exists(folder);
         return result;
     }
+    DoneObject made{DoneObject::Kind::MadeFolder, QFileInfo(result.path).absoluteFilePath()};
+    made.folders = 1;
+    noteCreated(folder, ActionKind::NewFolder, made);
+    return result;
+}
+
+FileActionResult FileActions::createFile(const QString &folder, const QString &baseName)
+{
+    FileActionResult result;
+    const QString temporary = QDir(folder).filePath(
+        QStringLiteral(".duo-%1.tmp").arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
+    if (!m_fs->createFile(temporary, &result.detail)) {
+        result.cause = m_fs->errorCause(result.detail);
+        result.folderMissing = !QFileInfo::exists(folder);
+        return result;
+    }
+    for (int n = 1; n < kMaxNumber; ++n) {
+        const QString path = QDir(folder).filePath(n == 1 ? baseName : numberedName(baseName, n, false));
+        if (existsAt(path))
+            continue;
+        result.detail.clear();
+        result.ok = m_fs->rename(temporary, path, &result.detail);
+        if (!result.ok && existsAt(path))
+            continue; // somebody else was faster
+        result.path = path;
+        break;
+    }
+    if (!result.ok) {
+        result.cause = m_fs->errorCause(result.detail);
+        result.folderMissing = !QFileInfo::exists(folder);
+        m_fs->removeFile(temporary, nullptr);
+        return result;
+    }
+    DoneObject made{DoneObject::Kind::Appeared, QFileInfo(result.path).absoluteFilePath()};
+    made.stamp = stampOf(made.path);
+    made.files = 1;
+    noteCreated(folder, ActionKind::NewFile, made);
+    return result;
+}
+
+void FileActions::noteCreated(const QString &folder, ActionKind kind, const DoneObject &made)
+{
     for (const Pane &pane : std::as_const(m_panes)) {
         if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), folder))
             pane.list->refreshAfterChange();
     }
-    DoneObject made{DoneObject::Kind::MadeFolder, QFileInfo(result.path).absoluteFilePath()};
-    made.folders = 1;
-    m_history.add({.kind = ActionKind::NewFolder,
-                   .name = QFileInfo(result.path).fileName(),
+    m_history.add({.kind = kind,
+                   .name = QFileInfo(made.path).fileName(),
                    .sourceFolder = folder,
                    .targetFolder = folder,
                    .objects = {made}});
-    return result;
 }
 
 void FileActions::onTaskStarting(quint64 id)

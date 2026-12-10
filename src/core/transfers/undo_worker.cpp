@@ -285,7 +285,7 @@ UndoWorker::Outcome UndoWorker::undoAppeared(const DoneObject &object)
     if (hasTrash(object.path)) {
         if (!m_fs->moveToTrash(object.path, &detail, &where))
             return fail(object, TransferErrorKind::CannotTrash, detail);
-    } else if (!m_forGood || object.from.isEmpty()) {
+    } else if (!m_forGood || (object.from.isEmpty() && m_step.kind != ActionKind::NewFile)) {
         return fail(object, TransferErrorKind::NoTrash); // never for good without the question
     } else if (!m_fs->removeFile(object.path, &detail)) {
         return fail(object, TransferErrorKind::CannotDelete, detail);
@@ -304,10 +304,12 @@ UndoWorker::Outcome UndoWorker::undoGone(const DoneObject &object)
     if (const auto bad = checkPlace(object, object.path))
         return *bad;
     const bool copies = comesFromCopy(object);
+    // A new file was empty, and went only because it still was: it is simply made again.
+    const bool makes = m_step.kind == ActionKind::NewFile && object.trashed.isEmpty();
     if (copies) {
         if (const auto bad = checkObject(object, object.from, object.fromStamp))
             return *bad;
-    } else {
+    } else if (!makes) {
         const ObjectStamp now = object.trashed.isEmpty() ? ObjectStamp() : stampOf(object.trashed);
         if (now.kind == ObjectStamp::Kind::Missing)
             return fail(object, TransferErrorKind::NotInTrash);
@@ -319,7 +321,10 @@ UndoWorker::Outcome UndoWorker::undoGone(const DoneObject &object)
         return *bad;
 
     QString detail;
-    if (copies) {
+    if (makes) {
+        if (!m_fs->createFile(object.path, &detail))
+            return fail(object, TransferErrorKind::CannotWrite, detail);
+    } else if (copies) {
         const Outcome copied = copy(object, object.from, object.path);
         if (copied != Outcome::Done) {
             refillPlace(object.path, put);

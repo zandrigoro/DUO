@@ -119,6 +119,16 @@ CopyResult LocalTransferFileSystem::copyFile(const QString &source, const QStrin
     return result;
 }
 
+bool LocalTransferFileSystem::createFile(const QString &path, QString *detail)
+{
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return true;
+    if (detail)
+        *detail = file.errorString();
+    return false;
+}
+
 bool LocalTransferFileSystem::createFolder(const QString &path, QString *detail)
 {
     if (QDir().mkdir(path))

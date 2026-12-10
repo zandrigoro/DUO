@@ -150,7 +150,8 @@ private slots:
         QTest::addColumn<QString>("action");
         for (const char *name :
              {"copy", "copy beside", "move", "move to another disk", "delete", "rename", "rename letter case",
-              "rename folder", "new folder", "new folder with its name", "copy replaces", "move replaces",
+              "rename folder", "new folder", "new folder with its name", "new file",
+              "new file with its name", "copy replaces", "move replaces",
               "move to another disk replaces", "copy merges", "move merges", "move of the same file"})
             QTest::newRow(name) << QString::fromLatin1(name);
     }
@@ -198,6 +199,13 @@ private slots:
             const QString name = action.endsWith(QLatin1String("case")) ? QStringLiteral("1.TXT")
                                                                          : QStringLiteral("new name");
             QVERIFY(m_actions->rename(at(folder ? "a/folder" : "a/1.txt"), name).ok);
+        } else if (action.startsWith(QLatin1String("new file"))) {
+            kind = ActionKind::NewFile;
+            objects = 1;
+            const FileActionResult made = m_actions->createFile(at("a"), QStringLiteral("New file.txt"));
+            QVERIFY(made.ok);
+            if (action.endsWith(QLatin1String("name")))
+                QVERIFY(m_actions->rename(made.path, QStringLiteral("notes.txt"), true).ok);
         } else {
             kind = ActionKind::NewFolder;
             objects = 1;
@@ -436,6 +444,36 @@ private slots:
         QCOMPARE(task.failures.value(0).kind, TransferErrorKind::FolderNotEmpty);
         QCOMPARE(task.failures.value(0).object(), at("a/x"));
         QVERIFY(QFile::exists(at("a/x/1.txt")));
+    }
+
+    // Something was written into the new file: it stays.
+    void newFileWithTextStays()
+    {
+        QVERIFY(m_actions->createFile(at("a"), QStringLiteral("x.txt")).ok);
+        QVERIFY(writeFile(at("a/x.txt"), "my text"));
+        QCOMPARE(take(false).failures.value(0).kind, TransferErrorKind::ChangedSince);
+        QCOMPARE(readFile(at("a/x.txt")), QByteArray("my text"));
+    }
+
+    // A disk without a Trash: the question first; then it goes, and a redo makes it again.
+    void newFileWithoutTrash()
+    {
+        m_fs->trash = false;
+        QVERIFY(m_actions->createFile(at("a"), QStringLiteral("x.txt")).ok);
+        const StepRequest request = history().prepare(false);
+        QVERIFY(request.asks());
+        QCOMPARE(request.files, 1);
+        for (int round = 0; round < 2; ++round) {
+            QCOMPARE(reasons(finish(history().start(history().prepare(false)))), QString());
+            QVERIFY(!QFile::exists(at("a/x.txt")));
+            QCOMPARE(reasons(take(true)), QString());
+            QCOMPARE(readFile(at("a/x.txt")), QByteArray());
+        }
+        // Never over another file.
+        QCOMPARE(reasons(finish(history().start(history().prepare(false)))), QString());
+        QVERIFY(writeFile(at("a/x.txt"), "another"));
+        QCOMPARE(take(true).failures.value(0).kind, TransferErrorKind::PlaceTaken);
+        QCOMPARE(readFile(at("a/x.txt")), QByteArray("another"));
     }
 
     // A file added to a copied folder stays, with its folder; the copies go.

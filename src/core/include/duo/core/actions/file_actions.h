@@ -35,7 +35,7 @@ struct DeleteRequest
     bool isEmpty() const { return paths.isEmpty(); }
 };
 
-// The answer of rename() and createFolder().
+// The answer of rename(), createFolder() and createFile().
 struct FileActionResult
 {
     bool ok = false;
@@ -43,10 +43,11 @@ struct FileActionResult
     NameCheck check; // the name is wrong; nothing was tried
     platform::SystemErrorCause cause = platform::SystemErrorCause::Other; // the system refused
     QString detail;  // its text
+    bool folderMissing = false; // nothing could be created: the folder is no longer there
 };
 
-// Delete, rename, new folder (task 022): the actions behind the commands, for both panes.
-// Delete runs in the transfer queue; rename and new folder are done at once. The panes, the
+// Delete, rename, new folder (task 022), new file (task 027): the actions behind the commands, for
+// both panes. Delete runs in the transfer queue; the others are done at once. The panes, the
 // trees and the tabs follow a renamed folder, also when an undo renames it back. Holds the
 // history of all file actions (task 025).
 class FileActions : public QObject
@@ -81,10 +82,13 @@ public:
     NameCheck checkName(const QString &path, const QString &newName);
     // The name `name` for a copy of something in `folder`: also never the original's own.
     NameCheck checkNewName(const QString &folder, const QString &name) const;
-    // `newFolder`: the first name of a folder just created; one step of the history with it.
-    FileActionResult rename(const QString &path, const QString &newName, bool newFolder = false);
+    // `newObject`: the first name of a folder or file just created; one step of the history with it.
+    FileActionResult rename(const QString &path, const QString &newName, bool newObject = false);
     // Creates `baseName` in `folder`, or "baseName (2)", "(3)"... when it is taken.
     FileActionResult createFolder(const QString &folder, const QString &baseName);
+    // The same for an empty file; the number goes before the extension: "baseName (2).txt". It gets
+    // its name only when it is there, and never takes the name of another.
+    FileActionResult createFile(const QString &folder, const QString &baseName);
 
     ActionHistory &history() { return m_history; }
     const ActionHistory &history() const { return m_history; }
@@ -98,6 +102,8 @@ private:
     // The panes, trees and tabs go on under the new name.
     void followRename(const QString &from, const QString &to, bool isFolder);
     void refreshPanes(const TransferTaskInfo &task);
+    // `made` is new in `folder`: the panes look again, the history has a step more.
+    void noteCreated(const QString &folder, ActionKind kind, const DoneObject &made);
     // Nothing of DUO keeps these folders open (PaneList::setHeldFolders).
     void hold(const QStringList &extra = {});
 

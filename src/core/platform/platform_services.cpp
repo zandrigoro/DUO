@@ -20,6 +20,7 @@ PlatformServices PlatformServices::createForCurrentOs()
     // Implemented on every OS.
     services.m_volumes = std::make_unique<QtVolumeProvider>();
     services.m_knownFolders = std::make_unique<QtKnownFoldersProvider>();
+    services.m_launcher = createDefaultAppLauncher();
 #if defined(Q_OS_WIN)
     services.m_attributes = std::make_unique<WindowsFileAttributesProvider>();
 #else
@@ -28,7 +29,6 @@ PlatformServices PlatformServices::createForCurrentOs()
 
     // Not implemented yet on any OS: explicit stubs that throw.
     services.m_trash = std::make_unique<stubs::StubTrash>(os);
-    services.m_launcher = std::make_unique<stubs::StubDefaultAppLauncher>(os);
     services.m_icons = std::make_unique<stubs::StubFileIconProvider>(os);
     services.m_credentials = std::make_unique<stubs::StubCredentialStore>(os);
     services.m_identity = std::make_unique<stubs::StubFileIdentityProvider>(os);

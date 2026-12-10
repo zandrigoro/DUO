@@ -81,6 +81,8 @@ public:
     // On a failure or a stop, `target` may be left (the caller removes it).
     virtual CopyResult copyFile(const QString &source, const QString &target,
                                 const CopyBlockCallback &onBlock) = 0;
+    // Creates the empty file `path`; never replaces: fails when it exists.
+    virtual bool createFile(const QString &path, QString *detail) = 0;
     // Creates the folder `path` (its parent exists).
     virtual bool createFolder(const QString &path, QString *detail) = 0;
     // Gives the folder `target` the modification time and the attributes of `source`.
@@ -136,6 +138,7 @@ public:
     QString realPath(const QString &path) override;
     CopyResult copyFile(const QString &source, const QString &target,
                         const CopyBlockCallback &onBlock) override;
+    bool createFile(const QString &path, QString *detail) override;
     bool createFolder(const QString &path, QString *detail) override;
     void copyFolderMetadata(const QString &source, const QString &target) override;
     bool copySymbolicLink(const QString &source, const QString &link, QString *detail) override;
