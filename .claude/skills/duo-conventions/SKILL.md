@@ -29,5 +29,5 @@ Apply on every DUO task.
 ## Process
 - Branch `task/NNN-name`, small commits in English, tests with code, report in `reports/NNN.md`, pull request at the end.
 - Build and test: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, `cmake --build build --config Release`, `ctest --test-dir build -C Release --output-on-failure`.
-- Window or startup changes on Windows: re-run `tools/resize-probe` and `tools/startup-probe` and report the numbers.
+- Only when a task changes window layout, painting of the panes, or startup: re-run `tools/resize-probe` and `tools/startup-probe` and report the numbers. Otherwise do not run them (author, 2026-12-10: they move the mouse on his screen and take long).
 - Never invent results; state what was not run.

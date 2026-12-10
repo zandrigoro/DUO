@@ -39,6 +39,7 @@ Roadmap item: <id>
 ## Rules
 - One task, one pull request. Keep them small enough to review.
 - CI red means the task is not done.
+- Small fixes (a line of text, a colour, an arrow) are collected in `docs/POLISH.md` and given to the worker as one batch, or with the next bigger task that touches the same place, never one by one (author, 2026-12-10). For a small task the worker runs the tests and only the probe scenes that the change touches. `resize-probe` and `startup-probe` (they move the mouse and take long) only when the task changes window layout, pane painting or startup, or the task asks for them.
 - Probes and scripts that open real DUO windows on the author's computer put them on the laptop's own (built-in) screen, not on the second monitor (author, 2026-12-10). If a probe cannot tell which screen is built-in, add a way to choose the screen and say in the report which one was used.
 - Before handing in the report, wait for CI on all three systems and read the job logs (" error:", "warning:", "not ok", "# SKIP"). The Windows build (MSVC) does not show GCC/Clang warnings such as `-Wmissing-field-initializers`; they break the Linux and macOS builds. The report gives the CI result, not "see the pull request".
 - A criterion that cannot be checked by a test or a command goes to "Manual checks for the author".
