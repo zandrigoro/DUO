@@ -19,6 +19,14 @@ const QString kGnomeFiles = QStringLiteral("x-special/gnome-copied-files");
 const QString kKdeCut = QStringLiteral("application/x-kde-cutselection");
 const QString kDuoCut = QStringLiteral("application/x-duo-cutselection");
 
+// What DUO put on the clipboard itself: 100,000 URLs would take too long to read again (task 029).
+class OwnFiles : public QMimeData
+{
+public:
+    explicit OwnFiles(const ClipboardFiles &own) : files(own) {}
+    const ClipboardFiles files;
+};
+
 bool saysCut(const QMimeData &data, PlatformOs os)
 {
     switch (os) {
@@ -54,7 +62,7 @@ QList<QUrl> urlsOf(const QMimeData &data, PlatformOs os)
 
 std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, PlatformOs os)
 {
-    auto data = std::make_unique<QMimeData>();
+    auto data = std::make_unique<OwnFiles>(files);
     QList<QUrl> urls;
     for (const QString &path : files.paths)
         urls << QUrl::fromLocalFile(path);
@@ -84,18 +92,33 @@ std::unique_ptr<QMimeData> makeClipboardFiles(const ClipboardFiles &files, Platf
 
 ClipboardFiles readClipboardFiles(const QMimeData &data, PlatformOs os)
 {
+    if (const auto *own = dynamic_cast<const OwnFiles *>(&data))
+        return own->files;
     ClipboardFiles files;
-    QSet<QString> seen;
     const QList<QUrl> urls = urlsOf(data, os);
+    QSet<QString> seen;
+    seen.reserve(urls.size());
+    files.paths.reserve(urls.size());
+    QString folder; // of the last path that was taken, with "/" at the end
     for (const QUrl &url : urls) {
         if (!url.isLocalFile())
             continue;
-        const QString path = QDir::cleanPath(url.toLocalFile()); // Finder ends a folder with "/"
-        // A drive or the root has no name to copy it under.
-        if (!QDir::isAbsolutePath(path) || QFileInfo(path).fileName().isEmpty() || seen.contains(path))
-            continue;
+        QString path = url.toLocalFile();
+        // Most are files of one folder: then only the name is new (100,000 of them, task 029).
+        const QStringView name = QStringView(path).sliced(path.lastIndexOf(QLatin1Char('/')) + 1);
+        const bool sameFolder = !folder.isEmpty() && path.size() == folder.size() + name.size()
+                                && path.startsWith(folder);
+        if (!sameFolder || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) {
+            path = QDir::cleanPath(path); // Finder ends a folder with "/"
+            // A drive or the root has no name to copy it under.
+            if (!QDir::isAbsolutePath(path) || QFileInfo(path).fileName().isEmpty())
+                continue;
+            folder = path.left(path.lastIndexOf(QLatin1Char('/')) + 1);
+        }
+        const qsizetype known = seen.size();
         seen.insert(path);
-        files.paths << path;
+        if (seen.size() > known)
+            files.paths << path;
     }
     files.cut = !files.isEmpty() && saysCut(data, os);
     return files;

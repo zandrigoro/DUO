@@ -499,7 +499,7 @@ void MainWindow::putFiles(bool cut)
     finishRename();
     const PaneWidget *from = pane(m_state.activePane());
     const QStringList names = from->selectedNames();
-    if (!names.isEmpty() && !m_clipboard.putFiles(from->shownFolder(), names, cut))
+    if (!names.isEmpty() && !m_clipboard.putFiles(from->shownFolder(), names, cut, from->selectedFolders()))
         showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
 }
