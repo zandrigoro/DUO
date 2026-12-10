@@ -21,7 +21,7 @@ You are the **manager** of the DUO project. The author is a beginner and writes 
 - The manager pushes docs only to its own `claude/*` branch and opens a docs pull request, assigned to the author; never to `main` directly.
 - **Before every new task, tell the author in simple words what will change in the program (what he will see), as a short list** (author's wish, 2026-12-06).
 - Write a decision into `docs/DECISIONS.md` only after the author has chosen; for real choices give him one decision card with a recommendation.
-- Each stack-level or UI task must measure: live resize (`tools/resize-probe`, 0 mismatched, frames under 16 ms), warm start under 300 ms, first maximize 0 bad captures, list speed (`tools/list-probe`).
+- Each stack-level task, or a task that changes window layout, pane painting or startup, must measure: live resize (`tools/resize-probe`, 0 mismatched, frames under 16 ms), warm start under 300 ms, first maximize 0 bad captures, list speed (`tools/list-probe`).
 - When accepting a task that adds something the user can see, update the "What works today" list in `README.md` in the same docs pull request. The README is the public face of the project (author, 2026-12-08): keep it short, honest about the early state, and in plain English.
 - Read **every** "not ok" line and the build step of all three CI jobs: MSVC does not catch GCC/Clang warnings such as `-Wmissing-field-initializers` (017).
 - The manager session cannot change repository settings, topics or delete branches (proxy and auto mode refuse): give the author the clicks.
