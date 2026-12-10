@@ -522,6 +522,7 @@ private slots:
         QTest::newRow("..") << QStringLiteral("..") << NameProblem::Reserved << NameProblem::Reserved;
         QTest::newRow("too long") << QString(256, QLatin1Char('a')) << NameProblem::TooLong
                                   << NameProblem::TooLong;
+        QTest::newRow("128 letters of two bytes") << QString(128, QChar(0x0457)) << ok << NameProblem::TooLong;
     }
     void names()
     {
@@ -534,7 +535,16 @@ private slots:
     void rulesOfTheDisk()
     {
         QCOMPARE(checkItemName(QStringLiteral("a:b?"), NameRules::Windows).character, QLatin1Char(':'));
-        QCOMPARE(m_fs->nameRules(m_work), isWindows() ? NameRules::Windows : NameRules::Unix);
+        QCOMPARE(m_fs->nameRules(m_work), isWindows() ? NameRules::Windows
+                                          : isLinux() ? NameRules::Unix
+                                                      : NameRules::MacOs);
+        // A typed name is never only spaces; a file that is there may have such a name.
+        for (const NameRules rules : {NameRules::Windows, NameRules::Unix, NameRules::MacOs}) {
+            QCOMPARE(checkItemName(QStringLiteral("  "), rules).problem, NameProblem::Empty);
+            QCOMPARE(isNameAllowed(QStringLiteral("  "), rules), rules != NameRules::Windows);
+            QVERIFY(!isNameAllowed(QString(), rules));
+            QVERIFY(isNameAllowed(QStringLiteral("a.txt"), rules));
+        }
     }
 
     // --- Rename

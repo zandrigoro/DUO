@@ -1,13 +1,14 @@
 #include "transfer_worker.h"
 
 #include "transfer_files.h"
+#include "duo/core/actions/item_name.h"
 #include "duo/core/platform/path_case.h"
 #include "duo/core/transfers/transfer_names.h"
 
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
-#include <QRandomGenerator>
+#include <QSet>
 #include <QTimeZone>
 
 namespace duo::core::transfers_detail {
@@ -84,13 +85,7 @@ void TransferWorker::run()
     QList<std::pair<ConflictFolder, qsizetype>> identical; // merges with nothing different or new
     for (qsizetype i = 0; i < m_items.size(); ++i) {
         const TransferItem &item = m_items[i];
-        Mode mode = Mode::Copy;
-        if (m_kind == TransferKind::Move) {
-            const QString sourceVolume = m_fs->volumeId(QFileInfo(item.source).absolutePath());
-            const bool sameVolume = !sourceVolume.isEmpty()
-                                    && sourceVolume == m_fs->volumeId(item.targetFolder);
-            mode = sameVolume ? Mode::Rename : Mode::CopyThenRemove;
-        }
+        const Mode mode = modeOf(item);
         m_modes.append(mode);
         m_volumes = volumesOf(item);
         m_itemVolumes.append(m_volumes);
@@ -99,7 +94,7 @@ void TransferWorker::run()
         const Objects objectsBefore = m_objects;
         const QFileInfo source(item.source);
         // The folder it is in, under another path or the same one: nothing to do (A1).
-        selves.append(!item.beside && sameObject(source.absolutePath(), item.targetFolder));
+        selves.append(!item.beside && isSameFolder(source.absolutePath(), item.targetFolder));
         m_intoItself.append(isIntoItself(item));
         if (m_intoItself.last()) { // not walked: one object, with its reason (024-fix-2)
             ++m_rowFolders;
@@ -181,8 +176,8 @@ void TransferWorker::run()
     describeQuestion(m_question);
 
     std::optional<TransferProblem> problem;
-    if (!m_cancelled) // what a FAT32 target refuses anyway needs no space
-        problem = checkBeforeStart(std::max<qint64>(0, m_neededBytes - m_unwritableBytes));
+    if (!m_cancelled)
+        problem = checkBeforeStart(m_neededBytes);
     {
         const std::lock_guard lock(m_shared->mutex);
         m_shared->totalFiles = m_totals.files;
@@ -321,22 +316,42 @@ bool TransferWorker::sameObject(const QString &a, const QString &b)
 
 TransferWorker::Volumes TransferWorker::volumesOf(const TransferItem &item)
 {
-    const auto typeOf = [this](const QString &folder) {
-        auto it = m_fileSystems.find(folder);
-        if (it == m_fileSystems.end())
-            it = m_fileSystems.insert(folder, m_fs->fileSystemType(folder));
-        return *it;
-    };
-    const QString from = typeOf(QFileInfo(item.source).absolutePath());
-    const QString to = typeOf(item.targetFolder);
+    const std::pair folders{QFileInfo(item.source).absolutePath(), item.targetFolder};
+    if (const auto known = m_folderVolumes.constFind(folders); known != m_folderVolumes.constEnd())
+        return *known;
+    const QString from = m_fs->fileSystemType(folders.first);
+    const QString to = m_fs->fileSystemType(folders.second);
     Volumes volumes;
     volumes.precision = coarser(timePrecisionOf(from), timePrecisionOf(to));
     volumes.fat32Target = isFat32(to);
-    auto trash = m_trashes.find(item.targetFolder);
-    if (trash == m_trashes.end())
-        trash = m_trashes.insert(item.targetFolder, m_fs->hasTrash(item.targetFolder));
-    volumes.trash = *trash;
+    volumes.trash = m_fs->hasTrash(item.targetFolder);
+    volumes.names = m_fs->nameRules(item.targetFolder);
+    volumes.cluster = m_fs->clusterBytes(item.targetFolder);
+    m_folderVolumes.insert(folders, volumes);
     return volumes;
+}
+
+bool TransferWorker::isSameFolder(const QString &a, const QString &b)
+{
+    const std::pair folders{a, b};
+    auto it = m_sameFolders.find(folders);
+    if (it == m_sameFolders.end())
+        it = m_sameFolders.insert(folders, sameObject(a, b));
+    return *it;
+}
+
+TransferWorker::Mode TransferWorker::modeOf(const TransferItem &item)
+{
+    if (m_kind != TransferKind::Move)
+        return Mode::Copy;
+    const auto volumeOf = [this](const QString &folder) {
+        auto it = m_volumeIds.find(folder);
+        if (it == m_volumeIds.end())
+            it = m_volumeIds.insert(folder, m_fs->volumeId(folder));
+        return *it;
+    };
+    const QString from = volumeOf(QFileInfo(item.source).absolutePath());
+    return !from.isEmpty() && from == volumeOf(item.targetFolder) ? Mode::Rename : Mode::CopyThenRemove;
 }
 
 void TransferWorker::describeQuestion(TransferQuestion &question)
@@ -424,19 +439,25 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
 {
     if (isLink(info))
         return {1, 0};
+    // What the target refuses (a bad name, 4 GiB on FAT32) needs no space.
+    const auto isAllowed = [this](const QFileInfo &entry) {
+        return isNameAllowed(entry.fileName(), m_volumes.names);
+    };
+    const auto neededFor = [this](qint64 size) { // each file leaves a part of its last cluster empty
+        return size == 0 || (m_volumes.fat32Target && size >= k4GiB) ? 0 : size + m_volumes.cluster;
+    };
     if (!isFolder(info)) {
         const qint64 size = existsAt(info) && !isSpecial(info) ? sizeOf(info) : 0;
-        if (m_volumes.fat32Target && size >= k4GiB)
-            m_unwritableBytes += size;
-        return {1, size};
+        return {1, size, 0, 0, isAllowed(info) ? neededFor(size) : 0};
     }
     // Folder by folder, never into a link: QDirIterator::Subdirectories goes into junctions,
     // and the files behind a link are not the task's own (020-fix-9, A3).
     Counts counts;
-    QStringList folders{info.absoluteFilePath()};
+    QList<std::pair<QString, bool>> folders{{info.absoluteFilePath(), isAllowed(info)}};
     while (!folders.isEmpty()) {
         ++counts.folders;
-        QDirIterator it(folders.takeLast(), kAllEntries);
+        const auto [path, allowed] = folders.takeLast();
+        QDirIterator it(path, kAllEntries);
         if (!it.hasNext())
             ++counts.emptyFolders;
         while (it.hasNext()) {
@@ -444,13 +465,13 @@ TransferWorker::Counts TransferWorker::countTree(const QFileInfo &info)
             if (isLink(entry) || isSpecial(entry)) {
                 ++counts.files;
             } else if (isFolder(entry)) {
-                folders.append(entry.absoluteFilePath());
+                folders.append({entry.absoluteFilePath(), allowed && isAllowed(entry)});
             } else {
                 ++counts.files;
                 const qint64 size = sizeOf(entry);
                 counts.bytes += size;
-                if (m_volumes.fat32Target && size >= k4GiB)
-                    m_unwritableBytes += size;
+                if (allowed && isAllowed(entry))
+                    counts.needed += neededFor(size);
             }
             if (++m_steps >= 1000) {
                 m_steps = 0;
@@ -474,7 +495,7 @@ void TransferWorker::plan(const QFileInfo &source, const QString &targetFolder, 
         m_totals.files += counts.files;
         m_totals.bytes += counts.bytes;
         if (written)
-            m_neededBytes += counts.bytes;
+            m_neededBytes += counts.needed;
     };
     // What arrives as new (or as "(2)" next to a folder of that name).
     const auto addNew = [&] {
@@ -574,13 +595,17 @@ bool TransferWorker::isIntoItself(const TransferItem &item) const
 
 std::optional<TransferProblem> TransferWorker::checkBeforeStart(qint64 neededBytes)
 {
+    QSet<QString> there;
     for (const TransferItem &item : std::as_const(m_items)) {
+        if (there.contains(item.targetFolder))
+            continue;
         if (!QFileInfo(item.targetFolder).isDir()) {
             TransferProblem problem;
             problem.kind = TransferProblem::Kind::TargetMissing;
             problem.path = item.targetFolder;
             return problem;
         }
+        there.insert(item.targetFolder);
     }
     if (!m_items.isEmpty() && !m_intoItself.contains(false)) { // nothing is left to do
         TransferProblem problem;
@@ -606,6 +631,11 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
 {
     if (!checkpoint())
         return;
+    // Qt would look at another file: at "a" for "a." on Windows.
+    if (!m_fs->isTakenAsWritten(source.absoluteFilePath()) || !m_fs->isTakenAsWritten(targetFolder)) {
+        refuseName(source, targetFolder, mode);
+        return;
+    }
     if (!existsAt(source)) {
         m_vanished = true;
         fail(source, targetFolder, TransferErrorKind::SourceMissing, {});
@@ -659,9 +689,22 @@ void TransferWorker::processItem(const QFileInfo &source, const QString &targetF
     }
 }
 
+void TransferWorker::refuseName(const QFileInfo &source, const QString &targetFolder, Mode mode)
+{
+    fail(source, targetFolder, TransferErrorKind::NameNotAllowed, {});
+    const Objects objects = selfObjects(source, mode);
+    record(ResultGroup::Failed, {}, objects.files, objects.folders);
+    const Counts counts = selfCounts(source, mode);
+    addDone(counts.files, counts.bytes);
+}
+
 void TransferWorker::write(const QFileInfo &source, const QString &targetFolder,
                            const QString &name, Mode mode, int depth)
 {
+    if (!isNameAllowed(name, m_volumes.names)) {
+        refuseName(source, targetFolder, mode);
+        return;
+    }
     if (mode == Mode::Rename)
         renameNew(source, targetFolder, name, depth);
     else if (isLink(source))
@@ -794,22 +837,19 @@ void TransferWorker::copyLink(const QFileInfo &source, const QString &targetFold
     ReplacedFile replaced;
     bool ok = false;
     if (replace) {
-        const QString temporary = QDir(targetFolder).filePath(
-            QStringLiteral("%1.duo-%2.tmp")
-                .arg(name)
-                .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
+        const QString temporary = temporaryPath(targetFolder, name);
         ok = m_fs->copySymbolicLink(source.absoluteFilePath(), temporary, &detail);
-        if (ok && !putAway(target, &detail, replaced)) {
-            removeQuietly(temporary);
-            fail(source, targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
+        const std::optional<TransferErrorKind> stays = ok ? putAway(target, &detail, replaced) : std::nullopt;
+        if (stays) {
+            fail(source, targetFolder, *stays, detail, removeUnfinished(*m_fs, temporary, true));
             addDone(1, 0);
             return;
         }
         const bool published = ok && (m_volumes.trash ? m_fs->rename(temporary, target, &detail)
                                                        : m_fs->replace(temporary, target, &detail));
         if (ok && !published) {
-            removeQuietly(temporary);
-            fail(source, targetFolder, TransferErrorKind::CannotReplace, detail);
+            fail(source, targetFolder, TransferErrorKind::CannotReplace, detail,
+                 removeUnfinished(*m_fs, temporary, true));
             addDone(1, 0);
             return;
         }
@@ -848,10 +888,7 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
     }
     setCurrent(source.absoluteFilePath());
     const QString target = QDir(targetFolder).filePath(name);
-    const QString temporary = QDir(targetFolder).filePath(
-        QStringLiteral("%1.duo-%2.tmp")
-            .arg(name)
-            .arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
+    const QString temporary = temporaryPath(targetFolder, name);
     const qint64 size = sizeOf(source);
     qint64 written = 0;
 
@@ -873,34 +910,32 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
         ++m_shared->doneFiles;
         m_shared->dirty = true;
     };
+    const auto failCopy = [&](TransferErrorKind kind, const QString &why) {
+        fail(source, targetFolder, kind, why, removeUnfinished(*m_fs, temporary, result.created));
+        finish();
+    };
 
     switch (result.status) {
     case platform::CopyStatus::Copied:
         break;
     case platform::CopyStatus::Cancelled:
-        removeQuietly(temporary);
+        removeUnfinished(*m_fs, temporary, result.created);
         m_cancelled = true;
         return;
     case platform::CopyStatus::ReadFailed:
-        removeQuietly(temporary);
-        fail(source, targetFolder, TransferErrorKind::CannotRead, result.detail);
-        finish();
+        failCopy(TransferErrorKind::CannotRead, result.detail);
         return;
     case platform::CopyStatus::WriteFailed:
-        removeQuietly(temporary);
-        fail(source, targetFolder, TransferErrorKind::CannotWrite, result.detail);
-        finish();
+        failCopy(TransferErrorKind::CannotWrite, result.detail);
         return;
     }
     if (m_cancelled) { // cancelled after the last block
-        removeQuietly(temporary);
+        removeUnfinished(*m_fs, temporary, result.created);
         return;
     }
     // The size check: every byte the source had when it was opened was written.
     if (result.bytes != result.sourceBytes) {
-        removeQuietly(temporary);
-        fail(source, targetFolder, TransferErrorKind::SizeChanged, {});
-        finish();
+        failCopy(TransferErrorKind::SizeChanged, {});
         return;
     }
 
@@ -908,19 +943,15 @@ void TransferWorker::copyFile(const QFileInfo &source, const QString &targetFold
     // The replaced file goes to the Trash first, where the disk has one (section 8); else it
     // is replaced in one step.
     ReplacedFile replaced;
-    if (replace && !putAway(target, &detail, replaced)) {
-        removeQuietly(temporary);
-        fail(source, targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
-        finish();
+    const std::optional<TransferErrorKind> stays = replace ? putAway(target, &detail, replaced) : std::nullopt;
+    if (stays) {
+        failCopy(*stays, detail);
         return;
     }
     const bool publishedOk = replace && !m_volumes.trash ? m_fs->replace(temporary, target, &detail)
                                                          : m_fs->rename(temporary, target, &detail);
     if (!publishedOk) {
-        removeQuietly(temporary);
-        fail(source, targetFolder,
-             replace ? TransferErrorKind::CannotReplace : TransferErrorKind::CannotPublish, detail);
-        finish();
+        failCopy(replace ? TransferErrorKind::CannotReplace : TransferErrorKind::CannotPublish, detail);
         return;
     }
     {
@@ -1089,8 +1120,8 @@ void TransferWorker::settleOne(const Waiting &waiting, Keep keep)
             const QString there = waiting.existing.absoluteFilePath();
             QString detail;
             ReplacedFile replaced;
-            if (!putAway(there, &detail, replaced)) {
-                fail(source, waiting.targetFolder, TransferErrorKind::CannotMoveToTrash, detail);
+            if (const std::optional<TransferErrorKind> stays = putAway(there, &detail, replaced)) {
+                fail(source, waiting.targetFolder, *stays, detail);
             } else if (m_volumes.trash ? m_fs->rename(source.absoluteFilePath(), there, &detail)
                                        : m_fs->replace(source.absoluteFilePath(), there, &detail)) {
                 noteMoved(source.absoluteFilePath(), there, 1, 0, replaced);
@@ -1123,6 +1154,12 @@ void TransferWorker::writeSeparate(qsizetype index)
     const QFileInfo source(item.source);
     const QString name = keepBothName(item.targetFolder, source.fileName(), true);
     const Mode mode = m_modes[index];
+    if (!isNameAllowed(name, m_volumes.names)) { // " (2)" made it too long
+        fail(source, item.targetFolder, TransferErrorKind::NameNotAllowed, {});
+        record(ResultGroup::Failed, {}, m_itemObjects[index].files, m_itemObjects[index].folders);
+        addDone(m_itemTotals[index].files, m_itemTotals[index].bytes);
+        return;
+    }
     {
         const std::lock_guard lock(m_shared->mutex);
         m_shared->separateFolders.append(name);
@@ -1200,19 +1237,24 @@ void TransferWorker::noteCopied(const QFileInfo &source, const QString &target, 
     m_journal.append(copied);
 }
 
-bool TransferWorker::putAway(const QString &target, QString *detail, ReplacedFile &replaced)
+std::optional<TransferErrorKind> TransferWorker::putAway(const QString &target, QString *detail,
+                                                         ReplacedFile &replaced)
 {
     using Replaced = DoneObject::Replaced;
     if (!m_volumes.trash) { // it is replaced in one step, for good
         replaced = std::make_shared<Replaced>(Replaced{Replaced::State::Lost});
-        return true;
+        return std::nullopt;
     }
+    const QFileInfo info(target);
+    if (const auto why = whyNotToTrash(*m_fs, info, m_fs->trashLimit(info.absolutePath()),
+                                       [this] { return checkpoint(); }))
+        return why; // Windows would delete it for good
     const ObjectStamp stamp = stampOf(target);
     QString where;
     if (!m_fs->moveToTrash(target, detail, &where))
-        return false;
+        return TransferErrorKind::CannotMoveToTrash;
     replaced = std::make_shared<Replaced>(Replaced{Replaced::State::InTrash, where, stamp});
-    return true;
+    return std::nullopt;
 }
 
 void TransferWorker::record(ResultGroup group, const QString &path, qint64 files, qint64 folders)
@@ -1241,18 +1283,18 @@ void TransferWorker::bump(qint64 TransferShared::*counter, qint64 by)
 }
 
 void TransferWorker::fail(const QFileInfo &source, const QString &targetFolder,
-                          TransferErrorKind kind, const QString &detail)
+                          TransferErrorKind kind, const QString &detail, const QString &leftOver)
 {
     const platform::SystemErrorCause cause = m_fs->errorCause(detail);
     const TransferItem item =
         m_besideItems.value(source.absoluteFilePath(), TransferItem{source.absoluteFilePath(), targetFolder});
     const std::lock_guard lock(m_shared->mutex);
-    m_shared->failures.append({item, kind, detail, cause});
+    m_shared->failures.append({item, kind, detail, cause, {}, leftOver});
     // In "Помилка": one object (a source folder that could not be removed is a folder). A
-    // folder that could not be made counts what it holds (copyFolder).
+    // folder that could not be made counts what it holds (copyFolder, refuseName).
     ResultGroupInfo &failed = m_shared->groups[size_t(ResultGroup::Failed)];
     failed.paths.append(source.absoluteFilePath());
-    if (kind != TransferErrorKind::CannotCreateFolder) {
+    if (kind != TransferErrorKind::CannotCreateFolder && kind != TransferErrorKind::NameNotAllowed) {
         const bool folder = kind == TransferErrorKind::CannotRemoveMovedFolder
                             || (kind == TransferErrorKind::CannotRemoveSource && isRealFolder(source));
         ++(folder ? failed.folders : failed.files);
@@ -1290,12 +1332,6 @@ void TransferWorker::setCurrent(const QString &path)
     const std::lock_guard lock(m_shared->mutex);
     m_shared->currentFile = path;
     m_shared->dirty = true;
-}
-
-void TransferWorker::removeQuietly(const QString &path)
-{
-    if (existsAt(QFileInfo(path)))
-        m_fs->removeFile(path, nullptr);
 }
 
 } // namespace duo::core::transfers_detail

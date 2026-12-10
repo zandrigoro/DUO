@@ -21,7 +21,9 @@ add_library(duo_core STATIC
 
     # Targets: the one equality decision, per-tab history
     include/duo/core/targets/target_comparer.h
+    include/duo/core/targets/path_set.h
     include/duo/core/targets/tab_history.h
+    targets/path_set.cpp
     targets/target_comparer.cpp
     targets/tab_history.cpp
 
@@ -160,6 +162,7 @@ if(WIN32)
         platform/windows/windows_file_attributes_provider.cpp
         platform/windows/windows_default_app_launcher.cpp
         platform/windows/windows_directory_lister.cpp
+        platform/windows/windows_path.h
         platform/windows/windows_folder_watcher.cpp
         platform/windows/windows_transfer_os.cpp)
 else()

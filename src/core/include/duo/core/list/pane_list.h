@@ -1,5 +1,6 @@
 #pragma once
 
+#include "duo/core/targets/path_set.h"
 #include "duo/core/folders/folder_source.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/layout/window_layout_state.h"
@@ -155,7 +156,7 @@ public:
     // Folders that are being renamed or deleted: while the shown folder is one of them or
     // inside one, it is not watched (on Windows an open watch stands in the way). When that
     // ends, it is watched and read again.
-    void setHeldFolders(const QStringList &paths);
+    void setHeldFolders(const PathSet &paths);
 
     // The vanished-folder message, while it is shown.
     const std::optional<VanishedNotice> &vanishedNotice() const { return m_notice; }
@@ -304,7 +305,7 @@ private:
     platform::FolderWatcherFactory m_watcherFactory;
     std::unique_ptr<platform::FolderWatcher> m_watcher;
     bool m_watcherFailed = false;
-    QStringList m_heldFolders;
+    PathSet m_heldFolders;
     bool m_dirty = false; // a hint came that no read has answered yet
     QList<ReportedRename> m_renames; // reported since the running or last read started
     QTimer m_hintTimer;

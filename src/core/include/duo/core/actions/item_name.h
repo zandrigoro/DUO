@@ -14,7 +14,7 @@ enum class NameProblem {
     BadCharacter,  // NameCheck::character is not allowed on this disk
     Reserved,      // Windows keeps it for devices (CON, NUL, COM1...), or it is "." or ".."
     EndsWithDotOrSpace, // Windows would drop it silently
-    TooLong,       // more than 255 characters
+    TooLong,       // more than 255 characters; on Linux more than 255 bytes of UTF-8
     Taken,         // another object in the folder has it
 };
 
@@ -29,5 +29,9 @@ struct NameCheck
 
 // The name itself against the rules of a disk; does not touch the disk (never gives Taken).
 NameCheck checkItemName(const QString &name, platform::NameRules rules);
+
+// A disk with `rules` takes the name of an object that exists somewhere. Unlike a typed name, it
+// may be only spaces on Linux and macOS.
+bool isNameAllowed(const QString &name, platform::NameRules rules);
 
 } // namespace duo::core

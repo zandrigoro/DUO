@@ -1,5 +1,7 @@
 #include "windows_file_attributes_provider.h"
 
+#include "windows_path.h"
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -15,9 +17,8 @@ namespace duo::core::platform {
 
 std::optional<FileAttributes> WindowsFileAttributesProvider::attributes(const QString &path)
 {
-    const QString native = QDir::toNativeSeparators(path);
     // Does not follow a symbolic link: the attributes of the link itself.
-    const DWORD flags = GetFileAttributesW(reinterpret_cast<const wchar_t *>(native.utf16()));
+    const DWORD flags = GetFileAttributesW(windowsPath(path).c_str());
     if (flags == INVALID_FILE_ATTRIBUTES)
         return std::nullopt;
 

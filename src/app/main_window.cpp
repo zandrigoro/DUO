@@ -429,9 +429,12 @@ void MainWindow::runTransfer(TransferAction action)
     }
     if (names.isEmpty() || fromFolder.isEmpty())
         return;
+    const std::optional<qint64> folders = from->selectedFolders();
+    const QString folder = QDir(fromFolder).filePath(QStringLiteral("x")).chopped(1); // ends with a slash
     QStringList sources;
+    sources.reserve(names.size());
     for (const QString &name : names)
-        sources << QDir(fromFolder).filePath(name);
+        sources << folder + name;
     quint64 task = 0;
     switch (transfer) {
     case core::PaneTransfer::NoTarget:
@@ -444,10 +447,10 @@ void MainWindow::runTransfer(TransferAction action)
         from->askCopyName(sources.first());
         return;
     case core::PaneTransfer::CopyBeside:
-        task = m_transfers.addCopyBeside(sources);
+        task = m_transfers.addCopyBeside(sources, {}, folders);
         break;
     case core::PaneTransfer::ToFolder:
-        task = m_transfers.add(kind, sources, toFolder);
+        task = m_transfers.add(kind, sources, toFolder, folders);
         break;
     }
     // The same task again (F5 pressed many times) is not added: the queue says so with 0.
@@ -564,28 +567,40 @@ void MainWindow::runHistoryAction(HistoryAction action)
         history.start(request);
         return;
     }
-    m_deleteQuestion = new DeleteQuestion(core::FileActions::questionFor(request), this);
-    m_deleteQuestion->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_deleteQuestion, &QDialog::accepted, this, [this, request] { m_actions.history().start(request); });
-    m_deleteQuestion->open();
+    askBeforeDelete(core::FileActions::questionFor(request),
+                    [this, request](bool) { m_actions.history().start(request); });
 }
 
 void MainWindow::deleteSelected(bool forGood)
 {
     const PaneWidget *from = pane(m_state.activePane());
     const core::DeleteRequest request =
-        m_actions.prepareDelete(from->shownFolder(), from->selectedNames(), forGood);
+        m_actions.prepareDelete(from->shownFolder(), from->selectedNames(), forGood, from->selectedFolders());
     if (request.isEmpty())
         return;
     if (!request.ask) {
         startDelete(request, false);
         return;
     }
-    m_deleteQuestion = new DeleteQuestion(request, this);
-    m_deleteQuestion->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_deleteQuestion, &QDialog::accepted, this,
-            [this, request] { startDelete(request, m_deleteQuestion->doNotAskAgain()); });
-    m_deleteQuestion->open();
+    askBeforeDelete(request, [this, request](bool doNotAskAgain) { startDelete(request, doNotAskAgain); });
+}
+
+void MainWindow::askBeforeDelete(const core::DeleteRequest &request, const std::function<void(bool)> &agreed,
+                                 const std::function<void()> &refused)
+{
+    auto *question = new DeleteQuestion(request, this);
+    m_deleteQuestion = question;
+    question->setAttribute(Qt::WA_DeleteOnClose);
+    connect(question, &QDialog::finished, this, [this, question, agreed, refused](int result) {
+        m_deleteQuestion.clear();
+        m_trashTask = 0;
+        if (result == QDialog::Accepted)
+            agreed(question->doNotAskAgain());
+        else if (refused)
+            refused();
+        syncTrashQuestion(); // another one may have waited for this one to close
+    });
+    question->open();
 }
 
 void MainWindow::startDelete(const core::DeleteRequest &request, bool doNotAskAgain)
@@ -598,6 +613,27 @@ void MainWindow::onTransfersChanged()
 {
     m_message->refreshFromQueue();
     m_transfersPanel->refreshFromQueue();
+    syncTrashQuestion();
+}
+
+void MainWindow::syncTrashQuestion()
+{
+    if (m_deleteQuestion) {
+        // Answered another way: the task was cancelled in the status bar.
+        const auto task = m_trashTask != 0 ? m_transfers.task(m_trashTask) : std::nullopt;
+        if (m_trashTask != 0 && (!task || !task->trashQuestion))
+            m_deleteQuestion->close();
+        return;
+    }
+    const QList<core::TransferTaskInfo> tasks = m_transfers.tasks();
+    const auto waiting = std::find_if(tasks.begin(), tasks.end(),
+                                      [](const core::TransferTaskInfo &task) { return task.trashQuestion.has_value(); });
+    if (waiting == tasks.end())
+        return;
+    const quint64 id = waiting->id;
+    askBeforeDelete(core::FileActions::questionFor(*waiting), [this, id](bool) { m_transfers.agreeToDelete(id); },
+                    [this, id] { m_transfers.cancel(id); });
+    m_trashTask = id;
 }
 
 void MainWindow::onTransferFinished(quint64 id)

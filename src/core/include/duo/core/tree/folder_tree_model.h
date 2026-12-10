@@ -1,5 +1,6 @@
 #pragma once
 
+#include "duo/core/targets/path_set.h"
 #include "duo/core/folders/folder_read_result.h"
 #include "duo/core/folders/folder_source.h"
 #include "duo/core/folders/folder_source_registry.h"
@@ -144,7 +145,7 @@ public:
     void renameFolder(const QString &from, const QString &to);
     // Folders that are being renamed or deleted: nodes at or inside them are not watched (on
     // Windows an open watch stands in the way); afterwards they are watched and read again.
-    void setHeldFolders(const QStringList &paths);
+    void setHeldFolders(const PathSet &paths);
 
     // No read running and no walk waiting.
     bool isIdle() const { return m_reads.empty() && m_walks.empty(); }
@@ -235,7 +236,7 @@ private:
     std::unordered_set<Node *> m_brokenWatches; // failed: watched anew after the next read
     std::unordered_set<Node *> m_hinted;        // to be read again
     QTimer m_hintTimer;
-    QStringList m_heldFolders;
+    PathSet m_heldFolders;
 
     std::vector<Walk> m_walks;
     bool m_runningWalks = false;

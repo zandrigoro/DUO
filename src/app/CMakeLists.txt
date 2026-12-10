@@ -4,6 +4,8 @@ qt_add_executable(duo
     after_first_paint.cpp
     address_field.h
     address_field.cpp
+    bulk_probe.h
+    bulk_probe.cpp
     cell_pixmap_cache.h
     cell_pixmap_cache.cpp
     click_probe.h
@@ -105,6 +107,10 @@ qt_add_executable(duo
 set_target_properties(duo PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON)
+
+if(WIN32)
+    target_sources(duo PRIVATE duo.manifest) # instead of the one Qt would add
+endif()
 
 target_link_libraries(duo PRIVATE duo_core Qt6::Widgets duo_warnings)
 

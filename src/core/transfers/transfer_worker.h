@@ -47,6 +47,7 @@ struct TransferShared
     QString currentFile;
     QList<TransferFailure> failures;
     std::optional<TransferQuestion> question; // until answered (or the task ends)
+    std::optional<TrashQuestion> trashQuestion; // until the user agrees (the queue clears it)
     std::optional<TransferProblem> problem;
     QStringList publishedNames;
     qint64 totalObjects = 0;
@@ -101,6 +102,7 @@ private:
         qint64 bytes = 0;
         qint64 emptyFolders = 0; // folders with nothing inside (any depth counts its own)
         qint64 folders = 0;      // all folders, this one too
+        qint64 needed = 0;       // the space the files take on the target disk
     };
     // The objects of the result (design section 7): files, and empty folders (or a folder a
     // move renames whole).
@@ -118,6 +120,8 @@ private:
         TimePrecision precision = TimePrecision::Fine; // the coarser of the two
         bool fat32Target = false;                      // no file of 4 GiB or more fits
         bool trash = false; // the target disk has a Trash: replaced files go there
+        platform::NameRules names = platform::NameRules::Unix; // of the target disk
+        qint64 cluster = 0; // the pieces in which the target disk gives out its space
     };
     // A different file waiting for the answer.
     struct Waiting
@@ -156,6 +160,9 @@ private:
     // One object under the two paths (file identity, never path text).
     bool sameObject(const QString &a, const QString &b);
     Volumes volumesOf(const TransferItem &item);
+    // One folder, whatever the paths (asked once for each pair).
+    bool isSameFolder(const QString &a, const QString &b);
+    Mode modeOf(const TransferItem &item);
     // What the card says of the disk and of one file's other name.
     void describeQuestion(TransferQuestion &question);
     // What a "same object" counts: one object for a rename, its files otherwise.
@@ -180,6 +187,8 @@ private:
 
     void processItem(const QFileInfo &source, const QString &targetFolder, const QString &name,
                      Mode mode, int depth, const Index &index);
+    // `source` cannot be written under its name: it fails, with everything in it.
+    void refuseName(const QFileInfo &source, const QString &targetFolder, Mode mode);
     // Writes `source` under the free `name` in `targetFolder`.
     void write(const QFileInfo &source, const QString &targetFolder, const QString &name, Mode mode,
                int depth);
@@ -209,14 +218,14 @@ private:
                    const ReplacedFile &replaced = {});
     void noteCopied(const QFileInfo &source, const QString &target, const ReplacedFile &replaced);
     // The existing file `target` goes to the Trash, where the disk has one; `replaced` describes
-    // it. False: it could not, and stays.
-    bool putAway(const QString &target, QString *detail, ReplacedFile &replaced);
+    // it. Otherwise the reason: it could not, and stays.
+    std::optional<TransferErrorKind> putAway(const QString &target, QString *detail, ReplacedFile &replaced);
 
     // The name an item is written under when it is a copy next to the original.
     QString besideName(const TransferItem &item, const QFileInfo &source) const;
 
     void fail(const QFileInfo &source, const QString &targetFolder, TransferErrorKind kind,
-              const QString &detail);
+              const QString &detail, const QString &leftOver = {});
     // The object `path` ended in `group` (design section 7).
     void record(ResultGroup group, const QString &path, qint64 files, qint64 folders);
     void recordFile(ResultGroup group, const QString &path) { record(group, path, 1, 0); }
@@ -233,7 +242,6 @@ private:
     void bump(qint64 TransferShared::*counter, qint64 by = 1);
     void published(const QString &name, int depth);
     void setCurrent(const QString &path);
-    void removeQuietly(const QString &path);
 
     std::shared_ptr<TransferShared> m_shared;
     std::shared_ptr<platform::TransferFileSystem> m_fs;
@@ -269,9 +277,10 @@ private:
     QList<Emptied> m_emptied;
     QList<DoneObject> m_journal;
     Volumes m_volumes;                  // of the item being counted or written
-    QHash<QString, QString> m_fileSystems; // folder -> file system type, asked once
-    QHash<QString, bool> m_trashes;        // target folder -> it has a Trash, asked once
-    qint64 m_unwritableBytes = 0;       // files too large for a FAT32 target
+    // By folder, source and target: 100,000 files of one folder ask once (task 028).
+    QHash<std::pair<QString, QString>, Volumes> m_folderVolumes;
+    QHash<std::pair<QString, QString>, bool> m_sameFolders;
+    QHash<QString, QString> m_volumeIds;
 };
 
 } // namespace duo::core::transfers_detail

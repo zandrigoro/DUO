@@ -417,6 +417,14 @@ QStringList PaneWidget::selectedNames() const
     return m_list.model()->namesToActOn();
 }
 
+std::optional<qint64> PaneWidget::selectedFolders() const
+{
+    const core::FileListModel::Selection &selection = m_list.model()->selection();
+    if (m_list.status() != core::PaneList::Status::Ready || selection.items == 0)
+        return std::nullopt;
+    return selection.folders;
+}
+
 void PaneWidget::selectNamesWhenShown(const QStringList &names)
 {
     m_namesToSelect = names;

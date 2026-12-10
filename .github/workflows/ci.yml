@@ -25,7 +25,7 @@ jobs:
             qt: "6.12.1"
             arch: linux_gcc_64
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Linux build packages
         if: runner.os == 'Linux'
@@ -67,3 +67,15 @@ jobs:
       # -V prints every test case and the totals; --no-tests=error fails when no test ran.
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure -V --no-tests=error
+
+      # The Recycle Bin takes a long path only by its short 8.3 form. The machine has one setup; this
+      # is the other one: long paths off in the system, short names on (028-fix-1). The log of
+      # longPathToTheRealTrash says what it found.
+      - name: Test long paths again with the other Windows settings
+        if: runner.os == 'Windows'
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          Get-ItemProperty $key | Format-List LongPathsEnabled, NtfsDisable8dot3NameCreation
+          Set-ItemProperty $key -Name LongPathsEnabled -Value 0
+          fsutil 8dot3name set 0
+          ctest --test-dir build -C Release -V -R tst_hardening --no-tests=error

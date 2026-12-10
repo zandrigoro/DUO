@@ -26,6 +26,7 @@
 #include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
 #include "file_action_texts.h"
+#include "delete_question.h"
 #include "main_window.h"
 #include "pane_widget.h"
 #include "qt_clipboard.h"
@@ -87,6 +88,24 @@ Workspace workspaceWith(const QString &path)
     return workspace;
 }
 
+// A Trash of our own (the folder next to the work folder) that takes one byte.
+class SmallTrash : public platform::LocalTransferFileSystem
+{
+public:
+    explicit SmallTrash(const QString &folder) : m_folder(folder) {}
+    bool hasTrash(const QString &) override { return true; }
+    std::optional<qint64> trashLimit(const QString &) override { return 1; }
+    bool moveToTrash(const QString &path, QString *detail, QString *where) override
+    {
+        QDir().mkpath(m_folder);
+        *where = QDir(m_folder).filePath(QFileInfo(path).fileName());
+        return rename(path, *where, detail);
+    }
+
+private:
+    QString m_folder;
+};
+
 // DUO as main() puts it together.
 struct Duo
 {
@@ -98,7 +117,7 @@ struct Duo
         , leftTree(state, PaneSide::Left, settings, registry)
         , rightTree(state, PaneSide::Right, settings, registry)
         , history(journal, historyFile, false)
-        , fs(std::make_shared<platform::LocalTransferFileSystem>())
+        , fs(std::make_shared<SmallTrash>(QFileInfo(folder).absolutePath() + QStringLiteral("/trash")))
         , queue(fs)
         , actions(fs, queue, state)
         , clipboard(systemClipboard, queue)
@@ -194,6 +213,45 @@ private slots:
     {
         m_duo.reset();
         m_dir.reset();
+    }
+
+    // --- Delete (task 028): the question comes only for what does not fit in the Trash.
+
+    void asksAboutWhatDoesNotFitInTheTrash()
+    {
+        QFile large(at("a.txt"));
+        QVERIFY(large.open(QIODevice::WriteOnly) && large.write("12345") == 5);
+        large.close();
+        const auto press = [this] {
+            m_duo->select({QStringLiteral("a.txt"), QStringLiteral("b.txt")});
+            m_duo->window.runFileAction(FileAction::Delete);
+            return QTest::qWaitFor([this] { return m_duo->window.deleteQuestion() != nullptr; }, kWaitMs);
+        };
+        const auto over = [this] {
+            return QTest::qWaitFor([this] { return !m_duo->queue.hasActiveTasks(); }, kWaitMs);
+        };
+        QVERIFY(press());
+        m_duo->window.deleteQuestion()->reject();
+        QVERIFY(over());
+        QTest::qWait(300);
+        QVERIFY(!m_duo->window.deleteQuestion()); // once
+        QVERIFY(QFile::exists(at("a.txt")) && QFile::exists(at("b.txt")));
+
+        // Cancelled in the status bar: the question closes by itself.
+        QVERIFY(press());
+        m_duo->queue.cancelAll();
+        QVERIFY(over());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_duo->window.deleteQuestion(), kWaitMs);
+        QVERIFY(QFile::exists(at("a.txt")) && QFile::exists(at("b.txt")));
+
+        QVERIFY(press());
+        m_duo->window.deleteQuestion()->accept();
+        QVERIFY(over());
+        QVERIFY(!QFile::exists(at("a.txt")) && !QFile::exists(at("b.txt")));
+        const QDir trash(QFileInfo(m_work).absolutePath() + QStringLiteral("/trash"));
+        QCOMPARE(trash.entryList(QDir::Files), QStringList{QStringLiteral("b.txt")});
+        QTest::qWait(300);
+        QVERIFY(!m_duo->window.deleteQuestion());
     }
 
     // --- FileOpener

@@ -22,12 +22,14 @@ enum class SystemErrorCause {
     NoAccess,
     InUse,
     DiskFull,
+    BadName, // the disk does not take the name (task 028)
 };
 
 // Which names a disk takes (task 022).
 enum class NameRules {
     Windows, // no < > : " / \ | ? *, no space or dot at the end, no CON, PRN, AUX, NUL, COM1...
-    Unix,    // no "/" and no NUL character
+    Unix,    // no "/" and no NUL character; at most 255 bytes of UTF-8
+    MacOs,   // the same characters; at most 255 UTF-16 units, as on Windows
 };
 
 struct CopyResult
@@ -35,7 +37,8 @@ struct CopyResult
     CopyStatus status = CopyStatus::Copied;
     qint64 bytes = 0;       // bytes written
     qint64 sourceBytes = 0; // the size of the source when it was opened
-    QString detail;         // the system's text for a failure
+    QString detail = {};    // the system's text for a failure
+    bool created = false;   // the target was made, so a failed copy may have left it
 };
 
 // What makes a file or folder itself, whatever path reaches it (020-fix-9): Windows, the
@@ -102,9 +105,20 @@ public:
     // The disk of the existing folder `folder` has a Trash (Recycle Bin), so a replaced file
     // can go there (design section 8). False: a replaced file is deleted for good.
     virtual bool hasTrash(const QString &folder) = 0;
+    // The most bytes one object (a folder with all its contents) may have to go to the Trash of
+    // the disk of `folder`; Windows deletes a larger one for good (task 028). Empty: no limit.
+    virtual std::optional<qint64> trashLimit(const QString &folder) = 0;
+    // The Trash takes an object with this path, for its length. False on Windows for a path of 260
+    // characters or more without a shorter 8.3 form: many disks have none (028-fix-1).
+    virtual bool trashTakesPath(const QString &path) = 0;
+    // `path` can be handed to the Trash and to Qt: false on Windows when a name in it ends with a
+    // dot or a space, which would be cut off, so another file would be meant.
+    virtual bool isTakenAsWritten(const QString &path) = 0;
+    // The disk of `folder` gives out its space in pieces of so many bytes; 0 when unknown.
+    virtual qint64 clusterBytes(const QString &folder) = 0;
     // Moves the file, folder or link `path` (the link, never its target) to the Trash of its
-    // disk; never deletes it for good instead. `where`: the path it has there, or empty when
-    // the system does not tell.
+    // disk; never deletes it for good instead (the caller has checked trashLimit(),
+    // trashTakesPath() and isTakenAsWritten()). `where`: the path it has there, or empty when the system does not tell.
     virtual bool moveToTrash(const QString &path, QString *detail, QString *where) = 0;
     // Moves what moveToTrash() put at `where` out of the Trash to the free path `to` (its folder
     // exists, on the same disk); never replaces. The Trash no longer lists it.
@@ -147,6 +161,10 @@ public:
     bool removeFile(const QString &path, QString *detail) override;
     bool removeFolder(const QString &path, QString *detail) override;
     bool hasTrash(const QString &folder) override;
+    std::optional<qint64> trashLimit(const QString &folder) override;
+    bool trashTakesPath(const QString &path) override;
+    bool isTakenAsWritten(const QString &path) override;
+    qint64 clusterBytes(const QString &folder) override;
     bool moveToTrash(const QString &path, QString *detail, QString *where) override;
     bool restoreFromTrash(const QString &where, const QString &to, QString *detail) override;
     bool canRemove(const QString &path, QString *detail) override;

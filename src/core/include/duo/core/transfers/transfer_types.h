@@ -73,6 +73,14 @@ enum class TransferErrorKind {
     CannotMoveToTrash,
     // The file is 4 GiB or more and the target is FAT32: refused before writing (020-fix-9).
     TooLargeForFat32,
+    // The target disk does not take the name (task 028): a character, a device name, a dot or a
+    // space at the end, too long. Or, on Windows, the source cannot be reached by such a name.
+    NameNotAllowed,
+    // Windows would delete it for good instead: an existing file that should be replaced, or a
+    // copy that is undone (TransferFileSystem::trashLimit). It stays.
+    TooLargeForTrash,
+    // The same, because its path (or one inside the folder) is too long for the Recycle Bin.
+    PathTooLongForTrash,
     // Delete (task 022).
     CannotTrash,  // it could not be moved to the Trash; it stays where it is
     CannotDelete, // it could not be deleted for good
@@ -98,12 +106,14 @@ struct TransferFailure
     platform::SystemErrorCause cause = platform::SystemErrorCause::Other; // what `detail` means
     // Delete: the object inside the folder `item` that stood in the way; empty: the item itself.
     QString stuck = {};
+    // An unfinished copy that could not be removed (the disk went away): its path (task 028).
+    QString leftOver = {};
 
     const QString &object() const { return stuck.isEmpty() ? item.source : stuck; }
 };
 
 // Trying this object again can help (no access, in use, disk full, a read error); a source
-// that is gone or a file too large for FAT32 stays as it is (task 021).
+// that is gone, a file too large for FAT32 or the Trash, or a bad name stays as it is (task 021).
 bool isRetryableFailure(const TransferFailure &failure);
 
 // One side of a conflict, as the card shows it.
@@ -245,13 +255,14 @@ enum class ResultGroup {
     IntoItself,      // a folder that holds the target folder; the other items are done (024-fix-2)
     Cancelled,       // not done: the task was cancelled
     Failed,          // TransferTaskInfo::failures says why
+    DeletedForGood,  // a Delete to the Trash: too large for it, and the user agreed (task 028)
 };
-inline constexpr int kResultGroupCount = int(ResultGroup::Failed) + 1;
+inline constexpr int kResultGroupCount = int(ResultGroup::DeletedForGood) + 1;
 
-// The object is in the target now: what the result line counts.
+// The object is in the target now (or deleted): what the result line counts.
 constexpr bool isDoneGroup(ResultGroup group)
 {
-    return group <= ResultGroup::Separate;
+    return group <= ResultGroup::Separate || group == ResultGroup::DeletedForGood;
 }
 
 struct ResultGroupInfo
@@ -261,6 +272,18 @@ struct ResultGroupInfo
     QStringList paths; // the objects (a folder stands for what it holds); when finished
 
     qint64 objects() const { return files + folders; }
+};
+
+// The question of a Delete to the Trash, before anything is deleted: these of the chosen objects
+// do not fit in the Trash, or have too long a path for it, and can only be deleted for good (task
+// 028). The rest goes to the Trash.
+struct TrashQuestion
+{
+    QStringList paths;
+    qint64 files = 0;
+    qint64 folders = 0;
+    bool tooLarge = false; // some of them
+    bool tooLong = false;  // some of them
 };
 
 // Why a task did not start.
@@ -321,6 +344,7 @@ struct TransferTaskInfo
     // The one question, from the end of the counting until it is answered: the task goes on
     // with everything else meanwhile (design section 2).
     std::optional<TransferQuestion> question;
+    std::optional<TrashQuestion> trashQuestion; // Delete, state DecisionNeeded; nothing is done yet
     std::optional<TransferProblem> problem;   // state Failed
     QStringList publishedNames; // names published directly in targetFolder
 

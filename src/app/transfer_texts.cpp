@@ -141,13 +141,13 @@ QString TransferTexts::objects(const core::TransferTaskInfo &task)
     return task.folderCount > 0 ? folders : files;
 }
 
-QString TransferTexts::objectCount(const core::TransferTaskInfo &task)
+QString TransferTexts::objectCount(qint64 folders, qint64 files)
 {
-    const QString folders = tr("%n folder(s)", "how many", static_cast<int>(task.folderCount));
-    const QString files = tr("%n file(s)", "how many", static_cast<int>(task.fileCount));
-    if (task.folderCount > 0 && task.fileCount > 0)
-        return folders + QStringLiteral(", ") + files;
-    return task.folderCount > 0 ? folders : files;
+    const QString d = tr("%n folder(s)", "how many", static_cast<int>(folders));
+    const QString f = tr("%n file(s)", "how many", static_cast<int>(files));
+    if (folders > 0 && files > 0)
+        return d + QStringLiteral(", ") + f;
+    return folders > 0 ? d : f;
 }
 
 QString TransferTexts::withRoute(const core::TransferTaskInfo &task, const QString &what)
@@ -240,8 +240,17 @@ QString TransferTexts::filesAndFolders(qint64 files, qint64 folders)
 
 QString TransferTexts::deleteRoute(const core::TransferTaskInfo &task, const QString &what)
 {
-    return (task.forGood ? tr("%1 from “%2” for good") : tr("%1 from “%2” to the Trash"))
+    const bool forGood = task.forGood
+                         || (task.group(ResultGroup::DeletedForGood).objects() > 0
+                             && task.group(ResultGroup::Done).objects() == 0);
+    return (forGood ? tr("%1 from “%2” for good") : tr("%1 from “%2” to the Trash"))
         .arg(what, core::folderName(task.targetFolder));
+}
+
+QString TransferTexts::alsoForGood(const core::ResultGroupInfo &group)
+{
+    return tr("for good: %1", "Deleted to the Trash: 12 files, for good: 1 file")
+        .arg(filesAndFolders(group.files, group.folders));
 }
 
 QString TransferTexts::notDeleted(const core::TransferTaskInfo &task)
@@ -293,8 +302,7 @@ QString TransferTexts::notDeletedObjects(const core::TransferTaskInfo &task)
 
 TransferTexts::Line TransferTexts::deleteResult(const core::TransferTaskInfo &task)
 {
-    const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
-    const bool any = done.objects() > 0;
+    const bool any = task.doneObjects() > 0;
     QStringList why;
     const bool several = !any && task.failures.size() > 1; // say what, not only how many
     if (several)
@@ -305,8 +313,14 @@ TransferTexts::Line TransferTexts::deleteResult(const core::TransferTaskInfo &ta
         why << (any || !why.isEmpty() ? youCancelled() : tr("Not deleted: %1").arg(youCancelled()));
     if (!any)
         return Line::of(why.join(dot()));
-    const QString what = task.items.size() == 1 ? quoted(itemName(task)) : filesAndFolders(done.files, done.folders);
-    Line line = Line::of((task.forGood ? tr("Deleted for good: %1") : tr("Deleted to the Trash: %1")).arg(what));
+    const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
+    const core::ResultGroupInfo &tooLarge = task.group(ResultGroup::DeletedForGood);
+    const core::ResultGroupInfo &first = done.objects() > 0 ? done : tooLarge;
+    const bool forGood = task.forGood || done.objects() == 0;
+    const QString what = task.items.size() == 1 ? quoted(itemName(task)) : filesAndFolders(first.files, first.folders);
+    Line line = Line::of((forGood ? tr("Deleted for good: %1") : tr("Deleted to the Trash: %1")).arg(what));
+    if (done.objects() > 0 && tooLarge.objects() > 0)
+        line.rest += dot() + alsoForGood(tooLarge);
     if (!why.isEmpty())
         line.rest += dot() + why.join(dot());
     return line;
@@ -324,7 +338,9 @@ TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
     }
     row.names = placeNames(task);
     const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
-    const bool any = done.objects() > 0;
+    const core::ResultGroupInfo &tooLarge = task.group(ResultGroup::DeletedForGood);
+    const core::ResultGroupInfo &first = done.objects() > 0 ? done : tooLarge;
+    const bool any = task.doneObjects() > 0;
     row.kind = any ? tr("Deleted") : tr("Not deleted");
     row.details = hasDetails(task);
     if (row.state == State::Failed)
@@ -346,9 +362,11 @@ TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
         row.what = why.join(dot());
         return row;
     }
-    row.what = deleteRoute(task, done.objects() < task.totalObjects ? ofAll(task)
-                                 : task.items.size() == 1           ? quoted(itemName(task))
-                                                                    : filesAndFolders(done.files, done.folders));
+    row.what = deleteRoute(task, task.doneObjects() < task.totalObjects ? ofAll(task)
+                                 : task.items.size() == 1               ? quoted(itemName(task))
+                                                                        : filesAndFolders(first.files, first.folders));
+    if (done.objects() > 0 && tooLarge.objects() > 0)
+        row.what += dot() + alsoForGood(tooLarge);
     if (!why.isEmpty()) {
         const QString tail = dot() + why.join(dot());
         row.what += tail;
@@ -525,9 +543,15 @@ void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
     row.places = row.what.size();
     row.names = placeNames(task);
     if (!task.takesStep()) // its name says it
-        row.what += dot() + objectCount(task);
-    if (transferNeedsDecision(task))
+        row.what += dot() + objectCount(task.folderCount, task.fileCount);
+    if (transferNeedsDecision(task) || task.trashQuestion)
         row.tone = Row::Tone::Waiting;
+    if (task.trashQuestion) {
+        const QString why = dot() + tr("waits for your answer");
+        row.what += why;
+        row.tail = why.size();
+        return;
+    }
     if (task.state == TransferState::Queued) {
         const QString why =
             dot() + (task.waitsForFolders ? tr("waits: these folders are already in use") : tr("queued"));
@@ -744,6 +768,7 @@ QString TransferTexts::reason(const core::TransferTaskInfo &task, ResultGroup gr
     switch (group) {
     case ResultGroup::Done:
     case ResultGroup::Separate:
+    case ResultGroup::DeletedForGood:
         return {};
     case ResultGroup::SameRemoved:
         if (isOne(task))
@@ -846,7 +871,7 @@ TransferTexts::Outcome TransferTexts::outcomeOf(const core::TransferTaskInfo &ta
     if (task.state == TransferState::Failed) { // it did not start
         outcome.why = problem(task);
         if (task.problem && task.problem->kind != core::TransferProblem::Kind::IntoItself) { // that names the folder
-            outcome.object = objectCount(task);
+            outcome.object = objectCount(task.folderCount, task.fileCount);
             outcome.subject = withRoute(task, objects(task));
         }
         return outcome;
@@ -949,6 +974,8 @@ QString TransferTexts::groupTitle(const core::TransferTaskInfo &task, ResultGrou
     if (isDelete(task)) {
         if (group == ResultGroup::Done)
             return task.forGood ? tr("Deleted for good") : tr("Deleted to the Trash");
+        if (group == ResultGroup::DeletedForGood)
+            return tr("Deleted for good");
         return group == ResultGroup::Cancelled ? tr("Not deleted: you cancelled")
                                                : tr("Not deleted: an error");
     }
@@ -1014,11 +1041,21 @@ QString TransferTexts::groupTitle(const core::TransferTaskInfo &task, ResultGrou
         return copy ? tr("Not copied: you cancelled") : tr("Not moved: you cancelled");
     case ResultGroup::Failed:
         return copy ? tr("Not copied: an error") : tr("Not moved: an error");
+    case ResultGroup::DeletedForGood:
+        break; // only a Delete has it
     }
     return {};
 }
 
 QString TransferTexts::shortReason(const core::TransferFailure &failure)
+{
+    if (failure.leftOver.isEmpty())
+        return plainReason(failure);
+    return tr("%1, the unfinished file “%2” is left there")
+        .arg(plainReason(failure), QFileInfo(failure.leftOver).fileName());
+}
+
+QString TransferTexts::plainReason(const core::TransferFailure &failure)
 {
     using core::TransferErrorKind;
     using core::platform::SystemErrorCause;
@@ -1029,6 +1066,8 @@ QString TransferTexts::shortReason(const core::TransferFailure &failure)
         return tr("in use by another program");
     case SystemErrorCause::DiskFull:
         return tr("the disk is full");
+    case SystemErrorCause::BadName:
+        return tr("the name is not allowed on this disk");
     case SystemErrorCause::Other:
         break;
     }
@@ -1054,6 +1093,12 @@ QString TransferTexts::shortReason(const core::TransferFailure &failure)
         return tr("the original cannot be removed");
     case TransferErrorKind::TooLargeForFat32:
         return tr("larger than 4 GB, too large for this disk");
+    case TransferErrorKind::NameNotAllowed:
+        return tr("the name is not allowed on this disk");
+    case TransferErrorKind::TooLargeForTrash:
+        return tr("does not fit in the Trash");
+    case TransferErrorKind::PathTooLongForTrash:
+        return tr("the path is too long for the Trash");
     case TransferErrorKind::CannotTrash:
         return tr("cannot go to the Trash");
     case TransferErrorKind::CannotDelete:
@@ -1154,6 +1199,12 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("Moved, but the source file could not be removed");
     case TransferErrorKind::TooLargeForFat32:
         return tr("The file is larger than 4 GB: a FAT32 disk cannot hold it");
+    case TransferErrorKind::NameNotAllowed:
+        return tr("The name is not allowed on this disk");
+    case TransferErrorKind::TooLargeForTrash:
+        return tr("Does not fit in the Trash, so it was kept");
+    case TransferErrorKind::PathTooLongForTrash:
+        return tr("The path is too long for the Trash, so it was kept");
     case TransferErrorKind::CannotMoveToTrash:
         return tr("The existing file could not go to the Trash, so it was kept");
     case TransferErrorKind::CannotTrash:
@@ -1184,6 +1235,11 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("Cannot be taken out of the Trash");
     }
     return {};
+}
+
+QString TransferTexts::leftOver(const QString &path)
+{
+    return tr("An unfinished file is left: %1").arg(path);
 }
 
 // ---------------------------------------------------------------- the question card

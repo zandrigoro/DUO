@@ -3,6 +3,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include <functional>
 #include <optional>
 
 #include "duo/core/actions/file_actions.h"
@@ -122,6 +123,11 @@ private:
     // What can be copied and pasted, read when the menu opens.
     void syncClipboardMenu();
     void onTransfersChanged();
+    // Opens m_deleteQuestion; `agreed` is called with "do not ask again", `refused` otherwise.
+    void askBeforeDelete(const core::DeleteRequest &request, const std::function<void(bool)> &agreed,
+                         const std::function<void()> &refused = {});
+    // The question of a Delete that found something too large for the Trash.
+    void syncTrashQuestion();
     void onTransferFinished(quint64 id);
     // What was not opened, and why.
     void onOpenFinished(const core::OpenReport &report);
@@ -140,6 +146,7 @@ private:
     core::FileClipboard &m_clipboard;
     core::FileOpener &m_opener;
     QPointer<DeleteQuestion> m_deleteQuestion;
+    quint64 m_trashTask = 0; // the task m_deleteQuestion asks for; 0: none runs yet
     TransfersPanel *m_transfersPanel = nullptr;
     QPushButton *m_workspaceButton = nullptr;
     QPushButton *m_layoutButton = nullptr;

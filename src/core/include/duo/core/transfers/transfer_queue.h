@@ -1,5 +1,6 @@
 #pragma once
 
+#include "duo/core/targets/path_set.h"
 #include "duo/core/platform/transfer_file_system.h"
 #include "duo/core/transfers/transfer_types.h"
 
@@ -76,16 +77,21 @@ public:
 
     // A new task: `sources` (files, folders, links) into `targetFolder`. Returns its id, or 0
     // when the same task (kind, sources, target) is not finished yet: it is not added twice.
-    quint64 add(TransferKind kind, const QStringList &sources, const QString &targetFolder);
+    // `folders`: how many of the sources are folders, when the caller knows it, as a pane does: then
+    // all of them are objects of one folder, and none is looked at here (task 028). The same for the
+    // next two.
+    quint64 add(TransferKind kind, const QStringList &sources, const QString &targetFolder,
+                std::optional<qint64> folders = {});
 
     // A new task: copies `sources` (objects of one folder) next to themselves (task 024). `name`:
     // the name for a single source; empty: the first free number for each. Returns 0 as add() does.
-    quint64 addCopyBeside(const QStringList &sources, const QString &name = {});
+    quint64 addCopyBeside(const QStringList &sources, const QString &name = {},
+                          std::optional<qint64> folders = {});
 
     // A new task: deletes `sources` (files, folders, links of one folder), to the Trash or for
     // good (task 022). A disk without a Trash needs forGood = true, after the user said so:
     // otherwise its objects stay and fail with NoTrash. Returns 0 as add() does.
-    quint64 addDelete(const QStringList &sources, bool forGood);
+    quint64 addDelete(const QStringList &sources, bool forGood, std::optional<qint64> folders = {});
 
     // A new task: does the reverse of `step` (Undo), or of what its undo did (Redo). `forGood`: the
     // user agreed that copies on a disk without a Trash are deleted for good (task 025).
@@ -124,6 +130,9 @@ public:
     // папкою" is given for files chosen directly, or the rows of the list are not one per
     // different file. Marked rows keep their own choice; the others follow the outcome.
     bool answer(quint64 id, const ConflictAnswer &answer);
+    // The user agreed to TransferTaskInfo::trashQuestion; "no" is cancel(): nothing is deleted.
+    // False when it does not wait.
+    bool agreeToDelete(quint64 id);
 
     // changed() notifications so far (for tests and probes).
     int notificationCount() const { return m_notifications; }
@@ -137,7 +146,11 @@ signals:
     void taskFinished(quint64 id);
 
 private:
-    quint64 enqueue(std::unique_ptr<transfers_detail::TransferTask> task, QList<TransferItem> items);
+    // The objects with their folders resolved, they themselves not: a link is copied, moved and
+    // deleted itself, not its target.
+    PathSet realObjects(const QStringList &sources, bool ofOneFolder);
+    quint64 enqueue(std::unique_ptr<transfers_detail::TransferTask> task, QList<TransferItem> items,
+                    std::optional<qint64> folders = {});
     void noteFinished(transfers_detail::TransferTask &task);
     // `task` is queued and may not start yet because of another one.
     bool isBlocked(const transfers_detail::TransferTask &task) const;

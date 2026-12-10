@@ -3,7 +3,6 @@
 #include "transfer_files.h"
 #include "duo/core/transfers/transfer_names.h"
 
-#include <QRandomGenerator>
 #include <QThread>
 
 #include <algorithm>
@@ -283,6 +282,8 @@ UndoWorker::Outcome UndoWorker::undoAppeared(const DoneObject &object)
     QString detail;
     QString where;
     if (hasTrash(object.path)) {
+        if (const auto why = whyNotInTrash(object.path))
+            return m_cancelled ? Outcome::Stopped : fail(object, *why);
         if (!m_fs->moveToTrash(object.path, &detail, &where))
             return fail(object, TransferErrorKind::CannotTrash, detail);
     } else if (!m_forGood || (object.from.isEmpty() && m_step.kind != ActionKind::NewFile)) {
@@ -441,6 +442,8 @@ std::optional<UndoWorker::Outcome> UndoWorker::clearPlace(const DoneObject &obje
         return std::nullopt;
     if (!hasTrash(place))
         return fail(object, TransferErrorKind::NoTrash, {}, place);
+    if (const auto why = whyNotInTrash(place))
+        return fail(object, *why, {}, place);
     QString detail;
     QString where;
     if (!m_fs->moveToTrash(place, &detail, &where))
@@ -483,9 +486,8 @@ UndoWorker::Outcome UndoWorker::copy(const DoneObject &object, const QString &so
         return fail(object, TransferErrorKind::CannotCreateLink, detail);
     }
     // As a copy does it: under another name until it is complete.
-    const QString temporary =
-        target
-        + QStringLiteral(".duo-%1.tmp").arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0'));
+    const QFileInfo to(target);
+    const QString temporary = temporaryPath(to.absolutePath(), to.fileName());
     const platform::CopyResult result = m_fs->copyFile(source, temporary, [this](qint64 bytes) {
         {
             const std::lock_guard lock(m_shared->mutex);
@@ -494,12 +496,8 @@ UndoWorker::Outcome UndoWorker::copy(const DoneObject &object, const QString &so
         }
         return checkpoint();
     });
-    const auto removeTemporary = [this, &temporary] {
-        if (isThere(temporary))
-            m_fs->removeFile(temporary, nullptr);
-    };
     if (m_cancelled || result.status == platform::CopyStatus::Cancelled) {
-        removeTemporary();
+        removeUnfinished(*m_fs, temporary, result.created);
         m_cancelled = true;
         return Outcome::Stopped;
     }
@@ -513,8 +511,7 @@ UndoWorker::Outcome UndoWorker::copy(const DoneObject &object, const QString &so
         kind = TransferErrorKind::SizeChanged;
     else if (m_fs->rename(temporary, target, &detail))
         return Outcome::Done;
-    removeTemporary();
-    return fail(object, kind, detail);
+    return fail(object, kind, detail, {}, removeUnfinished(*m_fs, temporary, result.created));
 }
 
 bool UndoWorker::isSameVolume(const QString &a, const QString &b)
@@ -538,13 +535,21 @@ bool UndoWorker::hasTrash(const QString &path)
     return m_trashes.value(folder);
 }
 
+std::optional<TransferErrorKind> UndoWorker::whyNotInTrash(const QString &path)
+{
+    const QString folder = parentOf(path);
+    if (!m_trashLimits.contains(folder))
+        m_trashLimits.insert(folder, m_fs->trashLimit(folder));
+    return whyNotToTrash(*m_fs, QFileInfo(path), m_trashLimits.value(folder), [this] { return checkpoint(); });
+}
+
 UndoWorker::Outcome UndoWorker::fail(const DoneObject &object, TransferErrorKind kind, const QString &detail,
-                                     const QString &stuck)
+                                     const QString &stuck, const QString &leftOver)
 {
     const platform::SystemErrorCause cause = m_fs->errorCause(detail);
     {
         const std::lock_guard lock(m_shared->mutex);
-        m_shared->failures.append({TransferItem{object.path, m_targetFolder}, kind, detail, cause, stuck});
+        m_shared->failures.append({TransferItem{object.path, m_targetFolder}, kind, detail, cause, stuck, leftOver});
         m_shared->dirty = true;
     }
     switch (kind) {

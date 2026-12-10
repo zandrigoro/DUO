@@ -375,6 +375,9 @@ public:
             QString reason = TransferTexts::error(failure.kind);
             if (!failure.detail.isEmpty())
                 reason += QStringLiteral(" (") + failure.detail.trimmed() + QLatin1Char(')');
+            if (!failure.leftOver.isEmpty())
+                reason += QStringLiteral(". ")
+                          + TransferTexts::leftOver(QDir::toNativeSeparators(failure.leftOver));
             m_reasons.insert(failure.object(), reason);
         }
     }

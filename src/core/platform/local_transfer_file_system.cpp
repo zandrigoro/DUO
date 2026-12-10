@@ -78,6 +78,8 @@ CopyResult LocalTransferFileSystem::copyFile(const QString &source, const QStrin
         return result;
     }
 
+    result.created = true;
+
     const qint64 block = std::min<qint64>(m_blockBytes, std::max<qint64>(result.sourceBytes, 4096));
     std::vector<char> buffer(static_cast<std::size_t>(block));
     for (;;) {
@@ -184,11 +186,32 @@ bool LocalTransferFileSystem::hasTrash(const QString &folder)
     return transfer_os::hasTrash(folder);
 }
 
+std::optional<qint64> LocalTransferFileSystem::trashLimit(const QString &folder)
+{
+    return transfer_os::trashLimit(folder);
+}
+
+bool LocalTransferFileSystem::trashTakesPath(const QString &path)
+{
+    return transfer_os::trashTakesPath(path);
+}
+
+bool LocalTransferFileSystem::isTakenAsWritten(const QString &path)
+{
+    return transfer_os::isTakenAsWritten(path);
+}
+
+qint64 LocalTransferFileSystem::clusterBytes(const QString &folder)
+{
+    return transfer_os::clusterBytes(folder);
+}
+
 bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail, QString *where)
 {
     // Qt's call is the system's own: the shell's recycle operation on Windows, NSFileManager
-    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux. On Windows Qt stops the
-    // operation when the shell would delete the file instead (too large, the bin is off).
+    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux. On Windows the shell
+    // deletes a file that is too large for the bin for good and Qt calls it done (seen on CI,
+    // 028-fix-1): the callers check trashLimit() first.
     QFile file(path);
     if (file.moveToTrash()) {
         if (where) // the file now has its name in the Trash
@@ -219,11 +242,14 @@ NameRules LocalTransferFileSystem::nameRules(const QString &folder)
 {
     if (currentOs() == PlatformOs::Windows)
         return NameRules::Windows;
-    // FAT and exFAT (USB sticks, cards) refuse the same characters on Linux and macOS.
-    const QString type = fileSystemType(folder).toLower();
-    return type == QLatin1String("vfat") || type == QLatin1String("msdos") || type == QLatin1String("exfat")
-               ? NameRules::Windows
-               : NameRules::Unix;
+    // FAT and exFAT (USB sticks, cards) refuse the same characters on Linux and macOS; a name that
+    // NTFS takes there could not be opened on Windows. "fuseblk": NTFS or exFAT through FUSE.
+    static const QStringList windowsDisks{QStringLiteral("vfat"), QStringLiteral("msdos"),
+                                          QStringLiteral("exfat"), QStringLiteral("ntfs"),
+                                          QStringLiteral("ntfs3"), QStringLiteral("fuseblk")};
+    if (windowsDisks.contains(fileSystemType(folder).toLower()))
+        return NameRules::Windows;
+    return currentOs() == PlatformOs::MacOS ? NameRules::MacOs : NameRules::Unix;
 }
 
 bool LocalTransferFileSystem::isRemovable(const QString &folder)
@@ -239,7 +265,8 @@ SystemErrorCause LocalTransferFileSystem::errorCause(const QString &detail)
     if (text.isEmpty())
         return SystemErrorCause::Other;
     for (const SystemErrorCause cause :
-         {SystemErrorCause::NoAccess, SystemErrorCause::InUse, SystemErrorCause::DiskFull}) {
+         {SystemErrorCause::NoAccess, SystemErrorCause::InUse, SystemErrorCause::DiskFull,
+          SystemErrorCause::BadName}) {
         const QList<int> codes = transfer_os::errorCodes(cause);
         for (const int code : codes) {
             if (qt_error_string(code).trimmed() == text)

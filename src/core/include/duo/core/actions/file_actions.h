@@ -15,6 +15,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 namespace duo::core {
 
@@ -31,6 +32,9 @@ struct DeleteRequest
     bool withShift = false; // asked with Shift
     bool ask = false;      // the question comes first (see FileActions)
     bool mayStopAsking = true; // "do not ask again" is offered
+    bool tooLarge = false; // the disk has a Trash, but these do not fit in it (task 028)
+    bool tooLong = false;  // the same, with too long a path for it (028-fix-1)
+    bool hasRest = false;  // tooLarge, tooLong: other chosen objects go to the Trash
 
     bool isEmpty() const { return paths.isEmpty(); }
 };
@@ -69,14 +73,18 @@ public:
     void setAsks(bool withoutTrash, bool forGood);
 
     // `names` of the shown folder `folder`: what would be deleted. "..", the folder itself and
-    // anything that is not a name in it are left out.
-    DeleteRequest prepareDelete(const QString &folder, const QStringList &names, bool forGood);
+    // anything that is not a name in it are left out. `folders`: how many of them are folders, when
+    // the list knows it; otherwise each is looked at.
+    DeleteRequest prepareDelete(const QString &folder, const QStringList &names, bool forGood,
+                                std::optional<qint64> folders = {});
     // The user agreed, or request.ask is false. `doNotAskAgain` turns off the question that
     // was asked. Returns the task's id, or 0 (nothing to delete, or the same task waits).
     quint64 startDelete(const DeleteRequest &request, bool doNotAskAgain = false);
 
     // The question before a step of the history that deletes copies for good (StepRequest::asks()).
     static DeleteRequest questionFor(const StepRequest &request);
+    // The question of a Delete that waits with TransferTaskInfo::trashQuestion.
+    static DeleteRequest questionFor(const TransferTaskInfo &task);
 
     // The name `newName` for the existing object `path`, against its folder and disk.
     NameCheck checkName(const QString &path, const QString &newName);
@@ -105,7 +113,7 @@ private:
     // `made` is new in `folder`: the panes look again, the history has a step more.
     void noteCreated(const QString &folder, ActionKind kind, const DoneObject &made);
     // Nothing of DUO keeps these folders open (PaneList::setHeldFolders).
-    void hold(const QStringList &extra = {});
+    void hold(const PathSet &extra = {});
 
     struct Pane
     {
@@ -118,7 +126,7 @@ private:
     WindowLayoutState &m_state;
     QList<Pane> m_panes;
     ActionHistory m_history;
-    QHash<quint64, QStringList> m_held; // by started Delete, Undo or Redo task: its objects
+    QHash<quint64, PathSet> m_held; // by started Delete, Undo or Redo task: its objects
     bool m_askWithoutTrash = true;
     bool m_askForGood = true;
 };
