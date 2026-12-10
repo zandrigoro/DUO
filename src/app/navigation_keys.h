@@ -149,6 +149,28 @@ std::optional<HistoryAction> historyActionFor(const QKeyEvent &event);
 // "Ctrl+Z"
 QString historyShortcutText(HistoryAction action);
 
+// The clipboard (task 026), for the active pane; in a text field copy, cut and paste are the
+// field's own.
+enum class ClipboardAction {
+    Copy,     // Ctrl+C
+    Cut,      // Ctrl+X
+    Paste,    // Ctrl+V
+    CopyPath, // Ctrl+Shift+C: the full path as text
+};
+
+struct ClipboardKeyBinding
+{
+    ClipboardAction action;
+    Qt::KeyboardModifiers modifiers;
+    Qt::Key key;
+    PhysicalKey physical;
+};
+
+const QList<ClipboardKeyBinding> &clipboardKeyBindings();
+std::optional<ClipboardAction> clipboardActionFor(const QKeyEvent &event);
+// "Ctrl+C"
+QString clipboardShortcutText(ClipboardAction action);
+
 // The selection (task 023), in the list that has the keyboard.
 enum class SelectionAction {
     Toggle, // Space: the focused item, then one row down

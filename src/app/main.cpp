@@ -1,10 +1,12 @@
 #include <QApplication>
+#include <QClipboard>
 #include <QLocale>
 #include <QTranslator>
 
 #include <memory>
 
 #include "duo/core/actions/file_actions.h"
+#include "duo/core/actions/file_clipboard.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/history/history_journal.h"
 #include "duo/core/history/history_store.h"
@@ -19,6 +21,7 @@
 #include "history_probe.h"
 #include "list_probe.h"
 #include "main_window.h"
+#include "qt_clipboard.h"
 #include "resize_probe.h"
 #include "start_workspace.h"
 #include "startup_probe.h"
@@ -95,8 +98,15 @@ int main(int argc, char* argv[])
     fileActions.addPane(&leftList, &leftTree);
     fileActions.addPane(&rightList, &rightTree);
     fileActions.setAsks(loaded.state.askDeleteWithoutTrash, loaded.state.askDeleteForGood);
+    // Copy, cut and paste of files (task 026).
+    duo::app::QtClipboard systemClipboard;
+    duo::core::FileClipboard fileClipboard(systemClipboard, transfers);
+    fileClipboard.addPane(&leftList);
+    fileClipboard.addPane(&rightList);
+    QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &fileClipboard,
+                     &duo::core::FileClipboard::followClipboard);
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
-                                rightTree, historyStore, transfers, fileActions);
+                                rightTree, historyStore, transfers, fileActions, fileClipboard);
     window.applyGeometry(loaded.state.window);
     if (loaded.broken) {
         window.showNotice(QCoreApplication::translate(

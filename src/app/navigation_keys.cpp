@@ -207,6 +207,43 @@ QString historyShortcutText(HistoryAction action)
     return {};
 }
 
+const QList<ClipboardKeyBinding> &clipboardKeyBindings()
+{
+    // C: Windows VK_C 0x43, macOS kVK_ANSI_C 0x08, XKB 54 (evdev KEY_C 46 + 8).
+    // X: Windows VK_X 0x58, macOS kVK_ANSI_X 0x07, XKB 53 (evdev KEY_X 45 + 8).
+    // V: Windows VK_V 0x56, macOS kVK_ANSI_V 0x09, XKB 55 (evdev KEY_V 47 + 8).
+    static const QList<ClipboardKeyBinding> bindings{
+        {ClipboardAction::Copy, Qt::ControlModifier, Qt::Key_C, {0x43, 0x08, 54}},
+        {ClipboardAction::Cut, Qt::ControlModifier, Qt::Key_X, {0x58, 0x07, 53}},
+        {ClipboardAction::Paste, Qt::ControlModifier, Qt::Key_V, {0x56, 0x09, 55}},
+        {ClipboardAction::CopyPath, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_C, {0x43, 0x08, 54}},
+    };
+    return bindings;
+}
+
+std::optional<ClipboardAction> clipboardActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    // The letter first: in some Latin layouts (Dvorak) the letters have other places.
+    for (const bool byLetter : {true, false}) {
+        for (const ClipboardKeyBinding &binding : clipboardKeyBindings()) {
+            if (modifiers == binding.modifiers
+                && (byLetter ? event.key() == binding.key : samePhysicalKey(binding.physical, event)))
+                return binding.action;
+        }
+    }
+    return std::nullopt;
+}
+
+QString clipboardShortcutText(ClipboardAction action)
+{
+    for (const ClipboardKeyBinding &binding : clipboardKeyBindings()) {
+        if (binding.action == action)
+            return QKeySequence(binding.modifiers | binding.key).toString(QKeySequence::NativeText);
+    }
+    return {};
+}
+
 const QList<SelectionKeyBinding> &selectionKeyBindings()
 {
     // A: Windows VK_A 0x41, macOS kVK_ANSI_A 0x00, XKB 38 (evdev KEY_A 30 + 8).

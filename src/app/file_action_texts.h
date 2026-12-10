@@ -4,6 +4,7 @@
 #include <QString>
 
 #include "duo/core/actions/file_actions.h"
+#include "duo/core/actions/file_clipboard.h"
 
 namespace duo::app {
 
@@ -30,6 +31,13 @@ public:
     static QString folderNotCreated(const QString &folder, const core::FileActionResult &result);
     // Why `name` was not renamed: a wrong new name, or what the system said.
     static QString renameReason(const QString &name, const core::FileActionResult &result);
+
+    // The clipboard (task 026).
+    // "Скопійовано шлях: C:/…", "Скопійовано шляхи: 3"; `text` is what was copied.
+    static QString copiedAs(core::CopyAs as, qsizetype count, const QString &text);
+    static QString noFilesToPaste();    // "У буфері обміну немає файлів"
+    static QString alreadyInFolder();   // "файли вже в цій папці"
+    static QString clipboardRefused();  // another program holds the clipboard
 };
 
 } // namespace duo::app

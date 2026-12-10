@@ -1199,6 +1199,17 @@ private slots:
         for (const NameProblem problem : {Reserved, EndsWithDotOrSpace, TooLong})
             QVERIFY(!FileActionTexts::nameProblem({problem}).isEmpty());
         QCOMPARE(FileActionTexts::newFolderName(), QStringLiteral("Нова папка"));
+        // The clipboard (task 026).
+        using duo::core::CopyAs;
+        const QString path = QStringLiteral("C:\\Фото\\1.jpg");
+        QCOMPARE(FileActionTexts::copiedAs(CopyAs::FullPath, 1, path), QStringLiteral("Скопійовано шлях: ") + path);
+        QCOMPARE(FileActionTexts::copiedAs(CopyAs::QuotedPath, 3, path), QStringLiteral("Скопійовано шляхи: 3"));
+        QCOMPARE(FileActionTexts::copiedAs(CopyAs::Name, 1, QStringLiteral("1.jpg")),
+                 QStringLiteral("Скопійовано ім'я: 1.jpg"));
+        QCOMPARE(FileActionTexts::copiedAs(CopyAs::Name, 2, path), QStringLiteral("Скопійовано імена: 2"));
+        QCOMPARE(FileActionTexts::noFilesToPaste(), QStringLiteral("У буфері обміну немає файлів"));
+        QCOMPARE(TransferTexts::notMoved(FileActionTexts::alreadyInFolder()),
+                 QStringLiteral("Не переміщено: файли вже в цій папці"));
         QCOMPARE(FileActionTexts::renamed(QStringLiteral("a%2"), QStringLiteral("b")),
                  QStringLiteral("Перейменовано: «a%2» → «b»"));
         FileActionResult refused;

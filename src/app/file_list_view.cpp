@@ -50,6 +50,10 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override
     {
+        // Over the picture, so the cache keeps one for both looks.
+        const qreal opacity = painter->opacity();
+        if (static_cast<const FileListModel *>(index.model())->isRowCut(index.row()))
+            painter->setOpacity(opacity * kCutOpacity);
         m_cache.paint(painter, option, index, [&](QPainter *target) {
             QStyleOptionViewItem cell = option;
             initStyleOption(&cell, index);
@@ -57,6 +61,7 @@ public:
             QStyle *style = widget ? widget->style() : QApplication::style();
             style->drawControl(QStyle::CE_ItemViewItem, &cell, target, widget);
         });
+        painter->setOpacity(opacity);
     }
 
 protected:

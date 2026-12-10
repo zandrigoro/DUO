@@ -49,6 +49,7 @@ qt_add_executable(duo
     navigation_keys.h
     navigation_keys.cpp
     pane_widget.h
+    qt_clipboard.h
     pane_widget.cpp
     rename_editor.h
     rename_editor.cpp

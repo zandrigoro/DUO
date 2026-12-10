@@ -7,6 +7,7 @@
 #include <QAbstractTableModel>
 #include <QList>
 #include <QLocale>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -204,6 +205,11 @@ public:
     // of the focused one when nothing is selected.
     QStringList namesToActOn() const;
 
+    // The names in this folder that were cut and not pasted yet (FileClipboard, task 026): the
+    // views draw them faded.
+    void setCutNames(const QSet<QString> &names);
+    bool isRowCut(int row) const;
+
     int rowCount(const QModelIndex &parent = {}) const override;
     int columnCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -215,6 +221,8 @@ signals:
     void focusMoved();
     // The selection may have changed, and with it the focused row (Space, a click).
     void selectionChanged();
+    // Other items are cut now.
+    void cutChanged();
     // applyRefresh() changed the rows. The views put their current row on focusedRow()
     // without scrolling.
     void refreshed();
@@ -250,6 +258,7 @@ private:
     bool m_bandActive = false;
     std::vector<char> m_bandBase; // the flags the band adds to
     QList<RowRun> m_bandRuns;
+    QSet<QString> m_cutNames;
     qsizetype m_hiddenCount = 0;
     bool m_refreshing = false; // inside applyRefresh(): the views do not move the focus
     QLocale m_locale = QLocale::system();

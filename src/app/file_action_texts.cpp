@@ -91,4 +91,28 @@ QString FileActionTexts::renameReason(const QString &name, const core::FileActio
     return result.detail.trimmed();
 }
 
+QString FileActionTexts::copiedAs(core::CopyAs as, qsizetype count, const QString &text)
+{
+    const bool one = count == 1;
+    const QString what = one ? text : QString::number(count);
+    if (as == core::CopyAs::Name)
+        return (one ? tr("Copied the name: %1") : tr("Copied the names: %1", "%1 is how many")).arg(what);
+    return (one ? tr("Copied the path: %1") : tr("Copied the paths: %1", "%1 is how many")).arg(what);
+}
+
+QString FileActionTexts::noFilesToPaste()
+{
+    return tr("There are no files on the clipboard");
+}
+
+QString FileActionTexts::alreadyInFolder()
+{
+    return tr("the files are already in this folder");
+}
+
+QString FileActionTexts::clipboardRefused()
+{
+    return tr("the clipboard is busy, try again");
+}
+
 } // namespace duo::app

@@ -15,6 +15,19 @@ bool FileListModel::isRowSelected(int row) const
     return row >= 0 && row < rowCount() && m_selected[static_cast<std::size_t>(itemOfRow(row))];
 }
 
+void FileListModel::setCutNames(const QSet<QString> &names)
+{
+    if (m_cutNames == names)
+        return;
+    m_cutNames = names;
+    emit cutChanged();
+}
+
+bool FileListModel::isRowCut(int row) const
+{
+    return !m_cutNames.isEmpty() && row >= 0 && row < rowCount() && m_cutNames.contains(itemAt(row).name);
+}
+
 void FileListModel::selectRow(int row, SelectMode mode)
 {
     if (row < 0 || row >= rowCount())

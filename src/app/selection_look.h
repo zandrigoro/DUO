@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QtTypes>
+
 class QPainter;
 class QPalette;
 class QRect;
@@ -15,5 +17,8 @@ void paintSelectedBack(QPainter *painter, const QRect &rect, const QPalette &pal
 // The frame of the keyboard's row or tile, which may be not selected. Qt draws one around the
 // rows of a QTreeView (not on macOS), and none around the tiles of a QListView.
 void paintFocusFrame(QPainter *painter, const QRect &rect, const QPalette &palette);
+
+// The icon and the text of an item that was cut (task 026).
+inline constexpr qreal kCutOpacity = 0.5;
 
 } // namespace duo::app

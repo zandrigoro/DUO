@@ -76,10 +76,15 @@ public:
                const QModelIndex &index) const override
     {
         QStyleOptionViewItem option = given;
-        const bool selected = static_cast<const FileListModel *>(index.model())->isRowSelected(index.row());
+        const auto *model = static_cast<const FileListModel *>(index.model());
+        const bool selected = model->isRowSelected(index.row());
         option.state.setFlag(QStyle::State_Selected, selected);
         if (selected)
             paintSelectedBack(painter, option.rect, option.palette);
+        // Over the picture, so the cache keeps one for both looks.
+        const qreal opacity = painter->opacity();
+        if (model->isRowCut(index.row()))
+            painter->setOpacity(opacity * kCutOpacity);
         m_cache.paint(painter, option, index, [&](QPainter *target) {
             QStyleOptionViewItem tile = option;
             initStyleOption(&tile, index);
@@ -88,6 +93,7 @@ public:
             QStyle *style = widget ? widget->style() : QApplication::style();
             style->drawControl(QStyle::CE_ItemViewItem, &tile, target, widget);
         });
+        painter->setOpacity(opacity);
         if (option.state & QStyle::State_HasFocus)
             paintFocusFrame(painter, option.rect, option.palette);
     }
