@@ -60,3 +60,4 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 2026-12-10 Process (author): after a task is accepted, the manager writes the next task of the plan right away, without waiting for a command (still telling the author what it changes).
 2026-12-10 Cloud-only files (author, PR #93): no question before copying them; the status bar line says they are downloaded from the cloud, with size and time; the task can be cancelled. Task 029.
 2026-12-10 Status bar and panel rows (author): the verb and the text after it are one run separated by a space, running or finished; no column gap after the verb; the right part (bytes, %, Скасувати) stays aligned. Task 030.
+2026-12-10 Worker's probes with real windows run on the laptop's built-in screen, not on the second monitor (author). Rule in docs/WORKFLOW.md.
