@@ -10,6 +10,8 @@
 #include <QSet>
 #include <QThread>
 
+#include <algorithm>
+
 namespace duo::core {
 
 namespace {
@@ -60,23 +62,32 @@ void FileActions::setAsks(bool withoutTrash, bool forGood)
     emit asksChanged();
 }
 
-DeleteRequest FileActions::prepareDelete(const QString &folder, const QStringList &names, bool forGood)
+DeleteRequest FileActions::prepareDelete(const QString &folder, const QStringList &names, bool forGood,
+                                         std::optional<qint64> folders)
 {
     DeleteRequest request;
     if (folder.isEmpty())
         return request;
     QSet<QString> seen;
+    request.paths.reserve(names.size());
+    const QString in = QDir(folder).filePath(QStringLiteral("x")).chopped(1);
     for (const QString &name : names) {
         if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")
             || name.contains(QLatin1Char('/')) || name.contains(QDir::separator()))
             continue;
-        const QString path = QDir(folder).filePath(name);
-        if (seen.contains(path))
-            continue;
-        seen.insert(path);
-        request.paths.append(path);
-        ++(isRealFolder(QFileInfo(path)) ? request.folders : request.files);
+        if (!folders) { // a list that has counted its folders gives each name once
+            const qsizetype before = seen.size();
+            seen.insert(name);
+            if (seen.size() == before)
+                continue;
+        }
+        request.paths.append(in + name);
+        if (!folders && isRealFolder(QFileInfo(request.paths.last())))
+            ++request.folders;
     }
+    if (folders)
+        request.folders = std::min<qint64>(*folders, request.paths.size());
+    request.files = request.paths.size() - request.folders;
     if (request.isEmpty())
         return request;
     request.hasTrash = m_fs->hasTrash(folder);
@@ -93,7 +104,7 @@ quint64 FileActions::startDelete(const DeleteRequest &request, bool doNotAskAgai
         return 0;
     if (doNotAskAgain && request.ask)
         setAsks(m_askWithoutTrash && request.withShift, m_askForGood && !request.withShift);
-    return m_queue.addDelete(request.paths, request.forGood);
+    return m_queue.addDelete(request.paths, request.forGood, request.folders);
 }
 
 DeleteRequest FileActions::questionFor(const StepRequest &request)
@@ -110,6 +121,22 @@ DeleteRequest FileActions::questionFor(const StepRequest &request)
     question.hasTrash = false;
     question.ask = request.asks();
     question.mayStopAsking = false; // Ctrl+Z never deletes for good by itself
+    return question;
+}
+
+DeleteRequest FileActions::questionFor(const TransferTaskInfo &task)
+{
+    DeleteRequest question;
+    if (!task.trashQuestion)
+        return question;
+    question.paths = task.trashQuestion->paths;
+    question.files = task.trashQuestion->files;
+    question.folders = task.trashQuestion->folders;
+    question.forGood = true;
+    question.ask = true;
+    question.mayStopAsking = false;
+    question.tooLarge = true;
+    question.hasRest = question.paths.size() < task.items.size();
     return question;
 }
 
@@ -158,7 +185,7 @@ FileActionResult FileActions::rename(const QString &path, const QString &newName
 
     const bool isFolder = info.isDir() && !info.isShortcut(); // also a link to one: panes may be in it
     if (isFolder)
-        hold({from});
+        hold(QStringList{from});
     for (int i = 0; i < kRenameTries && !result.ok; ++i) {
         if (i > 0)
             QThread::msleep(kRenameWaitMs);
@@ -285,9 +312,15 @@ void FileActions::onTaskStarting(quint64 id)
     const std::optional<TransferTaskInfo> task = m_queue.task(id);
     if (!task || (task->kind != TransferKind::Delete && !task->takesStep()))
         return;
-    QStringList &paths = m_held[id];
+    QStringList paths;
+    paths.reserve(task->items.size());
     for (const TransferItem &item : task->items)
         paths.append(item.source);
+    if (task->kind == TransferKind::Delete) { // of one folder, maybe very many
+        m_held.insert(id, PathSet::ofFolder(task->targetFolder, paths));
+        hold();
+        return;
+    }
     // Of a step: the folders chosen then, not all that is inside them.
     const TargetComparer &comparer = TargetComparer::standard();
     for (const DoneObject &object : task->step.objects) {
@@ -297,6 +330,7 @@ void FileActions::onTaskStarting(quint64 id)
                        || comparer.pathsEqual(parent, task->step.sourceFolder)))
             paths.append(object.path);
     }
+    m_held.insert(id, paths);
     hold();
 }
 
@@ -331,11 +365,11 @@ void FileActions::refreshPanes(const TransferTaskInfo &task)
     }
 }
 
-void FileActions::hold(const QStringList &extra)
+void FileActions::hold(const PathSet &extra)
 {
-    QStringList paths = extra;
-    for (const QStringList &held : std::as_const(m_held))
-        paths.append(held);
+    PathSet paths = extra;
+    for (const PathSet &held : std::as_const(m_held))
+        paths.add(held);
     for (const Pane &pane : std::as_const(m_panes)) {
         if (pane.list)
             pane.list->setHeldFolders(paths);

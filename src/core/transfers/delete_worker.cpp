@@ -22,9 +22,13 @@ DeleteWorker::DeleteWorker(std::shared_ptr<TransferShared> shared,
 
 void DeleteWorker::run()
 {
-    for (const TransferItem &item : std::as_const(m_items)) {
-        const QFileInfo info(item.source);
-        if (m_forGood)
+    if (!m_forGood)
+        measure();
+    if (!m_tooLarge.isEmpty() && !m_cancelled)
+        m_cancelled = !askAboutTooLarge();
+    for (qsizetype i = 0; i < m_items.size(); ++i) {
+        const QFileInfo info(m_items[i].source);
+        if (isForGood(i))
             count(info);
         else
             ++(isRealFolder(info) ? m_folders : m_files);
@@ -40,20 +44,25 @@ void DeleteWorker::run()
         m_shared->dirty = true;
     }
 
-    for (const TransferItem &item : std::as_const(m_items)) {
+    for (qsizetype i = 0; i < m_items.size(); ++i) {
+        const TransferItem &item = m_items[i];
         const QFileInfo info(item.source);
         const bool folder = isRealFolder(info);
         const qsizetype failuresBefore = m_shared->failures.size(); // written by this thread only
         bool gone = false;
         if (checkpoint()) {
-            if (!existsAt(info))
+            if (!m_fs->isTakenAsWritten(item.source)) { // "a." would take "a" away
+                fail(item, TransferErrorKind::NameNotAllowed, {});
+                step(item.source);
+            } else if (!existsAt(info))
                 fail(item, TransferErrorKind::SourceMissing, {});
             else
-                gone = m_forGood ? deleteTree(info, item) : toTrash(info, item);
+                gone = isForGood(i) ? deleteTree(info, item) : toTrash(info, item);
         }
         const std::lock_guard lock(m_shared->mutex);
         const bool failed = m_shared->failures.size() > failuresBefore;
-        ResultGroupInfo &group = m_shared->groups[size_t(gone     ? ResultGroup::Done
+        const ResultGroup done = m_tooLarge.contains(i) ? ResultGroup::DeletedForGood : ResultGroup::Done;
+        ResultGroupInfo &group = m_shared->groups[size_t(gone     ? done
                                                          : failed ? ResultGroup::Failed
                                                                   : ResultGroup::Cancelled)];
         ++(folder ? group.folders : group.files);
@@ -84,11 +93,46 @@ bool DeleteWorker::checkpoint()
     return !m_cancelled;
 }
 
+void DeleteWorker::measure()
+{
+    QHash<QString, std::optional<qint64>> limits; // by folder
+    for (qsizetype i = 0; i < m_items.size() && checkpoint(); ++i) {
+        const QFileInfo info(m_items[i].source);
+        const QString folder = info.absolutePath();
+        if (!limits.contains(folder)) // without a Trash the object fails with that reason
+            limits.insert(folder, m_fs->hasTrash(folder) ? m_fs->trashLimit(folder) : std::nullopt);
+        const std::optional<qint64> limit = limits.value(folder);
+        if (limit && m_fs->isTakenAsWritten(m_items[i].source)
+            && !fitsIn(info, *limit, [this] { return checkpoint(); }))
+            m_tooLarge.insert(i);
+    }
+}
+
+bool DeleteWorker::askAboutTooLarge()
+{
+    TrashQuestion question;
+    for (qsizetype i = 0; i < m_items.size(); ++i) {
+        if (!m_tooLarge.contains(i))
+            continue;
+        question.paths.append(m_items[i].source);
+        ++(isRealFolder(QFileInfo(m_items[i].source)) ? question.folders : question.files);
+    }
+    std::unique_lock lock(m_shared->mutex);
+    m_shared->trashQuestion = question;
+    m_shared->state = TransferState::DecisionNeeded;
+    m_shared->dirty = true;
+    m_shared->wake.wait(lock, [this] { return !m_shared->trashQuestion || m_shared->cancelRequested; });
+    m_shared->trashQuestion.reset();
+    m_shared->state = TransferState::Running;
+    m_shared->dirty = true;
+    return !m_shared->cancelRequested;
+}
+
 void DeleteWorker::count(const QFileInfo &info)
 {
     if (!checkpoint())
         return;
-    if (!isRealFolder(info)) {
+    if (!isRealFolder(info) || !m_fs->isTakenAsWritten(info.absoluteFilePath())) {
         ++m_files;
         return;
     }
@@ -139,6 +183,11 @@ bool DeleteWorker::deleteTree(const QFileInfo &info, const TransferItem &item)
     const QString path = info.absoluteFilePath();
     const bool folder = isRealFolder(info);
     const bool chosen = path == QFileInfo(item.source).absoluteFilePath();
+    if (!m_fs->isTakenAsWritten(path)) { // what is in "a." would be read from "a"
+        fail(item, TransferErrorKind::NameNotAllowed, {}, chosen ? QString() : path);
+        step(path);
+        return false;
+    }
     bool empty = true;
     if (folder) {
         for (const QFileInfo &child : childrenOf(path)) {

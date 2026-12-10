@@ -48,6 +48,14 @@ bool removeFolder(const QString &path, QString *detail);
 // (Windows: a fixed disk, not a removable or network one; macOS: a local volume; Linux: the
 // home Trash on that device, or a top-level ".Trash-<uid>" that can be made).
 bool hasTrash(const QString &folder);
+// The most bytes one object may have to go to the Trash of the disk of `folder`: Windows deletes
+// a larger one for good. Empty: no limit, or it is not known.
+std::optional<qint64> trashLimit(const QString &folder);
+// The bytes in which the disk of `folder` gives out its space; 0 when unknown.
+qint64 clusterBytes(const QString &folder);
+// Qt and the shell reach `path` itself. False on Windows for a name with a dot or a space at its
+// end, which both cut off: "a." would be "a", another file.
+bool isTakenAsWritten(const QString &path);
 // The file in which the Trash keeps the old place of its object `where` (Windows: "$I..." next to
 // "$R..."; Linux: "info/<name>.trashinfo"). Empty: there is none (macOS), or `where` is in no Trash.
 QString trashNoteOf(const QString &where);

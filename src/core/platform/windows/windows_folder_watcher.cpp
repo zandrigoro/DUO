@@ -1,5 +1,7 @@
 #include "duo/core/platform/folder_watcher.h"
 
+#include "windows_path.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QWinEventNotifier>
@@ -29,18 +31,6 @@ constexpr DWORD kFolderFilter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANG
                                 | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION;
 constexpr DWORD kParentFilter = FILE_NOTIFY_CHANGE_DIR_NAME;
 
-std::wstring nativePath(const QString &path)
-{
-    QString native = QDir::toNativeSeparators(QDir::cleanPath(path));
-    if (native.size() >= MAX_PATH && !native.startsWith(QLatin1String("\\\\?\\"))) {
-        if (native.startsWith(QLatin1String("\\\\")))
-            native = QLatin1String("\\\\?\\UNC\\") + native.mid(2);
-        else
-            native = QLatin1String("\\\\?\\") + native;
-    }
-    return native.toStdWString();
-}
-
 // One ReadDirectoryChangesW on one folder, waited for in the Qt event loop.
 class DirectoryWatch
 {
@@ -59,7 +49,7 @@ public:
         m_filter = filter;
         // Shared for reading, writing and deleting: the folder can still be renamed, moved
         // and deleted by others while it is watched.
-        m_handle = CreateFileW(nativePath(path).c_str(), FILE_LIST_DIRECTORY,
+        m_handle = CreateFileW(windowsPath(path).c_str(), FILE_LIST_DIRECTORY,
                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
                                nullptr);

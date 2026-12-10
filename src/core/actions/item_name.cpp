@@ -40,9 +40,17 @@ NameCheck checkItemName(const QString &name, platform::NameRules rules)
         return {NameProblem::Reserved};
     if (windows && (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '))))
         return {NameProblem::EndsWithDotOrSpace};
-    if (name.size() > 255)
+    const qsizetype length = rules == platform::NameRules::Unix ? name.toUtf8().size() : name.size();
+    if (length > 255)
         return {NameProblem::TooLong};
     return {};
+}
+
+bool isNameAllowed(const QString &name, platform::NameRules rules)
+{
+    const NameProblem problem = checkItemName(name, rules).problem;
+    return problem == NameProblem::None
+           || (problem == NameProblem::Empty && !name.isEmpty() && rules != platform::NameRules::Windows);
 }
 
 } // namespace duo::core

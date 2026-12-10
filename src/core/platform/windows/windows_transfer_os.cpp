@@ -1,5 +1,7 @@
 #include "../transfer_os.h"
 
+#include "windows_path.h"
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -12,14 +14,17 @@
 #include <windows.h>
 #include <winioctl.h>
 
+#include <algorithm>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace duo::core::platform::transfer_os {
 
 namespace {
 
-std::wstring native(const QString &path)
+// `path` as the user sees it: what a link holds.
+std::wstring shownPath(const QString &path)
 {
     return QDir::toNativeSeparators(path).toStdWString();
 }
@@ -37,6 +42,7 @@ struct CopyProgress
 {
     const CopyBlockCallback *onBlock = nullptr;
     qint64 reported = 0;
+    bool created = false;
     bool cancelled = false;
 };
 
@@ -44,6 +50,7 @@ DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER transferred, LARGE_INTE
                             LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, LPVOID data)
 {
     auto *progress = static_cast<CopyProgress *>(data);
+    progress->created = true; // the first call comes when the target is there
     const qint64 now = transferred.QuadPart;
     const qint64 delta = now - progress->reported;
     if (delta <= 0)
@@ -72,8 +79,8 @@ bool canOpenForReading(const std::wstring &path)
 std::optional<CopyResult> copyFileNative(const QString &source, const QString &target,
                                          const CopyBlockCallback &onBlock)
 {
-    const std::wstring from = native(source);
-    const std::wstring to = native(target);
+    const std::wstring from = windowsPath(source);
+    const std::wstring to = windowsPath(target);
     CopyResult result;
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if (!GetFileAttributesExW(from.c_str(), GetFileExInfoStandard, &data)) {
@@ -91,6 +98,7 @@ std::optional<CopyResult> copyFileNative(const QString &source, const QString &t
                                 COPY_FILE_FAIL_IF_EXISTS);
     const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
     result.bytes = progress.reported;
+    result.created = ok || progress.created;
     if (ok) {
         // A file whose size did not reach a progress call (an empty one) is complete too.
         if (result.bytes == 0)
@@ -108,10 +116,10 @@ std::optional<CopyResult> copyFileNative(const QString &source, const QString &t
 
 void copyAttributes(const QString &source, const QString &target)
 {
-    const DWORD from = GetFileAttributesW(native(source).c_str());
+    const DWORD from = GetFileAttributesW(windowsPath(source).c_str());
     if (from == INVALID_FILE_ATTRIBUTES)
         return;
-    const std::wstring to = native(target);
+    const std::wstring to = windowsPath(target);
     const DWORD current = GetFileAttributesW(to.c_str());
     if (current == INVALID_FILE_ATTRIBUTES)
         return;
@@ -124,7 +132,7 @@ void setFolderModificationTime(const QString &path, const QDateTime &time)
 {
     if (!time.isValid())
         return;
-    const HANDLE handle = CreateFileW(native(path).c_str(), FILE_WRITE_ATTRIBUTES,
+    const HANDLE handle = CreateFileW(windowsPath(path).c_str(), FILE_WRITE_ATTRIBUTES,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                       nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
@@ -145,7 +153,7 @@ bool createSymbolicLink(const QString &linkTarget, const QString &link, bool toF
     DWORD flags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
     if (toFolder)
         flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
-    if (CreateSymbolicLinkW(native(link).c_str(), native(linkTarget).c_str(), flags))
+    if (CreateSymbolicLinkW(windowsPath(link).c_str(), shownPath(linkTarget).c_str(), flags))
         return true;
     setDetail(detail);
     return false;
@@ -155,9 +163,9 @@ bool createJunction(const QString &linkTarget, const QString &link, QString *det
 {
     // A junction is an empty folder with a mount-point reparse point: the target as an NT
     // path ("\\??\\C:\\x") and as it is shown ("C:\\x"). No special rights needed.
-    const std::wstring shown = native(QDir::cleanPath(QFileInfo(linkTarget).absoluteFilePath()));
+    const std::wstring shown = shownPath(QDir::cleanPath(QFileInfo(linkTarget).absoluteFilePath()));
     const std::wstring substitute = L"\\??\\" + shown;
-    const std::wstring name = native(link);
+    const std::wstring name = windowsPath(link);
     if (!CreateDirectoryW(name.c_str(), nullptr)) {
         setDetail(detail);
         return false;
@@ -200,7 +208,7 @@ namespace {
 // Opens `path` for reading its attributes only, links followed; folders too.
 HANDLE openFollowed(const QString &path)
 {
-    return CreateFileW(native(path).c_str(), FILE_READ_ATTRIBUTES,
+    return CreateFileW(windowsPath(path).c_str(), FILE_READ_ATTRIBUTES,
                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
 }
@@ -258,7 +266,7 @@ QString realPath(const QString &path)
 bool renameNoReplace(const QString &from, const QString &to, QString *detail)
 {
     // No MOVEFILE_COPY_ALLOWED: never a copy; no MOVEFILE_REPLACE_EXISTING: never a replace.
-    if (MoveFileExW(native(from).c_str(), native(to).c_str(), 0))
+    if (MoveFileExW(windowsPath(from).c_str(), windowsPath(to).c_str(), 0))
         return true;
     setDetail(detail);
     return false;
@@ -269,14 +277,14 @@ bool replaceFile(const QString &from, const QString &to, QString *detail)
     // The user chose Replace, so a read-only target is replaced too: MoveFileEx refuses one,
     // so its read-only attribute goes first and comes back if the replace still fails (a
     // file open in another program, for example). The new file keeps its own attributes.
-    const std::wstring target = native(to);
+    const std::wstring target = windowsPath(to);
     const DWORD attributes = GetFileAttributesW(target.c_str());
     const bool readOnly = attributes != INVALID_FILE_ATTRIBUTES
                           && (attributes & FILE_ATTRIBUTE_READONLY)
                           && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
     if (readOnly)
         SetFileAttributesW(target.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
-    if (MoveFileExW(native(from).c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
+    if (MoveFileExW(windowsPath(from).c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
         return true;
     setDetail(detail);
     if (readOnly)
@@ -286,7 +294,7 @@ bool replaceFile(const QString &from, const QString &to, QString *detail)
 
 bool removeFile(const QString &path, QString *detail)
 {
-    const std::wstring name = native(path);
+    const std::wstring name = windowsPath(path);
     const DWORD attributes = GetFileAttributesW(name.c_str());
     if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY))
         SetFileAttributesW(name.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
@@ -305,7 +313,7 @@ bool removeFolder(const QString &path, QString *detail)
 {
     // Explorer marks folders with a custom view or icon read-only, and RemoveDirectory refuses
     // such a folder ("Access is denied"). The user moved it, so the original goes (020-fix-7).
-    const std::wstring name = native(path);
+    const std::wstring name = windowsPath(path);
     const DWORD attributes = GetFileAttributesW(name.c_str());
     const bool readOnly = attributes != INVALID_FILE_ATTRIBUTES
                           && (attributes & FILE_ATTRIBUTE_READONLY);
@@ -323,7 +331,7 @@ bool canRemove(const QString &path, QString *detail)
 {
     // Asks for the right to delete and shares everything: refused when the rights are missing
     // or a program has it open without sharing. The link itself, never its target.
-    const HANDLE handle = CreateFileW(native(path).c_str(), DELETE,
+    const HANDLE handle = CreateFileW(windowsPath(path).c_str(), DELETE,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                       OPEN_EXISTING,
                                       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -335,14 +343,103 @@ bool canRemove(const QString &path, QString *detail)
     return true;
 }
 
+namespace {
+
+constexpr wchar_t kPolicies[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer";
+
+std::optional<DWORD> registryNumber(HKEY root, const std::wstring &key, const wchar_t *name)
+{
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(root, key.c_str(), name, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS)
+        return std::nullopt;
+    return value;
+}
+
+// A policy of the computer or of the user.
+std::optional<DWORD> policy(const wchar_t *name)
+{
+    const std::optional<DWORD> computer = registryNumber(HKEY_LOCAL_MACHINE, kPolicies, name);
+    return computer ? computer : registryNumber(HKEY_CURRENT_USER, kPolicies, name);
+}
+
+// "\\?\C:\" for anything on C:, the mount point for a disk in a folder; empty when unknown.
+std::wstring volumeRoot(const QString &path)
+{
+    wchar_t root[MAX_PATH + 1] = {};
+    return GetVolumePathNameW(windowsPath(path).c_str(), root, MAX_PATH) ? std::wstring(root) : std::wstring();
+}
+
+// Where the shell keeps what the user set for the Recycle Bin of the disk with this root.
+std::wstring recycleBinKey(const std::wstring &root)
+{
+    wchar_t volume[MAX_PATH + 1] = {}; // "\\?\Volume{guid}\"
+    if (!GetVolumeNameForVolumeMountPointW(root.c_str(), volume, MAX_PATH))
+        return {};
+    const std::wstring name(volume);
+    const std::size_t from = name.find(L'{');
+    const std::size_t to = name.find(L'}');
+    if (from == std::wstring::npos || to == std::wstring::npos)
+        return {};
+    return L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\"
+           + name.substr(from, to - from + 1);
+}
+
+} // namespace
+
 bool hasTrash(const QString &folder)
 {
     // The Recycle Bin is on fixed disks; removable disks and network shares have none, and the
-    // shell would delete the file for good there.
-    wchar_t root[MAX_PATH + 1] = {};
-    if (!GetVolumePathNameW(native(folder).c_str(), root, MAX_PATH))
+    // shell would delete the file for good there. The same where the user or a policy turned it off.
+    const std::wstring root = volumeRoot(folder);
+    if (root.empty() || GetDriveTypeW(root.c_str()) != DRIVE_FIXED)
         return false;
-    return GetDriveTypeW(root) == DRIVE_FIXED;
+    if (policy(L"NoRecycleFiles").value_or(0) != 0)
+        return false;
+    const std::wstring key = recycleBinKey(root);
+    return key.empty() || registryNumber(HKEY_CURRENT_USER, key, L"NukeOnDelete").value_or(0) == 0;
+}
+
+std::optional<qint64> trashLimit(const QString &folder)
+{
+    constexpr qint64 kMiB = 1024 * 1024;
+    const std::wstring root = volumeRoot(folder);
+    ULARGE_INTEGER total{};
+    const bool known = !root.empty() && GetDiskFreeSpaceExW(root.c_str(), nullptr, &total, nullptr);
+    const qint64 disk = known ? static_cast<qint64>(total.QuadPart) : 0;
+    if (const std::optional<DWORD> percent = policy(L"RecycleBinSize"); percent && known)
+        return disk / 100 * static_cast<qint64>(*percent);
+    const std::wstring key = root.empty() ? std::wstring() : recycleBinKey(root);
+    if (!key.empty()) {
+        if (const std::optional<DWORD> megabytes = registryNumber(HKEY_CURRENT_USER, key, L"MaxCapacity"))
+            return static_cast<qint64>(*megabytes) * kMiB;
+    }
+    if (!known)
+        return std::nullopt;
+    // Never set: what Windows gives a new disk, 10 % of its first 40 GB and 5 % of the rest.
+    constexpr qint64 kFirst = 40LL * 1024 * kMiB;
+    return std::min(disk, kFirst) / 10 + std::max<qint64>(0, disk - kFirst) / 20;
+}
+
+qint64 clusterBytes(const QString &folder)
+{
+    const std::wstring root = volumeRoot(folder);
+    DWORD sectors = 0;
+    DWORD bytes = 0;
+    DWORD freeClusters = 0;
+    DWORD clusters = 0;
+    if (root.empty() || !GetDiskFreeSpaceW(root.c_str(), &sectors, &bytes, &freeClusters, &clusters))
+        return 0;
+    return static_cast<qint64>(sectors) * bytes;
+}
+
+bool isTakenAsWritten(const QString &path)
+{
+    // Not "." and "..": a clean path has none.
+    const QStringList names = QDir::cleanPath(path).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    return std::none_of(names.begin(), names.end(), [](const QString &name) {
+        return name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '));
+    });
 }
 
 QString trashNoteOf(const QString &where)
@@ -356,9 +453,8 @@ QString trashNoteOf(const QString &where)
 
 bool isRemovable(const QString &folder)
 {
-    wchar_t root[MAX_PATH + 1] = {};
-    return GetVolumePathNameW(native(folder).c_str(), root, MAX_PATH)
-           && GetDriveTypeW(root) == DRIVE_REMOVABLE;
+    const std::wstring root = volumeRoot(folder);
+    return !root.empty() && GetDriveTypeW(root.c_str()) == DRIVE_REMOVABLE;
 }
 
 QList<int> errorCodes(SystemErrorCause cause)
@@ -370,6 +466,8 @@ QList<int> errorCodes(SystemErrorCause cause)
         return {ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION};
     case SystemErrorCause::DiskFull:
         return {ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL};
+    case SystemErrorCause::BadName:
+        return {ERROR_INVALID_NAME, ERROR_FILENAME_EXCED_RANGE};
     case SystemErrorCause::Other:
         break;
     }

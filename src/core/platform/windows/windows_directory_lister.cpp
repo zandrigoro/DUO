@@ -1,5 +1,7 @@
 #include "duo/core/platform/directory_lister.h"
 
+#include "windows_path.h"
+
 #include <QDir>
 #include <QTimeZone>
 
@@ -15,20 +17,13 @@ namespace duo::core::platform {
 
 namespace {
 
-// "C:\dir\*", with the "\\?\" prefix for long paths (over MAX_PATH).
+// "\\?\C:\dir\*"
 std::wstring searchPattern(const QString &path)
 {
-    QString native = QDir::toNativeSeparators(QDir::cleanPath(path));
-    if (!native.endsWith(QLatin1Char('\\')))
-        native += QLatin1Char('\\');
-    native += QLatin1Char('*');
-    if (native.size() >= MAX_PATH && !native.startsWith(QLatin1String("\\\\?\\"))) {
-        if (native.startsWith(QLatin1String("\\\\")))
-            native = QLatin1String("\\\\?\\UNC\\") + native.mid(2);
-        else
-            native = QLatin1String("\\\\?\\") + native;
-    }
-    return native.toStdWString();
+    std::wstring pattern = windowsPath(path);
+    if (!pattern.ends_with(L'\\'))
+        pattern += L'\\';
+    return pattern + L'*';
 }
 
 ListOutcome outcomeOf(DWORD error)

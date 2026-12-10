@@ -490,13 +490,10 @@ void PaneList::folderRenamed(const QString &from, const QString &to)
 bool PaneList::isHeld() const
 {
     const QString path = folderPath();
-    return !path.isEmpty()
-           && std::any_of(m_heldFolders.begin(), m_heldFolders.end(), [&path](const QString &held) {
-                  return TargetComparer::standard().isAtOrInside(held, path);
-              });
+    return !path.isEmpty() && m_heldFolders.holds(path);
 }
 
-void PaneList::setHeldFolders(const QStringList &paths)
+void PaneList::setHeldFolders(const PathSet &paths)
 {
     if (m_heldFolders == paths)
         return;

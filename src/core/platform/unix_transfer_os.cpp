@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -218,6 +219,26 @@ bool hasTrash(const QString &folder)
 #endif
 }
 
+std::optional<qint64> trashLimit(const QString &)
+{
+    // Neither the freedesktop.org Trash nor the one of macOS has a size: an object is renamed into
+    // it, or stays where it is when that cannot be done.
+    return std::nullopt;
+}
+
+qint64 clusterBytes(const QString &folder)
+{
+    struct statvfs info{};
+    if (::statvfs(QFile::encodeName(folder).constData(), &info) != 0)
+        return 0;
+    return static_cast<qint64>(info.f_frsize);
+}
+
+bool isTakenAsWritten(const QString &)
+{
+    return true;
+}
+
 QString trashNoteOf(const QString &where)
 {
     const QFileInfo info(where);
@@ -243,6 +264,8 @@ QList<int> errorCodes(SystemErrorCause cause)
         return {EBUSY, ETXTBSY};
     case SystemErrorCause::DiskFull:
         return {ENOSPC, EDQUOT};
+    case SystemErrorCause::BadName:
+        return {ENAMETOOLONG, EILSEQ};
     case SystemErrorCause::Other:
         break;
     }

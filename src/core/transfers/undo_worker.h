@@ -61,8 +61,10 @@ private:
     Outcome copy(const DoneObject &object, const QString &source, const QString &target);
     bool isSameVolume(const QString &a, const QString &b);
     bool hasTrash(const QString &path);
+    // `path` is too large for its Trash (a folder with all its contents).
+    bool isTooLargeForTrash(const QString &path);
     Outcome fail(const DoneObject &object, TransferErrorKind kind, const QString &detail = {},
-                 const QString &stuck = {});
+                 const QString &stuck = {}, const QString &leftOver = {});
     void note(const DoneObject &object, ResultGroup which);
     void arrived(const QString &path);
 
@@ -77,6 +79,7 @@ private:
     QSet<QString> m_whole; // the folders withWholeFolders() has looked through
     QHash<QString, QString> m_volumes; // by folder
     QHash<QString, bool> m_trashes;
+    QHash<QString, std::optional<qint64>> m_trashLimits;
 };
 
 } // namespace duo::core::transfers_detail

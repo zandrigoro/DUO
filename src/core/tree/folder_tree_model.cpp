@@ -621,12 +621,10 @@ void FolderTreeModel::updateWatches()
 
 bool FolderTreeModel::isHeld(const Node *node) const
 {
-    return std::any_of(m_heldFolders.begin(), m_heldFolders.end(), [node](const QString &held) {
-        return TargetComparer::standard().isAtOrInside(held, node->path);
-    });
+    return m_heldFolders.holds(node->path);
 }
 
-void FolderTreeModel::setHeldFolders(const QStringList &paths)
+void FolderTreeModel::setHeldFolders(const PathSet &paths)
 {
     if (m_heldFolders == paths)
         return;
