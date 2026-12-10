@@ -100,11 +100,17 @@ bool FileClipboard::putText(const QString &text)
 PasteResult FileClipboard::paste(const QString &folder)
 {
     using State = PasteResult::State;
+    PasteResult result;
+    const auto with = [&result](State state) {
+        result.state = state;
+        return result;
+    };
     if (folder.isEmpty())
-        return {State::NoFolder};
+        return with(State::NoFolder);
     const ClipboardFiles pasted = files();
     if (pasted.isEmpty())
-        return {State::NoFiles};
+        return with(State::NoFiles);
+    result.cut = pasted.cut;
     // Another program may have taken them from several folders.
     QStringList here;
     QStringList elsewhere;
@@ -115,22 +121,24 @@ PasteResult FileClipboard::paste(const QString &folder)
     }
     if (pasted.cut) {
         if (elsewhere.isEmpty())
-            return {State::SameFolder, true};
+            return with(State::SameFolder);
         // All of them: the result says that some were here already.
         if (m_queue.add(TransferKind::Move, pasted.paths, folder) == 0)
-            return {State::AlreadyQueued, true};
+            return with(State::AlreadyQueued);
         m_clipboard.clear(); // as Explorer does: they are not there for a second paste
         setCut({});
-        return {State::Started, true};
+        return with(State::Started);
     }
-    if (elsewhere.isEmpty() && here.size() == 1)
-        return {State::AskName, false, here.first()};
+    if (elsewhere.isEmpty() && here.size() == 1) {
+        result.source = here.first();
+        return with(State::AskName);
+    }
     bool started = false;
     if (!elsewhere.isEmpty())
         started = m_queue.add(TransferKind::Copy, elsewhere, folder) != 0;
     if (!here.isEmpty())
         started = m_queue.addCopyBeside(here) != 0 || started;
-    return {started ? State::Started : State::AlreadyQueued};
+    return with(started ? State::Started : State::AlreadyQueued);
 }
 
 void FileClipboard::cancelCut(const QString &folder)
