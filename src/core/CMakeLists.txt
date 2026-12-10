@@ -111,13 +111,16 @@ add_library(duo_core STATIC
     include/duo/core/actions/item_name.h
     include/duo/core/actions/action_history.h
     include/duo/core/actions/file_actions.h
+    include/duo/core/actions/file_clipboard.h
     actions/item_name.cpp
     actions/action_history.cpp
     actions/file_actions.cpp
+    actions/file_clipboard.cpp
 
     # Platform layer: the only place with OS-specific code
     include/duo/core/platform/platform_os.h
     include/duo/core/platform/path_case.h
+    include/duo/core/platform/clipboard_files.h
     include/duo/core/platform/not_implemented_error.h
     include/duo/core/platform/trash.h
     include/duo/core/platform/default_app_launcher.h
@@ -138,6 +141,7 @@ add_library(duo_core STATIC
     platform/transfer_os.h
     platform/local_transfer_file_system.cpp
     platform/platform_os.cpp
+    platform/clipboard_files.cpp
     platform/qt_app_data_folder.cpp
     platform/platform_services.cpp
     platform/not_implemented_stubs.h
