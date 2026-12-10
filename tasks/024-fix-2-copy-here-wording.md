@@ -1,6 +1,6 @@
 # 024-fix-2: Plain wording of the "copy into the same folder" box
 
-Status: open
+Status: done (PR #77, accepted 2026-12-10)
 Task: 024 (PR #77). Push to the same branch `task/024-status-bar-and-results` (merge `origin/main` into it first).
 
 ## Goal
