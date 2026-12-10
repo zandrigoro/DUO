@@ -24,7 +24,8 @@ qsizetype folderLength(const QString &path)
     const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
     if (slash < 0)
         return 0;
-    const bool root = slash == 0 || path.at(slash - 1) == QLatin1Char(':');
+    // Only "C:/" itself: on Linux and macOS a folder may be called "Notes:".
+    const bool root = slash == 0 || (slash == 2 && path.at(1) == QLatin1Char(':'));
     return root ? slash + 1 : slash;
 }
 
