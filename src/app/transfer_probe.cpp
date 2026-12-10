@@ -100,6 +100,8 @@ public:
         return true;
     }
 
+    bool isCloudOnly(const QString &path) override { return path.contains(QLatin1String("/OneDrive/")); }
+    QString cloudName(const QString &) override { return QStringLiteral("OneDrive"); }
     bool isRemovable(const QString &folder) override { return !hasTrash(folder); }
     std::optional<qint64> freeBytes(const QString &folder) override
     {
@@ -1213,6 +1215,7 @@ private:
         mockupOne();
         mockupSame();
         mockupBig();
+        mockupCloud();
         mockupMany();
         longNames();
         mockupSmall();
@@ -1288,6 +1291,30 @@ private:
         if ((card = waitForCard(id)))
             answer(id, card, Outcome::Separate, QStringLiteral("same-separate"),
                    "Скопійовано 396 файлів у нову папку «03 (2)»");
+    }
+
+    // The files are only in the cloud (task 029).
+    void mockupCloud()
+    {
+        for (int i = 0; i < 4; ++i)
+            writeTimed(path("m29/OneDrive/Відео/фільм %1.mp4").arg(i), 30 * 1024 * 1024, newer());
+        QDir().mkpath(path("m29/Архів"));
+        showPanes(path("m29/OneDrive"), path("m29/Архів"));
+        const quint64 id = m_queue.add(core::TransferKind::Copy, {path("m29/OneDrive/Відео")}, path("m29/Архів"));
+        waitFor([this, id] {
+            const auto task = m_queue.task(id);
+            return !task || (TransferTexts::percent(*task) >= 10 && task->secondsLeft);
+        });
+        check(QStringLiteral("cloud: the line says that it downloads, and from where"),
+              message()->shownText().startsWith(QStringLiteral("Завантаження"))
+                  && message()->line()->what()->shownText().startsWith(QStringLiteral("з OneDrive")),
+              message()->shownText());
+        shoot(QStringLiteral("cloud"));
+        sendClick(message()->line()->cancelButton());
+        waitFor([this, id] { return finished(id); });
+        check(QStringLiteral("cloud: “Скасувати” stops it"),
+              m_queue.task(id) && m_queue.task(id)->state == core::TransferState::Cancelled);
+        reset();
     }
 
     void mockupBig()
