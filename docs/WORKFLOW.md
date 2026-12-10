@@ -39,5 +39,6 @@ Roadmap item: <id>
 ## Rules
 - One task, one pull request. Keep them small enough to review.
 - CI red means the task is not done.
+- Before handing in the report, wait for CI on all three systems and read the job logs (" error:", "warning:", "not ok", "# SKIP"). The Windows build (MSVC) does not show GCC/Clang warnings such as `-Wmissing-field-initializers`; they break the Linux and macOS builds. The report gives the CI result, not "see the pull request".
 - A criterion that cannot be checked by a test or a command goes to "Manual checks for the author".
 - Decisions made by the author or the manager go to `docs/DECISIONS.md` with the date.
