@@ -15,6 +15,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
@@ -1307,7 +1308,7 @@ private:
         });
         check(QStringLiteral("cloud: the line says that it downloads, and from where"),
               message()->shownText().startsWith(QStringLiteral("Завантаження"))
-                  && message()->line()->what()->shownText().startsWith(QStringLiteral("з OneDrive")),
+                  && message()->line()->text()->shownText().startsWith(QStringLiteral("Завантаження з OneDrive")),
               message()->shownText());
         shoot(QStringLiteral("cloud"));
         sendClick(message()->line()->cancelButton());
@@ -1328,13 +1329,13 @@ private:
             const auto task = m_queue.task(id);
             return !task || (TransferTexts::percent(*task) >= 20 && task->secondsLeft);
         });
-        check(QStringLiteral("big: at work, every column filled, no panel, no toggle"),
+        check(QStringLiteral("big: at work, the text and every column filled, no panel, no toggle"),
               message()->line()->isVisible() && !message()->status().row.left.isEmpty() && !panel()->isVisible()
                   && !message()->toggle()->isVisible(),
               message()->shownText());
-        const QString shown = message()->line()->what()->shownText();
+        const QString shown = message()->line()->text()->shownText();
         check(QStringLiteral("big 780: from where and where to"),
-              shown.startsWith(QStringLiteral("з «AZ» у «DUO-test»")), shown);
+              shown.startsWith(QStringLiteral("Копіювання з «AZ» у «DUO-test»")), shown);
         shoot(QStringLiteral("big"));
         sendClick(message()->line()->cancelButton());
         waitFor([this, id] { return finished(id); });
@@ -1419,15 +1420,15 @@ private:
             const auto task = m_queue.task(id);
             return !task || (TransferTexts::percent(*task) >= 5 && task->secondsLeft);
         });
-        checkShortNames(QStringLiteral("long-names 780: the bar"), message()->line()->what());
+        checkShortNames(QStringLiteral("long-names 780: the bar"), message()->line()->text());
         shoot(QStringLiteral("long-names"));
         m_queue.add(core::TransferKind::Move, {from + QStringLiteral("/Гори")}, to);
         wait(400);
-        checkShortNames(QStringLiteral("long-names 780: the bar, two tasks"), message()->line()->what());
+        checkShortNames(QStringLiteral("long-names 780: the bar, two tasks"), message()->line()->text());
         sendClick(message()->toggle());
         wait(300);
         if (panel()->row(id))
-            checkShortNames(QStringLiteral("long-names 780: the row"), panel()->row(id)->line()->what());
+            checkShortNames(QStringLiteral("long-names 780: the row"), panel()->row(id)->line()->text());
         shoot(QStringLiteral("long-names-panel"));
         check(QStringLiteral("long-names: still at work in the pictures"), panel()->isVisible() && !finished(id));
         m_queue.cancelAllAndWait();
@@ -1469,9 +1470,9 @@ private:
                   && panel()->row(failed)->line()->retryButton()->isVisible()
                   && panel()->row(failed)->line()->dismissButton()->isVisible());
         if (panel()->row(failed)) {
-            const QString shown = panel()->row(failed)->line()->what()->shownText();
+            const QString shown = panel()->row(failed)->line()->text()->shownText();
             check(QStringLiteral("no-space 780: the row says from where, where to and why"),
-                  shown.startsWith(QStringLiteral("з «AZ» у «03»")) && shown.contains(QStringLiteral("не вистачає місця")), shown);
+                  shown.startsWith(QStringLiteral("Не скопійовано з «AZ» у «03»")) && shown.contains(QStringLiteral("не вистачає місця")), shown);
         }
         shoot(QStringLiteral("no-space-panel"));
         sendClick(message()->toggle());
@@ -1484,7 +1485,7 @@ private:
     {
         const QString shown = label->shownText();
         check(name + QStringLiteral(": both names, without their middles"),
-              shown.startsWith(QStringLiteral("з «Нові зні")) && shown.contains(QStringLiteral("2026» у «Архів ро"))
+              shown.contains(QStringLiteral(" з «Нові зні")) && shown.contains(QStringLiteral("2026» у «Архів ро"))
                   && shown.count(QStringLiteral("2026»")) == 2,
               shown);
     }
@@ -1622,6 +1623,28 @@ private:
               message()->undoLink()->isVisible() == undo && message()->redoLink()->isVisible() == redo
                   && link->toolTip() == QString::fromUtf8(toolTip),
               link->text() + QStringLiteral(" | ") + link->toolTip());
+    }
+    // The menu and its open submenu in one picture, where they stand (task 030).
+    void shootOpenSubmenu(QMenu *submenu)
+    {
+        QMenu *menu = m_window.mainMenu();
+        menu->popup(m_window.mapToGlobal(QPoint(20, 60)));
+        wait(300);
+        menu->setActiveAction(submenu->menuAction());
+        waitFor([submenu] { return submenu->isVisible(); });
+        wait(300);
+        check(QStringLiteral("the submenu is open beside the menu"), menu->isVisible() && submenu->isVisible());
+        const QRect area = menu->geometry().united(submenu->geometry());
+        QPixmap picture(area.size() * menu->devicePixelRatio());
+        picture.setDevicePixelRatio(menu->devicePixelRatio());
+        picture.fill(m_window.palette().color(QPalette::Window));
+        QPainter painter(&picture);
+        for (QMenu *part : {menu, submenu})
+            painter.drawPixmap(part->pos() - area.topLeft(), part->grab());
+        painter.end();
+        picture.save(QDir(m_folder).filePath(QStringLiteral("submenu-open-%1.png").arg(m_theme)));
+        menu->close();
+        wait(100);
     }
     void checkMenu(const QString &name, const char *undo, const char *redo)
     {
@@ -2062,6 +2085,7 @@ private:
         shootWindow(QStringLiteral("menu-new-file"), menu->menu());
         menu->menu()->close();
         wait(100);
+        shootOpenSubmenu(menu->menu());
         const QList<QAction *> kinds = menu->menu()->actions();
         const char *names[] = {"Новий текстовий файл (3).txt", "Новий файл.md", "Новий файл"};
         check(QStringLiteral("the menu: three kinds"), kinds.size() == 3);

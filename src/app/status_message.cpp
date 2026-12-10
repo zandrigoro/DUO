@@ -127,7 +127,7 @@ QString StatusMessage::shownText() const
     if (m_line->isHidden())
         return m_textPage->isHidden() ? QString() : m_label->text();
     const TransferTexts::Row &row = m_status.row;
-    QStringList texts{row.kind, row.what, row.bytes, row.percent, row.left};
+    QStringList texts{row.text(), row.bytes, row.percent, row.left};
     texts.removeAll(QString());
     return texts.join(QStringLiteral(" | "));
 }

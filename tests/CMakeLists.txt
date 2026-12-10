@@ -68,6 +68,21 @@ target_sources(tst_open_files PRIVATE ${duo_app_sources})
 target_include_directories(tst_open_files PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_open_files PRIVATE Qt6::Widgets)
 
+# The line of a transfer as it is painted, and the arrow of a submenu (task 030), without a screen.
+duo_add_test(tst_transfer_line)
+target_sources(tst_transfer_line PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/app/file_action_texts.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/menu_check_style.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/selection_texts.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/text_fit.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/transfer_line.h
+    ${PROJECT_SOURCE_DIR}/src/app/transfer_line.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/transfer_looks.h
+    ${PROJECT_SOURCE_DIR}/src/app/transfer_looks.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/transfer_texts.cpp)
+target_include_directories(tst_transfer_line PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_transfer_line PRIVATE Qt6::Widgets)
+
 # The keys (task 022): App code that needs Qt Gui (key events) but no widgets.
 duo_add_test(tst_file_keys)
 target_sources(tst_file_keys PRIVATE ${PROJECT_SOURCE_DIR}/src/app/navigation_keys.cpp)

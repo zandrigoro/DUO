@@ -32,8 +32,8 @@ private:
     bool m_waiting = false;
 };
 
-// The status bar of the window (tasks 021 and 024). At work it shows the same columns as a row
-// of the panel, in the same places, and a thin line on its top edge says how far the work is.
+// The status bar of the window (tasks 021 and 024). At work it shows the same line as a row
+// of the panel, its columns in the same places, and a thin line on its top edge says how far the work is.
 // Else one line: what happened and why, and the actions of that message right after it. What the
 // open panel shows is not repeated here. In the right corner the one toggle of the panel. Its
 // height never changes.
@@ -77,7 +77,7 @@ public:
 
     const TransferTexts::Status &status() const { return m_status; }
     bool inOpenPanel() const; // the open panel shows what status() says
-    // The message, or the texts of the columns one after another; empty when the open panel has it.
+    // The message, or the text and the columns at work, one after another; empty when the open panel has it.
     QString shownText() const;
     ElidedLabel *label() const { return m_label; }
     TransferLine *line() const { return m_line; } // hidden when nothing is at work

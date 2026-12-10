@@ -30,7 +30,7 @@ ColumnMenu::ColumnMenu(core::PaneList &list, QWidget *parent)
     , m_list(list)
 {
     setAttribute(Qt::WA_DeleteOnClose);
-    useOwnCheckMarks(this);
+    useOwnMenuMarks(this);
 
     m_search = new QLineEdit(this);
     m_search->setPlaceholderText(tr("Find a column"));

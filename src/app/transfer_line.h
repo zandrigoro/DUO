@@ -16,8 +16,9 @@ class TextLink;
 // Digits of one width, where the font has them.
 QFont withTabularDigits(QFont font);
 
-// One transfer in columns: what is done | the places and the objects | bytes | percent | time
-// left | a button. The panel rows and the status bar both use it, so their columns line up.
+// One transfer: what is done, the places and the objects as one text with the verb strong
+// (task 030), then columns: bytes | percent | time left | a button. The panel rows and the status
+// bar both use it, so their columns line up.
 class TransferLine : public QWidget
 {
     Q_OBJECT
@@ -39,8 +40,8 @@ public:
     QPushButton *retryButton() const { return m_retry; }
     DismissButton *dismissButton() const { return m_dismiss; }
     TextLink *detailsLink() const { return m_details; }
-    ElidedLabel *what() const { return m_what; }
-    // The left edges of the columns on the screen (for the probe).
+    ElidedLabel *text() const { return m_text; } // "Копіювання з «Маки» у «Мальви» · 50 файлів"
+    // The left edges of the text and of the columns on the screen (for the probe and the tests).
     QList<int> columnEdges() const;
 
 signals:
@@ -62,8 +63,7 @@ private:
 
     TransferTexts::Row m_row;
     bool m_atWork = false;
-    ElidedLabel *m_kind = nullptr;
-    ElidedLabel *m_what = nullptr;
+    ElidedLabel *m_text = nullptr;
     TextLink *m_details = nullptr; // " · Подробиці"
     ElidedLabel *m_bytes = nullptr;
     ElidedLabel *m_percent = nullptr;
