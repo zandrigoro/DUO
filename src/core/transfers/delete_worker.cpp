@@ -24,8 +24,8 @@ void DeleteWorker::run()
 {
     if (!m_forGood)
         measure();
-    if (!m_tooLarge.isEmpty() && !m_cancelled)
-        m_cancelled = !askAboutTooLarge();
+    if (!m_notToTrash.isEmpty() && !m_cancelled)
+        m_cancelled = !askToDeleteForGood();
     for (qsizetype i = 0; i < m_items.size(); ++i) {
         const QFileInfo info(m_items[i].source);
         if (isForGood(i))
@@ -61,7 +61,7 @@ void DeleteWorker::run()
         }
         const std::lock_guard lock(m_shared->mutex);
         const bool failed = m_shared->failures.size() > failuresBefore;
-        const ResultGroup done = m_tooLarge.contains(i) ? ResultGroup::DeletedForGood : ResultGroup::Done;
+        const ResultGroup done = m_notToTrash.contains(i) ? ResultGroup::DeletedForGood : ResultGroup::Done;
         ResultGroupInfo &group = m_shared->groups[size_t(gone     ? done
                                                          : failed ? ResultGroup::Failed
                                                                   : ResultGroup::Cancelled)];
@@ -95,26 +95,34 @@ bool DeleteWorker::checkpoint()
 
 void DeleteWorker::measure()
 {
-    QHash<QString, std::optional<qint64>> limits; // by folder
+    struct Trash
+    {
+        bool there = false;
+        std::optional<qint64> limit;
+    };
+    QHash<QString, Trash> trashes; // by folder
     for (qsizetype i = 0; i < m_items.size() && checkpoint(); ++i) {
         const QFileInfo info(m_items[i].source);
         const QString folder = info.absolutePath();
-        if (!limits.contains(folder)) // without a Trash the object fails with that reason
-            limits.insert(folder, m_fs->hasTrash(folder) ? m_fs->trashLimit(folder) : std::nullopt);
-        const std::optional<qint64> limit = limits.value(folder);
-        if (limit && m_fs->isTakenAsWritten(m_items[i].source)
-            && !fitsIn(info, *limit, [this] { return checkpoint(); }))
-            m_tooLarge.insert(i);
+        auto trash = trashes.find(folder);
+        if (trash == trashes.end())
+            trash = trashes.insert(folder, {m_fs->hasTrash(folder), m_fs->trashLimit(folder)});
+        // Without a Trash, missing or with such a name it fails with that reason.
+        if (!trash->there || !m_fs->isTakenAsWritten(m_items[i].source) || !existsAt(info))
+            continue;
+        if (const auto why = whyNotToTrash(*m_fs, info, trash->limit, [this] { return checkpoint(); }))
+            m_notToTrash.insert(i, *why);
     }
 }
 
-bool DeleteWorker::askAboutTooLarge()
+bool DeleteWorker::askToDeleteForGood()
 {
     TrashQuestion question;
     for (qsizetype i = 0; i < m_items.size(); ++i) {
-        if (!m_tooLarge.contains(i))
+        if (!m_notToTrash.contains(i))
             continue;
         question.paths.append(m_items[i].source);
+        (m_notToTrash.value(i) == TransferErrorKind::TooLargeForTrash ? question.tooLarge : question.tooLong) = true;
         ++(isRealFolder(QFileInfo(m_items[i].source)) ? question.folders : question.files);
     }
     std::unique_lock lock(m_shared->mutex);

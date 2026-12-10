@@ -108,6 +108,10 @@ set_target_properties(duo PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON)
 
+if(WIN32)
+    target_sources(duo PRIVATE duo.manifest) # instead of the one Qt would add
+endif()
+
 target_link_libraries(duo PRIVATE duo_core Qt6::Widgets duo_warnings)
 
 # English is the source language (duo_en.ts holds plural forms only);

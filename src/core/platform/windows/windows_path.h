@@ -11,8 +11,9 @@ namespace duo::core::platform {
 // over 260 characters works, and a name is taken as it is written: without the prefix Windows reads
 // "a." as "a", another file (task 028).
 //
-// Not the longPathAware manifest: with it the Recycle Bin refuses the same long paths it takes
-// from a program without it (tried on Windows 11, report 028).
+// Not the longPathAware manifest: with it the Recycle Bin refuses paths of 300 characters that it
+// takes by their 8.3 form from a program without it (tried on Windows 11, report 028). Qt adds it to
+// a program by itself; src/app/duo.manifest replaces Qt's.
 inline std::wstring windowsPath(const QString &path)
 {
     QString native = QDir::toNativeSeparators(QDir::cleanPath(path));

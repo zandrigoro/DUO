@@ -226,6 +226,11 @@ std::optional<qint64> trashLimit(const QString &)
     return std::nullopt;
 }
 
+bool trashTakesPath(const QString &)
+{
+    return true;
+}
+
 qint64 clusterBytes(const QString &folder)
 {
     struct statvfs info{};

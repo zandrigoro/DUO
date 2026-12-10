@@ -191,6 +191,11 @@ std::optional<qint64> LocalTransferFileSystem::trashLimit(const QString &folder)
     return transfer_os::trashLimit(folder);
 }
 
+bool LocalTransferFileSystem::trashTakesPath(const QString &path)
+{
+    return transfer_os::trashTakesPath(path);
+}
+
 bool LocalTransferFileSystem::isTakenAsWritten(const QString &path)
 {
     return transfer_os::isTakenAsWritten(path);
@@ -204,8 +209,9 @@ qint64 LocalTransferFileSystem::clusterBytes(const QString &folder)
 bool LocalTransferFileSystem::moveToTrash(const QString &path, QString *detail, QString *where)
 {
     // Qt's call is the system's own: the shell's recycle operation on Windows, NSFileManager
-    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux. On Windows Qt stops the
-    // operation when the shell would delete the file instead (too large, the bin is off).
+    // trashItemAtURL on macOS, the freedesktop.org Trash on Linux. On Windows the shell
+    // deletes a file that is too large for the bin for good and Qt calls it done (seen on CI,
+    // 028-fix-1): the callers check trashLimit() first.
     QFile file(path);
     if (file.moveToTrash()) {
         if (where) // the file now has its name in the Trash

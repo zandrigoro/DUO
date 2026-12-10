@@ -61,8 +61,8 @@ private:
     Outcome copy(const DoneObject &object, const QString &source, const QString &target);
     bool isSameVolume(const QString &a, const QString &b);
     bool hasTrash(const QString &path);
-    // `path` is too large for its Trash (a folder with all its contents).
-    bool isTooLargeForTrash(const QString &path);
+    // Why the Trash does not take `path` (a folder with all its contents), or nothing.
+    std::optional<TransferErrorKind> whyNotInTrash(const QString &path);
     Outcome fail(const DoneObject &object, TransferErrorKind kind, const QString &detail = {},
                  const QString &stuck = {}, const QString &leftOver = {});
     void note(const DoneObject &object, ResultGroup which);

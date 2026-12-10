@@ -282,8 +282,8 @@ UndoWorker::Outcome UndoWorker::undoAppeared(const DoneObject &object)
     QString detail;
     QString where;
     if (hasTrash(object.path)) {
-        if (isTooLargeForTrash(object.path))
-            return m_cancelled ? Outcome::Stopped : fail(object, TransferErrorKind::TooLargeForTrash);
+        if (const auto why = whyNotInTrash(object.path))
+            return m_cancelled ? Outcome::Stopped : fail(object, *why);
         if (!m_fs->moveToTrash(object.path, &detail, &where))
             return fail(object, TransferErrorKind::CannotTrash, detail);
     } else if (!m_forGood || (object.from.isEmpty() && m_step.kind != ActionKind::NewFile)) {
@@ -442,8 +442,8 @@ std::optional<UndoWorker::Outcome> UndoWorker::clearPlace(const DoneObject &obje
         return std::nullopt;
     if (!hasTrash(place))
         return fail(object, TransferErrorKind::NoTrash, {}, place);
-    if (isTooLargeForTrash(place))
-        return fail(object, TransferErrorKind::TooLargeForTrash, {}, place);
+    if (const auto why = whyNotInTrash(place))
+        return fail(object, *why, {}, place);
     QString detail;
     QString where;
     if (!m_fs->moveToTrash(place, &detail, &where))
@@ -535,13 +535,12 @@ bool UndoWorker::hasTrash(const QString &path)
     return m_trashes.value(folder);
 }
 
-bool UndoWorker::isTooLargeForTrash(const QString &path)
+std::optional<TransferErrorKind> UndoWorker::whyNotInTrash(const QString &path)
 {
     const QString folder = parentOf(path);
     if (!m_trashLimits.contains(folder))
         m_trashLimits.insert(folder, m_fs->trashLimit(folder));
-    const std::optional<qint64> limit = m_trashLimits.value(folder);
-    return limit && !fitsIn(QFileInfo(path), *limit, [this] { return checkpoint(); });
+    return whyNotToTrash(*m_fs, QFileInfo(path), m_trashLimits.value(folder), [this] { return checkpoint(); });
 }
 
 UndoWorker::Outcome UndoWorker::fail(const DoneObject &object, TransferErrorKind kind, const QString &detail,

@@ -135,7 +135,8 @@ DeleteRequest FileActions::questionFor(const TransferTaskInfo &task)
     question.forGood = true;
     question.ask = true;
     question.mayStopAsking = false;
-    question.tooLarge = true;
+    question.tooLarge = task.trashQuestion->tooLarge;
+    question.tooLong = task.trashQuestion->tooLong;
     question.hasRest = question.paths.size() < task.items.size();
     return question;
 }

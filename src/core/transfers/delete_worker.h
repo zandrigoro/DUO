@@ -2,7 +2,7 @@
 
 #include "transfer_worker.h"
 
-#include <QSet>
+#include <QHash>
 
 namespace duo::core::transfers_detail {
 
@@ -24,11 +24,11 @@ public:
 private:
     bool checkpoint();
     void count(const QFileInfo &info);
-    // The items that do not fit in the Trash go into m_tooLarge.
+    // The items that the Trash does not take go into m_notToTrash.
     void measure();
     // False: the user said no.
-    bool askAboutTooLarge();
-    bool isForGood(qsizetype item) const { return m_forGood || m_tooLarge.contains(item); }
+    bool askToDeleteForGood();
+    bool isForGood(qsizetype item) const { return m_forGood || m_notToTrash.contains(item); }
     bool toTrash(const QFileInfo &info, const TransferItem &item);
     // Deletes `info` and what is inside. False: something stayed (or the task was cancelled).
     bool deleteTree(const QFileInfo &info, const TransferItem &item);
@@ -42,7 +42,7 @@ private:
     std::shared_ptr<platform::TransferFileSystem> m_fs;
     QList<TransferItem> m_items;
     bool m_forGood;
-    QSet<qsizetype> m_tooLarge; // indexes of m_items
+    QHash<qsizetype, TransferErrorKind> m_notToTrash; // by index in m_items: why
     bool m_cancelled = false;
     QList<DoneObject> m_journal; // what went to the Trash, for undo
     qint64 m_files = 0;

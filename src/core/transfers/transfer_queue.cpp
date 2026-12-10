@@ -33,6 +33,7 @@ bool isRetryableFailure(const TransferFailure &failure)
            && failure.kind != TransferErrorKind::TooLargeForFat32
            && failure.kind != TransferErrorKind::NameNotAllowed
            && failure.kind != TransferErrorKind::TooLargeForTrash
+           && failure.kind != TransferErrorKind::PathTooLongForTrash
            && failure.cause != platform::SystemErrorCause::BadName
            && failure.kind != TransferErrorKind::NoTrash;
 }

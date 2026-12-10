@@ -1246,9 +1246,9 @@ std::optional<TransferErrorKind> TransferWorker::putAway(const QString &target, 
         return std::nullopt;
     }
     const QFileInfo info(target);
-    const std::optional<qint64> limit = m_fs->trashLimit(info.absolutePath());
-    if (limit && !fitsIn(info, *limit, [this] { return checkpoint(); }))
-        return TransferErrorKind::TooLargeForTrash; // Windows would delete it for good
+    if (const auto why = whyNotToTrash(*m_fs, info, m_fs->trashLimit(info.absolutePath()),
+                                       [this] { return checkpoint(); }))
+        return why; // Windows would delete it for good
     const ObjectStamp stamp = stampOf(target);
     QString where;
     if (!m_fs->moveToTrash(target, detail, &where))

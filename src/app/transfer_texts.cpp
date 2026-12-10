@@ -1097,6 +1097,8 @@ QString TransferTexts::plainReason(const core::TransferFailure &failure)
         return tr("the name is not allowed on this disk");
     case TransferErrorKind::TooLargeForTrash:
         return tr("does not fit in the Trash");
+    case TransferErrorKind::PathTooLongForTrash:
+        return tr("the path is too long for the Trash");
     case TransferErrorKind::CannotTrash:
         return tr("cannot go to the Trash");
     case TransferErrorKind::CannotDelete:
@@ -1201,6 +1203,8 @@ QString TransferTexts::error(core::TransferErrorKind kind)
         return tr("The name is not allowed on this disk");
     case TransferErrorKind::TooLargeForTrash:
         return tr("Does not fit in the Trash, so it was kept");
+    case TransferErrorKind::PathTooLongForTrash:
+        return tr("The path is too long for the Trash, so it was kept");
     case TransferErrorKind::CannotMoveToTrash:
         return tr("The existing file could not go to the Trash, so it was kept");
     case TransferErrorKind::CannotTrash:

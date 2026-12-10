@@ -10,8 +10,10 @@
 #include <QTimeZone>
 
 #include "duo/core/platform/transfer_file_system.h"
+#include "duo/core/transfers/transfer_types.h"
 
 #include <functional>
+#include <optional>
 
 namespace duo::core::transfers_detail {
 
@@ -65,14 +67,19 @@ inline QFileInfoList childrenOf(const QString &folder)
                                       QDir::Name | QDir::DirsFirst);
 }
 
-// `info` with all its contents (never behind a link) is at most `limit` bytes. `goOn` is asked now
-// and then; false stops the walk, and the answer is no.
-inline bool fitsIn(const QFileInfo &info, qint64 limit, const std::function<bool()> &goOn)
+// Why the Trash does not take `info` with all its contents (never behind a link): TooLargeForTrash,
+// PathTooLongForTrash, or nothing. `limit`: trashLimit() of its folder; a system without one takes
+// everything. `goOn` is asked now and then; false stops the walk, and the answer is not "nothing".
+inline std::optional<TransferErrorKind> whyNotToTrash(platform::TransferFileSystem &fs, const QFileInfo &info,
+                                                      std::optional<qint64> limit,
+                                                      const std::function<bool()> &goOn)
 {
-    if (isLink(info))
-        return true;
+    if (!fs.trashTakesPath(info.absoluteFilePath()))
+        return TransferErrorKind::PathTooLongForTrash;
+    if (!limit || isLink(info))
+        return std::nullopt;
     if (!isFolder(info))
-        return sizeOf(info) <= limit;
+        return sizeOf(info) <= *limit ? std::nullopt : std::optional(TransferErrorKind::TooLargeForTrash);
     qint64 bytes = 0;
     int steps = 0;
     QStringList folders{info.absoluteFilePath()};
@@ -80,17 +87,17 @@ inline bool fitsIn(const QFileInfo &info, qint64 limit, const std::function<bool
         QDirIterator it(folders.takeLast(), QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
         while (it.hasNext()) {
             const QFileInfo entry = it.nextFileInfo();
-            if (isRealFolder(entry))
+            if (isRealFolder(entry)) // its own length does not matter there, only that of the files
                 folders.append(entry.absoluteFilePath());
+            else if (!fs.trashTakesPath(entry.absoluteFilePath()))
+                return TransferErrorKind::PathTooLongForTrash;
             else if (!isLink(entry))
                 bytes += sizeOf(entry);
-            if (bytes > limit)
-                return false;
-            if (++steps % 1000 == 0 && !goOn())
-                return false;
+            if (bytes > *limit || (++steps % 1000 == 0 && !goOn()))
+                return TransferErrorKind::TooLargeForTrash;
         }
     }
-    return true;
+    return std::nullopt;
 }
 
 // The name a copy has in `folder` until it is complete: "<name>.duo-<random>.tmp". Of a long name

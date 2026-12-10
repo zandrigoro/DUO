@@ -33,7 +33,8 @@ struct DeleteRequest
     bool ask = false;      // the question comes first (see FileActions)
     bool mayStopAsking = true; // "do not ask again" is offered
     bool tooLarge = false; // the disk has a Trash, but these do not fit in it (task 028)
-    bool hasRest = false;  // tooLarge: other chosen objects do fit
+    bool tooLong = false;  // the same, with too long a path for it (028-fix-1)
+    bool hasRest = false;  // tooLarge, tooLong: other chosen objects go to the Trash
 
     bool isEmpty() const { return paths.isEmpty(); }
 };

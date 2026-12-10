@@ -421,6 +421,18 @@ std::optional<qint64> trashLimit(const QString &folder)
     return std::min(disk, kFirst) / 10 + std::max<qint64>(0, disk - kFirst) / 20;
 }
 
+bool trashTakesPath(const QString &path)
+{
+    if (path.size() < MAX_PATH)
+        return true;
+    const std::wstring name = windowsPath(path);
+    const DWORD needed = GetShortPathNameW(name.c_str(), nullptr, 0); // with the null at the end
+    if (needed == 0)
+        return false;
+    constexpr DWORD kPrefix = 4; // "\\?\", which the short form keeps
+    return needed - kPrefix <= MAX_PATH;
+}
+
 qint64 clusterBytes(const QString &folder)
 {
     const std::wstring root = volumeRoot(folder);

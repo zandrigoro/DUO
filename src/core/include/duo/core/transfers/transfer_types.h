@@ -79,6 +79,8 @@ enum class TransferErrorKind {
     // Windows would delete it for good instead: an existing file that should be replaced, or a
     // copy that is undone (TransferFileSystem::trashLimit). It stays.
     TooLargeForTrash,
+    // The same, because its path (or one inside the folder) is too long for the Recycle Bin.
+    PathTooLongForTrash,
     // Delete (task 022).
     CannotTrash,  // it could not be moved to the Trash; it stays where it is
     CannotDelete, // it could not be deleted for good
@@ -273,12 +275,15 @@ struct ResultGroupInfo
 };
 
 // The question of a Delete to the Trash, before anything is deleted: these of the chosen objects
-// do not fit in the Trash and can only be deleted for good (task 028). The rest goes to the Trash.
+// do not fit in the Trash, or have too long a path for it, and can only be deleted for good (task
+// 028). The rest goes to the Trash.
 struct TrashQuestion
 {
     QStringList paths;
     qint64 files = 0;
     qint64 folders = 0;
+    bool tooLarge = false; // some of them
+    bool tooLong = false;  // some of them
 };
 
 // Why a task did not start.

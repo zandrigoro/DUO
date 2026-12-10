@@ -51,6 +51,9 @@ bool hasTrash(const QString &folder);
 // The most bytes one object may have to go to the Trash of the disk of `folder`: Windows deletes
 // a larger one for good. Empty: no limit, or it is not known.
 std::optional<qint64> trashLimit(const QString &folder);
+// The Trash takes the length of `path`. Windows: the shell works with paths of at most 259
+// characters, and takes a longer one by its 8.3 form, when the disk keeps such names.
+bool trashTakesPath(const QString &path);
 // The bytes in which the disk of `folder` gives out its space; 0 when unknown.
 qint64 clusterBytes(const QString &folder);
 // Qt and the shell reach `path` itself. False on Windows for a name with a dot or a space at its
