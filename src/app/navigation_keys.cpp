@@ -156,6 +156,7 @@ const QList<FileKeyBinding> &fileKeyBindings()
         {FileAction::Rename, Qt::NoModifier, Qt::Key_F2, {}},
         {FileAction::NewFolder, Qt::NoModifier, Qt::Key_F7, {}},
         {FileAction::NewFolder, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_N, {0x4E, 0x2D, 57}},
+        {FileAction::NewTextFile, Qt::ShiftModifier, Qt::Key_F4, {}},
     };
     return bindings;
 }
@@ -279,8 +280,29 @@ QString fileActionName(FileAction action)
         return QCoreApplication::translate("duo::app::FileAction", "Rename");
     case FileAction::NewFolder:
         return QCoreApplication::translate("duo::app::FileAction", "Create a folder");
+    case FileAction::NewTextFile:
+        return QCoreApplication::translate("duo::app::FileAction", "Create a text file");
+    case FileAction::NewMarkdownFile:
+        return QCoreApplication::translate("duo::app::FileAction", "Create a Markdown file");
+    case FileAction::NewOtherFile:
+        return QCoreApplication::translate("duo::app::FileAction", "Create a file with any name");
     }
     return {};
+}
+
+QString fileShortcutText(FileAction action)
+{
+    for (const FileKeyBinding &binding : fileKeyBindings()) {
+        if (binding.action == action)
+            return QKeySequence(binding.modifiers | binding.key).toString(QKeySequence::NativeText);
+    }
+    return {};
+}
+
+bool createsItem(FileAction action)
+{
+    return action == FileAction::NewFolder || action == FileAction::NewTextFile
+           || action == FileAction::NewMarkdownFile || action == FileAction::NewOtherFile;
 }
 
 } // namespace duo::app

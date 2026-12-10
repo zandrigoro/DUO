@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include "duo/core/actions/file_actions.h"
+#include "duo/core/actions/file_opener.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
@@ -54,7 +55,8 @@ class PaneWidget : public QWidget
 
 public:
     PaneWidget(core::WindowLayoutState &state, core::PaneList &list, core::PaneTree &tree,
-               core::HistoryStore &history, core::FileActions &actions, QWidget *parent = nullptr);
+               core::HistoryStore &history, core::FileActions &actions, core::FileOpener &opener,
+               QWidget *parent = nullptr);
 
     FileListView *listView() const { return m_listView; }
     IconListView *iconView() const { return m_iconView; }
@@ -111,8 +113,9 @@ public:
     // F2, or a slow second click on the name (task 022): the editor over the name of the
     // focused item.
     void startRename();
-    // F7: "Нова папка" in the shown folder, selected, with the editor open.
-    void createFolder();
+    // F7, Shift+F4 and the menu (createsItem()): "Нова папка" or "Новий текстовий файл.txt" in the
+    // shown folder, selected, with the editor open.
+    void createItem(FileAction action);
     // The open editor, or nullptr.
     RenameEditor *renameEditor() const;
     // F5 with the same folder in both panes (task 024): asks over the list for the name of the
@@ -188,6 +191,7 @@ private:
     core::PaneTree &m_tree;
     core::HistoryStore &m_history;
     core::FileActions &m_actions;
+    core::FileOpener &m_opener;
     core::PaneSide m_side;
     core::PaneNavigator m_navigator;
     QLabel *m_places = nullptr;
@@ -232,8 +236,8 @@ private:
     QPointer<RenameEditor> m_renameEditor;
     QPointer<CopyNameBox> m_copyNameBox;
     QString m_renameFolder; // the folder of the edited item
-    QString m_newFolder;    // just created: edited once the list shows it
-    bool m_renamesNewFolder = false;
+    QString m_newItem;      // just created: edited once the list shows it
+    bool m_renamesNewItem = false;
     // The slow second click: the name pressed, and the wait that tells it from a double-click.
     QPersistentModelIndex m_slowClick;
     QPoint m_slowClickPosition;
