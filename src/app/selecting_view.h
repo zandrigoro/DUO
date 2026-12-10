@@ -116,8 +116,10 @@ protected:
 
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
-        // Two quick clicks with Ctrl or Shift are two clicks: they open nothing.
-        if (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
+        // Two quick clicks with Ctrl or Shift are two clicks: they open nothing. Nor does the
+        // right button: it must not start a program (task 027).
+        if (event->button() != Qt::LeftButton
+            || event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
             mousePressEvent(event);
         else
             Base::mouseDoubleClickEvent(event);

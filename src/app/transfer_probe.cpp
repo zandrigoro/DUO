@@ -30,6 +30,8 @@
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#include <mutex>
+#include <utility>
 #include <vector>
 
 #include "after_first_paint.h"
@@ -130,6 +132,35 @@ private:
     static constexpr char kInUse[] = "Open in another program.";
     QString m_trash;
 };
+
+// Starts nothing: remembers what it was asked to open, and has no program for ".xyz".
+class ShotsLauncher : public core::platform::DefaultAppLauncher
+{
+public:
+    core::platform::OpenResult openPath(const QString &path) override
+    {
+        const std::lock_guard lock(m_mutex);
+        m_names << QFileInfo(path).fileName();
+        if (path.endsWith(QLatin1String(".xyz")))
+            return {core::platform::OpenStatus::NoProgram};
+        return {};
+    }
+    QStringList take()
+    {
+        const std::lock_guard lock(m_mutex);
+        return std::exchange(m_names, {});
+    }
+
+private:
+    std::mutex m_mutex;
+    QStringList m_names;
+};
+
+std::shared_ptr<ShotsLauncher> shotsLauncher()
+{
+    static const auto launcher = std::make_shared<ShotsLauncher>();
+    return launcher;
+}
 
 // ---------------------------------------------------------------- measurement
 
@@ -254,6 +285,9 @@ private:
 
     void run()
     {
+        // Nothing was clicked yet (task 027).
+        check(QStringLiteral("at the start the keyboard is in the list of the active pane"),
+              m_window.focusWidget() == m_window.pane(m_state.activePane())->currentView());
         m_window.showNormal();
         m_window.resize(core::minimumWindowSize());
         QDir().mkpath(path("Фото"));
@@ -290,6 +324,13 @@ private:
         }
         if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("clipboard")) {
             clipboardScenes();
+            m_queue.cancelAllAndWait();
+            QTimer::singleShot(200, qApp, &QCoreApplication::quit);
+            return;
+        }
+        if (qEnvironmentVariable("DUO_TRANSFER_SHOTS_SCENES") == QLatin1String("open")) {
+            newFileScenes();
+            openScenes();
             m_queue.cancelAllAndWait();
             QTimer::singleShot(200, qApp, &QCoreApplication::quit);
             return;
@@ -812,14 +853,14 @@ private:
     {
         const QString folder = path("Документи");
         showIn(folder, QStringLiteral("План.pdf"));
-        const QString name = FileActionTexts::newFolderName();
+        const QString name = FileActionTexts::newItemName(FileAction::NewFolder);
         sendKey(left()->currentView(), Qt::Key_F7);
         waitFor([this] { return left()->renameEditor() != nullptr; });
         check(QStringLiteral("F7: created, selected, the editor open"),
               left()->renameEditor() && currentName() == name && QFileInfo(QDir(folder).filePath(name)).isDir()
                   && left()->renameEditor()->selectedText() == name);
         shoot(QStringLiteral("04-new-folder"));
-        shootNotice(QStringLiteral("folder-created"), FileActionTexts::folderCreated(name));
+        shootNotice(QStringLiteral("folder-created"), FileActionTexts::created(name, true));
         if (left()->renameEditor())
             sendKey(left()->renameEditor(), Qt::Key_Escape);
         check(QStringLiteral("Escape keeps the folder"), QFileInfo(QDir(folder).filePath(name)).isDir());
@@ -1875,6 +1916,158 @@ private:
         }
     }
 
+    // ---- Task 027
+
+    // The editor of a file just created, with `name` in it and `selected` ready to type over.
+    RenameEditor *newFileEditor(const QString &what, const QString &name, const QString &selected)
+    {
+        waitFor([this] { return left()->renameEditor() != nullptr; });
+        RenameEditor *editor = left()->renameEditor();
+        check(what, editor && editor->hasFocus() == m_window.isActiveWindow() && currentName() == name
+                        && editor->text() == name && editor->selectedText() == selected,
+              currentName());
+        return editor;
+    }
+    static void type(QWidget *to, const QString &text)
+    {
+        for (const QChar c : text) {
+            QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
+            QCoreApplication::sendEvent(to, &press);
+        }
+    }
+
+    void newFileScenes()
+    {
+        for (const char *name : {"n/Документи/Договір.docx", "n/Документи/План.pdf"})
+            writeTimed(path(name), 1000, newer());
+        showIn(path("n/Документи"), QStringLiteral("План.pdf"));
+        const QDir folder(path("n/Документи"));
+        const QString text = QStringLiteral("Новий текстовий файл.txt");
+
+        // Shift+F4, a name, Enter; Ctrl+Z and Ctrl+Y.
+        sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
+        RenameEditor *editor = newFileEditor(QStringLiteral("Shift+F4: created, selected, the part before “.txt” to type"),
+                                             text, QStringLiteral("Новий текстовий файл"));
+        if (!editor)
+            return;
+        check(QStringLiteral("the file is empty"), folder.exists(text) && QFileInfo(folder.filePath(text)).size() == 0);
+        shoot(QStringLiteral("1-new-text-file"));
+        expectText(QStringLiteral("created"), "Створено файл «Новий текстовий файл.txt»");
+        type(editor, QStringLiteral("нотатки"));
+        wait(100);
+        shoot(QStringLiteral("2-typed"));
+        sendKey(editor, Qt::Key_Return);
+        waitFor([this] { return currentName() == QStringLiteral("нотатки.txt"); });
+        expectText(QStringLiteral("named"), "Створено файл «нотатки.txt»");
+        check(QStringLiteral("Enter: the typed name, nothing was opened"),
+              folder.exists(QStringLiteral("нотатки.txt")) && !folder.exists(text) && shotsLauncher()->take().isEmpty());
+        shoot(QStringLiteral("3-named"));
+        sendKey(left()->currentView(), Qt::Key_Return);
+        wait(300);
+        check(QStringLiteral("Enter again opens it"), shotsLauncher()->take() == QStringList{QStringLiteral("нотатки.txt")});
+        sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
+        waitForText("Скасовано: створити файл «нотатки.txt»");
+        expectText(QStringLiteral("undone"), "Скасовано: створити файл «нотатки.txt»");
+        check(QStringLiteral("Ctrl+Z: one step, the file is gone"), files(folder.path()) == 2);
+        shoot(QStringLiteral("4-undone"));
+        sendKey(left()->currentView(), Qt::Key_Y, Qt::ControlModifier);
+        waitForText("Повторено: створити файл «нотатки.txt»");
+        check(QStringLiteral("Ctrl+Y: it is back"), folder.exists(QStringLiteral("нотатки.txt")));
+        reset();
+
+        // Esc keeps the first name; the next one gets a number.
+        for (const char *name : {"Новий текстовий файл.txt", "Новий текстовий файл (2).txt"}) {
+            const QString expected = QString::fromUtf8(name);
+            sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
+            editor = newFileEditor(expected, expected, expected.chopped(4));
+            if (!editor)
+                return;
+            sendKey(editor, Qt::Key_Escape);
+            wait(300);
+            check(QStringLiteral("Esc keeps ") + expected, folder.exists(expected) && !left()->renameEditor());
+        }
+        shoot(QStringLiteral("5-escape"));
+
+        // The menu.
+        shootMenu(QStringLiteral("menu"));
+        const QAction *menu = menuItem(QStringLiteral("Новий файл"));
+        check(QStringLiteral("the menu: “Нова папка” and “Новий файл”"),
+              menu && menu->menu() && menuItem(QStringLiteral("Нова папка")));
+        if (!menu || !menu->menu())
+            return;
+        menu->menu()->popup(m_window.mapToGlobal(QPoint(60, 100)));
+        wait(300);
+        shootWindow(QStringLiteral("menu-new-file"), menu->menu());
+        menu->menu()->close();
+        wait(100);
+        const QList<QAction *> kinds = menu->menu()->actions();
+        const char *names[] = {"Новий текстовий файл (3).txt", "Новий файл.md", "Новий файл"};
+        check(QStringLiteral("the menu: three kinds"), kinds.size() == 3);
+        for (qsizetype i = 0; i < std::min<qsizetype>(kinds.size(), 3); ++i) {
+            const QString expected = QString::fromUtf8(names[i]);
+            kinds.at(i)->trigger();
+            editor = newFileEditor(QStringLiteral("menu: ") + expected, expected,
+                                   core::splitFileName(expected, false).base);
+            if (i == 2)
+                shoot(QStringLiteral("6-other-file"));
+            if (editor)
+                sendKey(editor, Qt::Key_Escape);
+            wait(300);
+        }
+
+        // The icons.
+        sendClick(left()->viewModeButton());
+        wait(400);
+        sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
+        const QString fourth = QStringLiteral("Новий текстовий файл (4).txt");
+        editor = newFileEditor(QStringLiteral("icons: ") + fourth, fourth, fourth.chopped(4));
+        shoot(QStringLiteral("7-icons"));
+        if (editor)
+            sendKey(editor, Qt::Key_Escape);
+        sendClick(left()->viewModeButton());
+        wait(400);
+    }
+
+    void openScenes()
+    {
+        QStringList all;
+        for (int i = 10; i < 35; ++i) {
+            all << QStringLiteral("Знімок %1.jpg").arg(i);
+            writeTimed(path("o/Фото/") + all.last(), 1000, newer());
+        }
+        writeTimed(path("o/Фото/звіт.xyz"), 1000, newer());
+        QDir().mkpath(path("o/Фото/Архів"));
+        showIn(path("o/Фото"), all.first());
+        const auto opened = [] {
+            wait(400);
+            return shotsLauncher()->take();
+        };
+        opened();
+        sendKey(left()->currentView(), Qt::Key_Return);
+        check(QStringLiteral("Enter: this file"), opened() == QStringList{all.first()});
+
+        left()->selectNamesWhenShown({QStringLiteral("звіт.xyz")});
+        waitFor([this] { return currentName() == QStringLiteral("звіт.xyz"); });
+        sendKey(left()->currentView(), Qt::Key_Return);
+        waitForText("Не відкрито «звіт.xyz»: немає програми для файлів .xyz");
+        expectText(QStringLiteral("no-program"), "Не відкрито «звіт.xyz»: немає програми для файлів .xyz");
+        shoot(QStringLiteral("8-no-program"));
+        opened();
+
+        selectPhotos(all);
+        sendKey(left()->currentView(), Qt::Key_Return);
+        waitForText("Відкрито 10 з 25: більше 10 за раз не відкриваю");
+        expectText(QStringLiteral("limit"), "Відкрито 10 з 25: більше 10 за раз не відкриваю");
+        check(QStringLiteral("25 selected: the first ten"), opened() == all.first(10));
+        shoot(QStringLiteral("9-limit"));
+
+        left()->selectNamesWhenShown({QStringLiteral("Архів")});
+        waitFor([this] { return currentName() == QStringLiteral("Архів"); });
+        sendKey(left()->currentView(), Qt::Key_Return);
+        check(QStringLiteral("Enter on a folder: in the pane"),
+              opened().isEmpty() && left()->shownFolder().endsWith(QStringLiteral("Архів")));
+    }
+
     // ---- The steps
 
     // 50 photos into a folder that has 20 others with the same names.
@@ -2264,6 +2457,13 @@ std::shared_ptr<core::platform::TransferFileSystem> transferProbeFileSystem()
     if (qEnvironmentVariable("DUO_TRANSFER_SHOTS").isEmpty())
         return nullptr;
     return std::make_shared<ShotsFileSystem>();
+}
+
+std::shared_ptr<core::platform::DefaultAppLauncher> transferProbeLauncher()
+{
+    if (qEnvironmentVariable("DUO_TRANSFER_SHOTS").isEmpty())
+        return nullptr;
+    return shotsLauncher();
 }
 
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,

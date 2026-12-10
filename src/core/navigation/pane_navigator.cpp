@@ -64,11 +64,40 @@ QString PaneNavigator::folderPathOfRow(int row) const
     return joinPath(folder, item.name);
 }
 
-void PaneNavigator::openItem(int row)
+bool PaneNavigator::openItem(int row)
 {
     const QString path = folderPathOfRow(row);
-    if (!path.isEmpty())
-        m_state.navigateActiveTab(side(), FolderTarget{path});
+    if (path.isEmpty())
+        return false;
+    m_state.navigateActiveTab(side(), FolderTarget{path});
+    return true;
+}
+
+ItemsToOpen PaneNavigator::fileOfRow(int row) const
+{
+    ItemsToOpen items;
+    const FileListModel *model = m_list.model();
+    const QString folder = currentFolder();
+    if (row >= 0 && row < model->rowCount() && !folder.isEmpty() && !model->itemAt(row).isFolder)
+        items.files << joinPath(folder, model->itemAt(row).name);
+    return items;
+}
+
+ItemsToOpen PaneNavigator::selectedFiles() const
+{
+    const FileListModel *model = m_list.model();
+    if (model->selection().items == 0)
+        return fileOfRow(model->focusedRow());
+    ItemsToOpen items;
+    for (int row = 0; row < model->rowCount(); ++row) {
+        if (!model->isRowSelected(row))
+            continue;
+        if (model->itemAt(row).isFolder)
+            ++items.folders;
+        else
+            items.files << fileOfRow(row).files;
+    }
+    return items;
 }
 
 bool PaneNavigator::openItemInNewTab(int row, bool activate)

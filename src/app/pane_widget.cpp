@@ -139,13 +139,14 @@ private:
 
 PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
                        core::PaneTree &tree, core::HistoryStore &history,
-                       core::FileActions &actions, QWidget *parent)
+                       core::FileActions &actions, core::FileOpener &opener, QWidget *parent)
     : QWidget(parent)
     , m_state(state)
     , m_list(list)
     , m_tree(tree)
     , m_history(history)
     , m_actions(actions)
+    , m_opener(opener)
     , m_side(list.side())
     , m_navigator(state, list)
 {
@@ -341,12 +342,12 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_treeView->installEventFilter(this);
     m_address->installEventFilter(this);
 
-    // Enter or a double-click on a folder opens it in the current tab (both views).
+    // Enter or a double-click opens a folder in the current tab, a file in its program (both views).
     for (QAbstractItemView *view : {static_cast<QAbstractItemView *>(m_listView),
                                     static_cast<QAbstractItemView *>(m_iconView)}) {
         connect(view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index) {
-            if (index.isValid())
-                m_navigator.openItem(index.row());
+            if (index.isValid() && !m_navigator.openItem(index.row()))
+                m_opener.open(m_navigator.fileOfRow(index.row()));
         });
     }
 
@@ -431,7 +432,7 @@ void PaneWidget::selectWaitingNames()
         return;
     if (m_selectClock.elapsed() > kSelectWaitMs) {
         m_namesToSelect.clear();
-        m_newFolder.clear();
+        m_newItem.clear();
         return;
     }
     if (m_list.status() != core::PaneList::Status::Ready)
@@ -446,9 +447,9 @@ void PaneWidget::selectWaitingNames()
     currentView()->scrollTo(model->index(first, 0));
     if (found >= m_namesToSelect.size())
         m_namesToSelect.clear();
-    // The folder just created gets the editor, if the pane is still where it was made.
-    if (!m_newFolder.isEmpty() && !renameEditor()
-        && QDir(m_list.folderPath()).filePath(model->itemAt(first).name) == m_newFolder)
+    // The folder or file just created gets the editor, if the pane is still where it was made.
+    if (!m_newItem.isEmpty() && !renameEditor()
+        && QDir(m_list.folderPath()).filePath(model->itemAt(first).name) == m_newItem)
         startRenameAt(model->index(first, 0));
 }
 
@@ -478,8 +479,8 @@ void PaneWidget::startRenameAt(const QModelIndex &index)
         return;
     const QString name = index.data(core::FileListModel::FullNameRole).toString();
     const QString path = QDir(folder).filePath(name);
-    m_renamesNewFolder = path == m_newFolder;
-    m_newFolder.clear();
+    m_renamesNewItem = path == m_newItem;
+    m_newItem.clear();
     m_renameFolder = folder;
     const bool icons = currentView() == m_iconView;
     QAbstractItemView *view = currentView();
@@ -511,7 +512,7 @@ void PaneWidget::renameTo(const QString &name, bool leaving)
     const QString path = QDir(m_renameFolder).filePath(old);
     if (leaving)
         editor->finish(); // whatever comes: the user is elsewhere already
-    const core::FileActionResult result = m_actions.rename(path, name, m_renamesNewFolder);
+    const core::FileActionResult result = m_actions.rename(path, name, m_renamesNewItem);
     if (!result.ok) {
         const QString reason = FileActionTexts::renameReason(old, result);
         if (leaving)
@@ -524,7 +525,9 @@ void PaneWidget::renameTo(const QString &name, bool leaving)
         editor->finish();
         selectNamesWhenShown({name}); // it may have another place in the list now
     }
-    emit notice(m_renamesNewFolder ? FileActionTexts::folderCreated(name) : FileActionTexts::renamed(old, name), false);
+    emit notice(m_renamesNewItem ? FileActionTexts::created(name, QFileInfo(result.path).isDir())
+                                 : FileActionTexts::renamed(old, name),
+                false);
 }
 
 CopyNameBox *PaneWidget::copyNameBox() const
@@ -563,20 +566,25 @@ void PaneWidget::closeCopyName()
     m_copyNameBox.clear();
 }
 
-void PaneWidget::createFolder()
+void PaneWidget::createItem(FileAction action)
 {
+    const bool isFolder = action == FileAction::NewFolder;
     const QString folder = shownFolder();
-    if (folder.isEmpty())
+    if (folder.isEmpty()) {
+        emit notice(FileActionTexts::notCreated(FileActionTexts::noFolderReason(m_list.status()), isFolder), true);
         return;
-    const core::FileActionResult result = m_actions.createFolder(folder, FileActionTexts::newFolderName());
+    }
+    const QString base = FileActionTexts::newItemName(action);
+    const core::FileActionResult result =
+        isFolder ? m_actions.createFolder(folder, base) : m_actions.createFile(folder, base);
     if (!result.ok) {
-        emit notice(FileActionTexts::folderNotCreated(folder, result), true);
+        emit notice(FileActionTexts::notCreated(FileActionTexts::createReason(folder, result), isFolder), true);
         return;
     }
     currentView()->setFocus();
     const QString name = QFileInfo(result.path).fileName();
-    m_newFolder = QDir(folder).filePath(name);
-    emit notice(FileActionTexts::folderCreated(name), false);
+    m_newItem = QDir(folder).filePath(name);
+    emit notice(FileActionTexts::created(name, isFolder), false);
     selectNamesWhenShown({name});
 }
 
@@ -1061,8 +1069,10 @@ bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
         const auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
             if (watched == m_listView || watched == m_iconView) {
-                if (key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier)
-                    m_navigator.openItem(m_list.model()->focusedRow());
+                // A key held down goes on into folders, but starts no program.
+                if ((key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier)
+                    && !m_navigator.openItem(m_list.model()->focusedRow()) && !key->isAutoRepeat())
+                    m_opener.open(m_navigator.selectedFiles());
                 return true;
             }
         } else if (const auto action = navigationActionFor(*key)) {

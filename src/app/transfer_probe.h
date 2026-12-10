@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "duo/core/layout/window_layout_state.h"
+#include "duo/core/platform/default_app_launcher.h"
 #include "duo/core/platform/transfer_file_system.h"
 #include "duo/core/transfers/transfer_queue.h"
 
@@ -49,6 +50,10 @@ class MainWindow;
 // panes and in one folder, the faded items, Ctrl+Shift+C, the menu, and the keys in a text field
 // (the interface in Ukrainian). It uses the real clipboard: what was on it is lost.
 //
+// DUO_TRANSFER_SHOTS_SCENES=open runs those of task 027: the keyboard in the list at the start, the
+// new files with Shift+F4 and from the menu, and the files that Enter and a double-click open (the
+// interface in Ukrainian). No program is started: a fake launcher answers by the file's name.
+//
 // DUO_TRANSFER_LIST_PROBE=<log file>: the conflict list with 100,000 files, scrolled for five
 // seconds by the wheel's step and for five from end to end; writes the frame times.
 void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
@@ -57,5 +62,8 @@ void installTransferProbe(MainWindow &window, core::TransferQueue &queue,
 // The file system for the screenshot scenes, or nullptr (the local disks) without
 // DUO_TRANSFER_SHOTS.
 std::shared_ptr<core::platform::TransferFileSystem> transferProbeFileSystem();
+
+// The fake launcher of the same scenes, or nullptr (the programs of the system).
+std::shared_ptr<core::platform::DefaultAppLauncher> transferProbeLauncher();
 
 } // namespace duo::app

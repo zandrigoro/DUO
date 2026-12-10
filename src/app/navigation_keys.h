@@ -107,13 +107,16 @@ struct TransferKeyBinding
 const QList<TransferKeyBinding> &transferKeyBindings();
 std::optional<TransferAction> transferActionFor(const QKeyEvent &event);
 
-// Delete, rename, new folder (task 022) in the active pane. Delete and rename work while the
-// keyboard is in its list; new folder wherever it is in the window.
+// Delete, rename, new folder (task 022), new file (task 027) in the active pane. Delete and rename
+// work while the keyboard is in its list; the new ones wherever it is in the window.
 enum class FileAction {
     Delete,        // Delete: to the Trash
     DeleteForGood, // Shift+Delete
     Rename,        // F2
     NewFolder,     // F7, Ctrl+Shift+N
+    NewTextFile,   // Shift+F4
+    NewMarkdownFile,
+    NewOtherFile, // any name, no extension
 };
 
 struct FileKeyBinding
@@ -128,6 +131,10 @@ const QList<FileKeyBinding> &fileKeyBindings();
 std::optional<FileAction> fileActionFor(const QKeyEvent &event);
 // The name of the command, translated ("Видалити назавжди").
 QString fileActionName(FileAction action);
+// "F7"; empty for a command without a key.
+QString fileShortcutText(FileAction action);
+// The command creates something in the folder of the active pane.
+bool createsItem(FileAction action);
 
 // Undo and redo of the file actions (task 025), wherever the keyboard is in the window; in a text
 // field they are the field's own.

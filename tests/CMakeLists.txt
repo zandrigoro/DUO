@@ -49,6 +49,17 @@ target_sources(tst_selection_views PRIVATE
 target_include_directories(tst_selection_views PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_selection_views PRIVATE Qt6::Widgets)
 
+# The real window with a fake launcher (task 027), without a screen: all of the app but main() and
+# the probes. No program is ever started.
+duo_add_test(tst_open_files)
+get_target_property(duo_app_sources duo SOURCES)
+list(FILTER duo_app_sources INCLUDE REGEX "^[a-z_]+\\.(h|cpp)$")
+list(FILTER duo_app_sources EXCLUDE REGEX "^main\\.cpp$|_probe\\.|^startup_|^font_warmup|^titlebar_fonts|^start_workspace")
+list(TRANSFORM duo_app_sources PREPEND ${PROJECT_SOURCE_DIR}/src/app/)
+target_sources(tst_open_files PRIVATE ${duo_app_sources})
+target_include_directories(tst_open_files PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_open_files PRIVATE Qt6::Widgets)
+
 # The keys (task 022): App code that needs Qt Gui (key events) but no widgets.
 duo_add_test(tst_file_keys)
 target_sources(tst_file_keys PRIVATE ${PROJECT_SOURCE_DIR}/src/app/navigation_keys.cpp)

@@ -47,7 +47,8 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
                        core::PaneList &leftList, core::PaneList &rightList,
                        core::PaneTree &leftTree, core::PaneTree &rightTree,
                        core::HistoryStore &history, core::TransferQueue &transfers,
-                       core::FileActions &actions, core::FileClipboard &clipboard, QWidget *parent)
+                       core::FileActions &actions, core::FileClipboard &clipboard,
+                       core::FileOpener &opener, QWidget *parent)
     : QMainWindow(parent)
     , m_state(state)
     , m_listSettings(listSettings)
@@ -59,6 +60,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_transfers(transfers)
     , m_actions(actions)
     , m_clipboard(clipboard)
+    , m_opener(opener)
 {
     setWindowTitle(tr("DUO"));
 
@@ -100,7 +102,10 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     const auto showFolder = [this](const QString &folder) { pane(m_state.activePane())->openFolder(folder); };
     connect(m_transfersPanel, &TransfersPanel::showFolder, this, showFolder);
     connect(m_message, &StatusMessage::showFolder, this, showFolder);
+    connect(&m_opener, &core::FileOpener::finished, this, &MainWindow::onOpenFinished);
     refresh();
+    // The keys work at once when DUO starts.
+    pane(m_state.activePane())->currentView()->setFocus();
     QCoreApplication::instance()->installEventFilter(this);
 }
 
@@ -122,8 +127,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     if (const auto file = fileActionFor(*key)) {
         // Delete and F2 belong to the list that has the keyboard, not to a text field or a tree.
         const bool inList = widget == m_left->currentView() || widget == m_right->currentView();
-        if (inList || *file == FileAction::NewFolder) {
-            if (!key->isAutoRepeat()) { // a key held down deletes once, makes one folder
+        if (inList || createsItem(*file)) {
+            if (!key->isAutoRepeat()) { // a key held down deletes once, makes one folder or file
                 finishRename();
                 runFileAction(*file);
             }
@@ -262,6 +267,19 @@ QMenu *MainWindow::createMainMenu(QWidget *parent)
     m_undo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Undo); });
     m_redo = m_mainMenu->addAction(QString(), this, [this] { runHistoryAction(HistoryAction::Redo); });
     m_mainMenu->addSeparator();
+    const auto addNew = [this](QMenu *menu, const QString &text, FileAction action) {
+        const QString key = fileShortcutText(action);
+        menu->addAction(key.isEmpty() ? text : text + QLatin1Char('\t') + key, this, [this, action] {
+            finishRename();
+            runFileAction(action);
+        });
+    };
+    addNew(m_mainMenu, tr("New folder"), FileAction::NewFolder);
+    QMenu *newFile = m_mainMenu->addMenu(tr("New file"));
+    addNew(newFile, tr("Text file"), FileAction::NewTextFile);
+    addNew(newFile, tr("Markdown"), FileAction::NewMarkdownFile);
+    addNew(newFile, tr("Other file…"), FileAction::NewOtherFile);
+    m_mainMenu->addSeparator();
     const auto add = [this](QMenu *menu, const QString &text, ClipboardAction action) {
         return menu->addAction(text + QLatin1Char('\t') + clipboardShortcutText(action), this,
                                [this, action] { runClipboardAction(action); });
@@ -368,11 +386,11 @@ QWidget *MainWindow::createPanes()
     m_panesLayout = new QBoxLayout(QBoxLayout::LeftToRight, panes);
     m_panesLayout->setContentsMargins(4, 4, 4, 4);
     m_panesLayout->setSpacing(4);
-    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, m_actions, panes);
-    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, panes);
+    m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, m_actions, m_opener, panes);
+    m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, m_opener, panes);
     for (PaneWidget *shown : {m_left, m_right}) {
         connect(shown, &PaneWidget::notice, this, [this](const QString &text, bool bad) {
-            // What a pane tells of is a rename or a new folder it has just done: the last step.
+            // What a pane tells of is a rename, a new folder or a new file it has just done: the last step.
             const core::ActionStep *step = bad ? nullptr : m_actions.history().next(false);
             showNotice(text, bad ? kNotDoneNoticeMs : kDoneNoticeMs,
                        bad ? TransferTexts::State::Failed : TransferTexts::State::Done, step ? step->id : 0);
@@ -449,7 +467,10 @@ void MainWindow::runFileAction(FileAction action)
         pane(m_state.activePane())->startRename();
         break;
     case FileAction::NewFolder:
-        pane(m_state.activePane())->createFolder();
+    case FileAction::NewTextFile:
+    case FileAction::NewMarkdownFile:
+    case FileAction::NewOtherFile:
+        pane(m_state.activePane())->createItem(action);
         break;
     }
 }
@@ -598,6 +619,18 @@ void MainWindow::onTransferFinished(quint64 id)
                    == 0)
             pane(side)->selectNamesWhenShown(task->publishedNames);
     }
+}
+
+void MainWindow::onOpenFinished(const core::OpenReport &report)
+{
+    const QString text = FileActionTexts::notOpened(report);
+    if (text.isEmpty())
+        return;
+    // The limit, the folders and the user's own "no" are no failures: not red.
+    const bool failed = std::any_of(report.failures.begin(), report.failures.end(), [](const auto &failure) {
+        return failure.result.status != core::platform::OpenStatus::Cancelled;
+    });
+    showNotice(text, kNotDoneNoticeMs, failed ? TransferTexts::State::Failed : TransferTexts::State::Idle);
 }
 
 bool MainWindow::confirmCloseWithTransfers()

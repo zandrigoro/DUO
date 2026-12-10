@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 
+#include "duo/core/list/file_list_model.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "transfer_texts.h"
 
@@ -50,8 +51,14 @@ QString FileActionTexts::nameProblem(const core::NameCheck &check)
     return {};
 }
 
-QString FileActionTexts::newFolderName()
+QString FileActionTexts::newItemName(FileAction action)
 {
+    if (action == FileAction::NewTextFile)
+        return tr("New text file", "the name of a file just created") + QStringLiteral(".txt");
+    if (action == FileAction::NewMarkdownFile)
+        return tr("New file", "the name of a file just created") + QStringLiteral(".md");
+    if (action == FileAction::NewOtherFile)
+        return tr("New file", "the name of a file just created");
     return tr("New folder", "the name of a folder just created");
 }
 
@@ -65,19 +72,41 @@ QString FileActionTexts::notRenamed(const QString &reason)
     return tr("Not renamed: %1").arg(reason);
 }
 
-QString FileActionTexts::folderCreated(const QString &name)
+QString FileActionTexts::created(const QString &name, bool isFolder)
 {
-    return tr("Folder created: “%1”").arg(name);
+    return (isFolder ? tr("Folder created: “%1”") : tr("File created: “%1”")).arg(name);
 }
 
-QString FileActionTexts::folderNotCreated(const QString &folder, const core::FileActionResult &result)
+QString FileActionTexts::notCreated(const QString &reason, bool isFolder)
 {
-    QString reason = result.detail.trimmed();
+    return (isFolder ? tr("Folder not created: %1") : tr("File not created: %1")).arg(reason);
+}
+
+QString FileActionTexts::createReason(const QString &folder, const core::FileActionResult &result)
+{
+    if (result.folderMissing)
+        return tr("the folder “%1” no longer exists").arg(core::folderName(folder));
     if (result.cause == SystemErrorCause::NoAccess)
-        reason = tr("no access to “%1”").arg(core::folderName(folder));
-    else if (result.cause == SystemErrorCause::DiskFull)
-        reason = tr("the disk is full");
-    return tr("Folder not created: %1").arg(reason);
+        return tr("no access to “%1”").arg(core::folderName(folder));
+    if (result.cause == SystemErrorCause::DiskFull)
+        return tr("the disk is full");
+    return result.detail.trimmed();
+}
+
+QString FileActionTexts::noFolderReason(core::PaneList::Status status)
+{
+    switch (status) {
+    case core::PaneList::Status::Reading:
+        return tr("the folder is still being read");
+    case core::PaneList::Status::Stopped:
+        return tr("the reading of the folder was stopped");
+    case core::PaneList::Status::Unavailable:
+        return tr("the folder in the pane is unavailable");
+    case core::PaneList::Status::NoFolder:
+    case core::PaneList::Status::Ready:
+        break;
+    }
+    return tr("no folder is open in the pane");
 }
 
 QString FileActionTexts::renameReason(const QString &name, const core::FileActionResult &result)
@@ -113,6 +142,54 @@ QString FileActionTexts::alreadyInFolder()
 QString FileActionTexts::clipboardRefused()
 {
     return tr("the clipboard is busy, try again");
+}
+
+QString FileActionTexts::openReason(const QString &path, const core::platform::OpenResult &result)
+{
+    using core::platform::OpenStatus;
+    switch (result.status) {
+    case OpenStatus::Opened:
+        return {};
+    case OpenStatus::NoProgram: {
+        const QString extension = core::splitFileName(QFileInfo(path).fileName(), false).ext;
+        return extension.isEmpty() ? tr("there is no program for files without an extension")
+                                   : tr("there is no program for .%1 files").arg(extension);
+    }
+    case OpenStatus::Missing:
+        return tr("the file is no longer there");
+    case OpenStatus::NoAccess:
+        return tr("no access to the file");
+    case OpenStatus::Cancelled:
+        return TransferTexts::youCancelled();
+    case OpenStatus::Failed:
+        break;
+    }
+    return result.detail.isEmpty() ? tr("the system did not say why") : result.detail.simplified();
+}
+
+QString FileActionTexts::notOpened(const core::OpenReport &report)
+{
+    QStringList why;
+    if (!report.failures.isEmpty()) {
+        const core::OpenReport::Failure &first = report.failures.first();
+        const QString name = QFileInfo(first.path).fileName();
+        const QString reason = openReason(first.path, first.result);
+        const int more = static_cast<int>(report.failures.size()) - 1;
+        if (report.files == 1 && report.folders == 0)
+            return tr("Not opened “%1”: %2").arg(name, reason);
+        why << tr("“%1”: %2", "a file that was not opened, and why").arg(name, reason);
+        if (more > 0)
+            why << tr("%n more not opened", nullptr, more);
+    }
+    if (report.overLimit())
+        why << tr("more than %1 at once are not opened").arg(core::FileOpener::kMaxAtOnce);
+    if (report.folders > 0)
+        why << tr("folders open one at a time");
+    if (why.isEmpty())
+        return {};
+    return tr("Opened %1 of %2: %3")
+        .arg(QString::number(report.opened), QString::number(report.files + report.folders),
+             why.join(QStringLiteral(" · ")));
 }
 
 } // namespace duo::app

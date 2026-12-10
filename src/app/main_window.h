@@ -7,6 +7,7 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_opener.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
@@ -41,6 +42,7 @@ public:
                core::PaneList &leftList, core::PaneList &rightList, core::PaneTree &leftTree,
                core::PaneTree &rightTree, core::HistoryStore &history,
                core::TransferQueue &transfers, core::FileActions &actions, core::FileClipboard &clipboard,
+               core::FileOpener &opener,
                QWidget *parent = nullptr);
 
     PaneWidget *pane(core::PaneSide side) const
@@ -66,7 +68,7 @@ public:
     // in one-pane mode. Both panes show the same folder (task 024): a copy goes next to the
     // original, one object under a name asked for in the pane; a move is refused.
     void runTransfer(TransferAction action);
-    // Delete, rename, new folder (task 022) in the active pane.
+    // Delete, rename, new folder (task 022), new file (task 027) in the active pane.
     void runFileAction(FileAction action);
     // Ctrl+Z, Ctrl+Y (task 025): the next step of the history of file actions. Asks first when
     // copies would be deleted for good; says so when there is nothing to do or one still runs.
@@ -121,6 +123,8 @@ private:
     void syncClipboardMenu();
     void onTransfersChanged();
     void onTransferFinished(quint64 id);
+    // What was not opened, and why.
+    void onOpenFinished(const core::OpenReport &report);
     // The exit question while transfers run; true when the window may close.
     bool confirmCloseWithTransfers();
 
@@ -134,6 +138,7 @@ private:
     core::TransferQueue &m_transfers;
     core::FileActions &m_actions;
     core::FileClipboard &m_clipboard;
+    core::FileOpener &m_opener;
     QPointer<DeleteQuestion> m_deleteQuestion;
     TransfersPanel *m_transfersPanel = nullptr;
     QPushButton *m_workspaceButton = nullptr;

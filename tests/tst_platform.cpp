@@ -206,9 +206,7 @@ private slots:
         QVERIFY(throwsNotImplemented([&] { services.trash().moveToTrash(path); }, QStringLiteral("Trash"), &message));
         QCOMPARE(message, QStringLiteral("Trash is not implemented yet on %1").arg(osName(currentOs())));
 
-        const QString launcher = QStringLiteral("Open with default app");
-        QVERIFY(throwsNotImplemented([&] { services.defaultAppLauncher().openPath(path); }, launcher, &message));
-        QVERIFY(throwsNotImplemented([&] { services.defaultAppLauncher().openUrl(QUrl(QStringLiteral("https://example.com"))); }, launcher, &message));
+        QVERIFY(services.defaultAppLauncher()); // a real one (task 027); no test starts a program
         QVERIFY(throwsNotImplemented([&] { services.fileIcons().iconPng(path, 16); }, QStringLiteral("File icons"), &message));
         const QString credentials = QStringLiteral("Credential store");
         QVERIFY(throwsNotImplemented([&] { services.credentials().save(QStringLiteral("k"), QStringLiteral("s")); }, credentials, &message));

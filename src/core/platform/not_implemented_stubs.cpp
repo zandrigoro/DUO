@@ -7,16 +7,6 @@ void StubTrash::moveToTrash(const QString &)
     throw NotImplementedError(QStringLiteral("Trash"), m_os);
 }
 
-void StubDefaultAppLauncher::openPath(const QString &)
-{
-    throw NotImplementedError(QStringLiteral("Open with default app"), m_os);
-}
-
-void StubDefaultAppLauncher::openUrl(const QUrl &)
-{
-    throw NotImplementedError(QStringLiteral("Open with default app"), m_os);
-}
-
 QByteArray StubFileIconProvider::iconPng(const QString &, int)
 {
     throw NotImplementedError(QStringLiteral("File icons"), m_os);

@@ -381,6 +381,8 @@ QString TransferTexts::stepName(const core::ActionStep &step)
         return tr("rename “%1” to “%2”", "Undo: rename …").arg(step.name, step.newName);
     case core::ActionKind::NewFolder:
         return tr("create the folder “%1”", "Undo: create …").arg(step.name);
+    case core::ActionKind::NewFile:
+        return tr("create the file “%1”", "Undo: create …").arg(step.name);
     }
     return {};
 }

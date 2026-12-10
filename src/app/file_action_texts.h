@@ -5,10 +5,13 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_opener.h"
+#include "duo/core/list/pane_list.h"
+#include "navigation_keys.h"
 
 namespace duo::app {
 
-// The words of delete, rename and new folder (task 022), translated. No widgets here, so the
+// The words of delete, rename, new folder (task 022), new file and open (task 027), translated. No widgets here, so the
 // tests read the same texts the window shows.
 class FileActionTexts
 {
@@ -20,15 +23,18 @@ public:
     // The red line under the rename editor; empty for a good name.
     static QString nameProblem(const core::NameCheck &check);
 
-    // The name a new folder gets: "Нова папка".
-    static QString newFolderName();
+    // The name a new object gets: "Нова папка", "Новий текстовий файл.txt" (createsItem()).
+    static QString newItemName(FileAction action);
 
     // The status bar after the actions.
     static QString renamed(const QString &from, const QString &to);
     static QString notRenamed(const QString &reason);
-    static QString folderCreated(const QString &name);
-    // `folder`: where the new folder was to be.
-    static QString folderNotCreated(const QString &folder, const core::FileActionResult &result);
+    static QString created(const QString &name, bool isFolder);
+    static QString notCreated(const QString &reason, bool isFolder);
+    // Why nothing was created in `folder`.
+    static QString createReason(const QString &folder, const core::FileActionResult &result);
+    // Why nothing can be created in a pane whose list is not ready.
+    static QString noFolderReason(core::PaneList::Status status);
     // Why `name` was not renamed: a wrong new name, or what the system said.
     static QString renameReason(const QString &name, const core::FileActionResult &result);
 
@@ -38,6 +44,11 @@ public:
     static QString noFilesToPaste();    // "У буфері обміну немає файлів"
     static QString alreadyInFolder();   // "файли вже в цій папці"
     static QString clipboardRefused();  // another program holds the clipboard
+
+    // Opening files (task 027): what was not opened and why, in one line. Empty: all were.
+    static QString notOpened(const core::OpenReport &report);
+    // Why the file `path` was not: "немає програми для файлів .xyz".
+    static QString openReason(const QString &path, const core::platform::OpenResult &result);
 };
 
 } // namespace duo::app

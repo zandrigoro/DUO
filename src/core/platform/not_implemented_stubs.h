@@ -2,7 +2,6 @@
 
 #include "duo/core/platform/cloud_file_state_provider.h"
 #include "duo/core/platform/credential_store.h"
-#include "duo/core/platform/default_app_launcher.h"
 #include "duo/core/platform/file_icon_provider.h"
 #include "duo/core/platform/file_identity_provider.h"
 #include "duo/core/platform/not_implemented_error.h"
@@ -18,17 +17,6 @@ class StubTrash final : public Trash
 public:
     explicit StubTrash(PlatformOs os) : m_os(os) {}
     void moveToTrash(const QString &) override;
-
-private:
-    PlatformOs m_os;
-};
-
-class StubDefaultAppLauncher final : public DefaultAppLauncher
-{
-public:
-    explicit StubDefaultAppLauncher(PlatformOs os) : m_os(os) {}
-    void openPath(const QString &) override;
-    void openUrl(const QUrl &) override;
 
 private:
     PlatformOs m_os;

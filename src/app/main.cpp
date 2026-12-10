@@ -7,11 +7,13 @@
 
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
+#include "duo/core/actions/file_opener.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/history/history_journal.h"
 #include "duo/core/history/history_store.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/platform/default_app_launcher.h"
 #include "duo/core/state/state_store.h"
 #include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
@@ -105,8 +107,13 @@ int main(int argc, char* argv[])
     fileClipboard.addPane(&rightList);
     QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &fileClipboard,
                      &duo::core::FileClipboard::followClipboard);
+    // Files open in the programs of the system (task 027).
+    std::shared_ptr<duo::core::platform::DefaultAppLauncher> launcher = duo::app::transferProbeLauncher();
+    if (!launcher)
+        launcher = duo::core::platform::createDefaultAppLauncher();
+    duo::core::FileOpener fileOpener(launcher);
     duo::app::MainWindow window(layoutState, listSettings, leftList, rightList, leftTree,
-                                rightTree, historyStore, transfers, fileActions, fileClipboard);
+                                rightTree, historyStore, transfers, fileActions, fileClipboard, fileOpener);
     window.applyGeometry(loaded.state.window);
     if (loaded.broken) {
         window.showNotice(QCoreApplication::translate(

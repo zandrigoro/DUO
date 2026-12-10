@@ -37,12 +37,12 @@ void ActionHistory::add(ActionStep step)
     emit changed();
 }
 
-bool ActionHistory::nameNewFolder(const QString &from, const QString &to)
+bool ActionHistory::nameNewObject(const QString &from, const QString &to)
 {
     if (m_undo.isEmpty() || m_running != 0)
         return false;
     ActionStep &last = m_undo.last();
-    if (last.kind != ActionKind::NewFolder || last.objects.first().path != from)
+    if ((last.kind != ActionKind::NewFolder && last.kind != ActionKind::NewFile) || last.objects.first().path != from)
         return false;
     last.objects.first().path = to;
     last.name = QFileInfo(to).fileName();

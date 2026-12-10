@@ -26,7 +26,8 @@ public:
     PlatformOs os() const { return m_os; }
 
     Trash &trash() const { return *m_trash; }
-    DefaultAppLauncher &defaultAppLauncher() const { return *m_launcher; }
+    // Shared: it is used on worker threads.
+    std::shared_ptr<DefaultAppLauncher> defaultAppLauncher() const { return m_launcher; }
     FileIconProvider &fileIcons() const { return *m_icons; }
     VolumeProvider &volumes() const { return *m_volumes; }
     KnownFoldersProvider &knownFolders() const { return *m_knownFolders; }
@@ -41,7 +42,7 @@ private:
 
     PlatformOs m_os;
     std::unique_ptr<Trash> m_trash;
-    std::unique_ptr<DefaultAppLauncher> m_launcher;
+    std::shared_ptr<DefaultAppLauncher> m_launcher;
     std::unique_ptr<FileIconProvider> m_icons;
     std::unique_ptr<VolumeProvider> m_volumes;
     std::unique_ptr<KnownFoldersProvider> m_knownFolders;

@@ -35,8 +35,8 @@ struct StepRequest
 
 // The file actions done since DUO started, for undo and redo (task 025): one history for the
 // window, at most kMaxSteps, not saved. A copy, a move and a delete to the Trash come from the
-// finished tasks of the queue, with what they really did; a rename and a new folder from
-// FileActions. What was deleted for good is not here and changes nothing.
+// finished tasks of the queue, with what they really did; a rename, a new folder and a new file
+// from FileActions. What was deleted for good is not here and changes nothing.
 //
 // Undo and redo run as tasks of the queue, one at a time. What an undo did becomes a redo step,
 // and the reverse. Objects that could not go now but may later (in use, no disk, cancelled) stay
@@ -54,9 +54,9 @@ public:
 
     // A new action: the redo steps go.
     void add(ActionStep step);
-    // The folder `from` of the last step, just created, got its real name: still one step.
-    // False: the last step is another one.
-    bool nameNewFolder(const QString &from, const QString &to);
+    // The folder or file `from` of the last step, just created, got its real name: still one
+    // step. False: the last step is another one.
+    bool nameNewObject(const QString &from, const QString &to);
 
     const QList<ActionStep> &undoSteps() const { return m_undo; } // the next one is the last
     const QList<ActionStep> &redoSteps() const { return m_redo; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "duo/core/actions/file_opener.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/navigation/address_segments.h"
@@ -33,9 +34,13 @@ public:
 
     PaneSide side() const { return m_list.side(); }
 
-    // Enter or a double-click on a row of the list: a folder opens in the current tab; a file
-    // does nothing (opening files comes with the default-app launcher).
-    void openItem(int row);
+    // A folder in `row` opens in the current tab. False: a file, or a row out of range.
+    bool openItem(int row);
+    // What a double-click on `row` opens with FileOpener: that file.
+    ItemsToOpen fileOfRow(int row) const;
+    // What Enter opens with it while the keyboard is on a file: the selected files, or that one
+    // when nothing is selected.
+    ItemsToOpen selectedFiles() const;
     // Ctrl+click or a middle click on a row: a folder opens in a new tab after the active one
     // (WindowLayoutState::openInNewTab), in front only when `activate`; always a new tab, even
     // when that folder is open already. A file or a row out of range: nothing (false).

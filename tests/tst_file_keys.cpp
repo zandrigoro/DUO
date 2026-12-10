@@ -2,6 +2,7 @@
 // clipboard, also in the Ukrainian layout.
 
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QTest>
 
 #include "navigation_keys.h"
@@ -47,9 +48,14 @@ private slots:
         QCOMPARE(fileActionFor(press(Qt::Key_F2, Qt::NoModifier)), FileAction::Rename);
         QCOMPARE(fileActionFor(press(Qt::Key_F7, Qt::NoModifier)), FileAction::NewFolder);
         QCOMPARE(fileActionFor(press(Qt::Key_N, ctrlShift, kN)), FileAction::NewFolder);
+        QCOMPARE(fileActionFor(press(Qt::Key_F4, Qt::ShiftModifier)), FileAction::NewTextFile);
+        QCOMPARE(fileShortcutText(FileAction::NewFolder), QKeySequence(Qt::Key_F7).toString(QKeySequence::NativeText));
+        QVERIFY(fileShortcutText(FileAction::NewMarkdownFile).isEmpty());
         // Other modifiers are other commands.
         QVERIFY(!fileActionFor(press(Qt::Key_Delete, Qt::ControlModifier)));
         QVERIFY(!fileActionFor(press(Qt::Key_F2, Qt::ShiftModifier)));
+        QVERIFY(!fileActionFor(press(Qt::Key_F4, Qt::NoModifier)));
+        QVERIFY(!fileActionFor(press(Qt::Key_F4, Qt::AltModifier)));
         QVERIFY(!fileActionFor(press(Qt::Key_N, Qt::ControlModifier, kN)));
         QVERIFY(!fileActionFor(press(Qt::Key_Backspace, Qt::NoModifier)));
     }
@@ -160,7 +166,8 @@ private slots:
     void catalog()
     {
         for (const FileAction action : {FileAction::Delete, FileAction::DeleteForGood, FileAction::Rename,
-                                        FileAction::NewFolder})
+                                        FileAction::NewFolder, FileAction::NewTextFile,
+                                        FileAction::NewMarkdownFile, FileAction::NewOtherFile})
             QVERIFY(!fileActionName(action).isEmpty());
         for (const FileKeyBinding &binding : fileKeyBindings()) {
             const QKeyEvent event = press(binding.key, binding.modifiers, binding.physical);

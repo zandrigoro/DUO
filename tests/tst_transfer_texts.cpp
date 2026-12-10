@@ -14,6 +14,7 @@
 #include "transfer_texts.h"
 #include "transfers_panel_state.h"
 
+using duo::app::FileAction;
 using duo::app::FileActionTexts;
 using duo::app::SelectionTexts;
 using duo::app::TransfersPanelState;
@@ -1198,7 +1199,7 @@ private slots:
         QVERIFY(FileActionTexts::nameProblem({}).isEmpty());
         for (const NameProblem problem : {Reserved, EndsWithDotOrSpace, TooLong})
             QVERIFY(!FileActionTexts::nameProblem({problem}).isEmpty());
-        QCOMPARE(FileActionTexts::newFolderName(), QStringLiteral("Нова папка"));
+        QCOMPARE(FileActionTexts::newItemName(FileAction::NewFolder), QStringLiteral("Нова папка"));
         // The clipboard (task 026).
         using duo::core::CopyAs;
         const QString path = QStringLiteral("C:\\Фото\\1.jpg");
@@ -1214,11 +1215,74 @@ private slots:
                  QStringLiteral("Перейменовано: «a%2» → «b»"));
         FileActionResult refused;
         refused.cause = platform::SystemErrorCause::NoAccess;
-        QCOMPARE(FileActionTexts::folderNotCreated(QStringLiteral("C:/Windows"), refused),
+        const QString windows = QStringLiteral("C:/Windows");
+        QCOMPARE(FileActionTexts::notCreated(FileActionTexts::createReason(windows, refused), true),
                  QStringLiteral("Папку не створено: немає доступу до «Windows»"));
+        QCOMPARE(FileActionTexts::notCreated(FileActionTexts::createReason(windows, refused), false),
+                 QStringLiteral("Файл не створено: немає доступу до «Windows»"));
+        refused.folderMissing = true;
+        QCOMPARE(FileActionTexts::createReason(windows, refused), QStringLiteral("папки «Windows» вже немає"));
+        using Status = PaneList::Status;
+        for (const Status status : {Status::NoFolder, Status::Reading, Status::Unavailable, Status::Stopped})
+            QVERIFY(!FileActionTexts::noFolderReason(status).isEmpty());
         refused.cause = platform::SystemErrorCause::InUse;
         QCOMPARE(FileActionTexts::notRenamed(FileActionTexts::renameReason(QStringLiteral("a"), refused)),
                  QStringLiteral("Не перейменовано: «a» відкритий в іншій програмі"));
+    }
+
+    // --- New file and open (task 027)
+
+    void newFile()
+    {
+        use("uk");
+        QCOMPARE(FileActionTexts::newItemName(FileAction::NewTextFile), QStringLiteral("Новий текстовий файл.txt"));
+        QCOMPARE(FileActionTexts::newItemName(FileAction::NewMarkdownFile), QStringLiteral("Новий файл.md"));
+        QCOMPARE(FileActionTexts::newItemName(FileAction::NewOtherFile), QStringLiteral("Новий файл"));
+        QCOMPARE(FileActionTexts::created(QStringLiteral("a%1.txt"), false), QStringLiteral("Створено файл «a%1.txt»"));
+        QCOMPARE(TransferTexts::stepName(stepOf(ActionKind::NewFile, 1, QStringLiteral("a.txt"))),
+                 QStringLiteral("створити файл «a.txt»"));
+    }
+
+    void notOpened()
+    {
+        use("uk");
+        using platform::OpenStatus;
+        const auto one = [](const QString &name, const platform::OpenResult &result) {
+            OpenReport report;
+            report.files = 1;
+            report.failures << OpenReport::Failure{QStringLiteral("C:/Фото/") + name, result};
+            return FileActionTexts::notOpened(report);
+        };
+        QCOMPARE(one(QStringLiteral("звіт.xyz"), {OpenStatus::NoProgram}),
+                 QStringLiteral("Не відкрито «звіт.xyz»: немає програми для файлів .xyz"));
+        QCOMPARE(one(QStringLiteral("звіт"), {OpenStatus::NoProgram}),
+                 QStringLiteral("Не відкрито «звіт»: немає програми для файлів без розширення"));
+        QCOMPARE(one(QStringLiteral("x%2"), {OpenStatus::Missing}), QStringLiteral("Не відкрито «x%2»: файла вже немає"));
+        QCOMPARE(one(QStringLiteral("x"), {OpenStatus::NoAccess}), QStringLiteral("Не відкрито «x»: немає доступу до файла"));
+        QCOMPARE(one(QStringLiteral("x"), {OpenStatus::Cancelled}), QStringLiteral("Не відкрито «x»: ви скасували"));
+        QCOMPARE(one(QStringLiteral("x"), {OpenStatus::Failed, QStringLiteral("Two\nlines.")}),
+                 QStringLiteral("Не відкрито «x»: Two lines."));
+        QCOMPARE(one(QStringLiteral("x"), {OpenStatus::Failed}),
+                 QStringLiteral("Не відкрито «x»: система не сказала чому"));
+
+        OpenReport report;
+        report.files = 3;
+        report.opened = 3;
+        QCOMPARE(FileActionTexts::notOpened(report), QString());
+        report.files = 25;
+        report.opened = 10;
+        QCOMPARE(FileActionTexts::notOpened(report), QStringLiteral("Відкрито 10 з 25: більше 10 за раз не відкриваю"));
+        report.files = 3;
+        report.opened = 2;
+        report.failures << OpenReport::Failure{QStringLiteral("C:/a.xyz"), {OpenStatus::NoProgram}};
+        QCOMPARE(FileActionTexts::notOpened(report),
+                 QStringLiteral("Відкрито 2 з 3: «a.xyz»: немає програми для файлів .xyz"));
+        report.opened = 1;
+        report.failures << OpenReport::Failure{QStringLiteral("C:/b.txt"), {OpenStatus::Missing}};
+        report.folders = 1;
+        QCOMPARE(FileActionTexts::notOpened(report),
+                 QStringLiteral("Відкрито 1 з 4: «a.xyz»: немає програми для файлів .xyz · ще 1 не відкрито · "
+                                "папки відкриваю по одній"));
     }
 
     // --- Undo and redo (task 025)
