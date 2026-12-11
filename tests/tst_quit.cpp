@@ -85,6 +85,8 @@ private slots:
         start(duo, QStringLiteral("stop"));
         finish(duo);
         QVERIFY2(log().contains(QStringLiteral("asked: ")), qPrintable(log()));
+        QVERIFY2(log().contains(QStringLiteral("PASS Stop and close: the copy stopped")), qPrintable(log()));
+        QVERIFY2(log().contains(QStringLiteral("PASS Stop and close: the window closed")), qPrintable(log()));
         // Stopped as Cancel does: no part of "slow.bin" under its name or a temporary one.
         QCOMPARE(dstNames(), (QStringList{QStringLiteral("paste.txt"), QStringLiteral("small.txt")}));
     }

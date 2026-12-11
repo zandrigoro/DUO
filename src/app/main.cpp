@@ -173,10 +173,6 @@ int main(int argc, char* argv[])
         stateStore.flush();
         historyStore.flush();
     });
-    // The main window closed: DUO ends. Not left to "the last window closed" of Qt, which on macOS does
-    // not come when the close waited for the quit question (task 034, CI run 48835267612).
-    QObject::connect(&window, &duo::app::MainWindow::closing, qApp, &QCoreApplication::quit,
-                     Qt::QueuedConnection);
     // Every way out, also the end of the session (Windows: WM_ENDSESSION, after which the system ends
     // DUO without waiting; task 034): the state is written first, then the transfers stop as Cancel
     // does, so nothing half-written is left under a final name. Nothing is torn down before this.

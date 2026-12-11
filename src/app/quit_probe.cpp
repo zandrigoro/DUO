@@ -158,12 +158,22 @@ private:
             m_steps << Step{[this] { write(QStringLiteral("running")); }, [] { return false; }};
             return;
         }
-        const bool stop = m_scene == QLatin1String("stop");
-        m_steps << Step{[this, stop] {
-                            answer(stop);
+        if (m_scene == QLatin1String("stop")) {
+            // The question is answered inside close(); when close() returns, the tasks have stopped and the window
+            // has closed. DUO quits then, but not always at once: on macOS the quit goes through the system and
+            // comes after the next tick. So nothing follows; DUO not ending is caught by the give-up time.
+            m_steps << Step{[this] {
+                                answer(true);
+                                close();
+                                check(idle(), QStringLiteral("Stop and close: the copy stopped"));
+                                check(!m_window.isVisible(), QStringLiteral("Stop and close: the window closed"));
+                            },
+                            [] { return false; }};
+            return;
+        }
+        m_steps << Step{[this] {
+                            answer(false);
                             close();
-                            if (stop)
-                                return; // DUO quits now
                             check(m_window.isVisible(), QStringLiteral("Don't close: DUO stays open"));
                             check(!idle(), QStringLiteral("Don't close: the copy goes on"));
                         },
