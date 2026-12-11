@@ -22,7 +22,7 @@ You are the **worker**: you do exactly one task per session.
 ## Language
 - Code, identifiers, comments, commit messages, README, reports: **English**.
 - UI strings: only through Qt translation (`tr()` + `.ts` files), never shown untranslated. English is the source language; Ukrainian is the first full localization.
-- How UI texts are worded (status bar, panel, cards): `docs/TEXTS.md`.
+- How UI texts are worded (status bar, panel, cards): `docs/TEXTS.md`. English is written first and must read naturally; it is never translated from Ukrainian.
 - Messages to the author (only when you are really blocked): **Ukrainian**, simple words. The author is a beginner.
 
 ## Architecture rules (from SPEC section 4)
