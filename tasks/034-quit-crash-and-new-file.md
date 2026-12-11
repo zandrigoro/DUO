@@ -38,8 +38,17 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove the items from
      Linux the XDG Templates folder (`xdg-user-dir TEMPLATES`, a file of the same extension), macOS none. Otherwise the
      file is empty (0 bytes). Template lookup goes behind the Platform layer (one interface, one implementation per
      OS). Never run a `Command` value of ShellNew.
-   - As in 027: created through a temporary name and a rename without overwrite; a taken name gets "(2)" before the
-     extension; Esc creates nothing; the new file is selected; one Ctrl+Z step removes it.
+   - **The file is created only on Enter**, when the extension is known (this changes 027, which created an empty file
+     first and then renamed it: an empty file renamed to ".docx" would not open in Word). Until Enter the pane shows
+     a placeholder row with the editor; Esc removes it and leaves nothing on disk. Created through a temporary name and
+     a rename without overwrite, as in 027; the new file is selected; one Ctrl+Z step removes it.
+   - A taken name: if the user left "New file.txt" untouched, "(2)" goes before the extension as now. If the user typed
+     the name, nothing is created under another name: the editor stays open with the reason ("“report.md” already
+     exists in this folder") so the user can change it.
+   - A name with a path separator ("/" or "\") is refused with the reason (no folders are made from here).
+   - A name that makes the file hidden (".gitignore" on Linux/macOS while hidden files are not shown): the file is
+     still created, and the line says so: "Created the file “.gitignore”: it is hidden" / "Створено файл «.gitignore»:
+     він прихований".
    - Status line by `docs/TEXTS.md`: "Created the file “report.md”" / "Створено файл «report.md»"; a failure "Could not
      create the file: reason".
 
@@ -49,18 +58,23 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove the items from
      shown in the Menu next to "Rename").
    - A **slow click on the extension** in the "Ext" column, by the same rules as the slow click on the name (not a
      double click, not with Ctrl/Shift, not while dragging).
-   - A file with no extension: the cursor at the end of the name, after the dot is typed it becomes the extension;
-     a folder: as F2.
+   - What the extension is matches the "Ext" column: the part after the last dot ("archive.tar.gz" → "gz"); a name
+     that starts with its only dot (".gitignore") has none. No extension: the cursor at the end of the name. A folder:
+     as F2.
+   - A change of letter case only ("photo.JPG" → "photo.jpg", also by F2) must work on case-insensitive disks (Windows,
+     default macOS): rename through a temporary name if the system needs it, never "that name is already used".
+   - Several items selected: Shift+F2 works on the item under the cursor only (batch rename is a later feature).
    - No warning dialog: Esc changes nothing, Ctrl+Z brings the old extension back. Status line "Renamed “a.txt” to
      “a.md”" as any rename.
 
 ## Acceptance criteria
 1. Item 1: the cause is named in the report; the quit test passes on Windows, Linux and macOS (exit code 0), with and
    without a running copy; `state.json` is whole after each.
-2. Item 2: tests for the name rule (".txt" kept, changed, deleted → no extension; refused names), the template lookup
+2. Item 2: tests for the name rule (".txt" kept, changed, deleted → no extension; refused names; nothing on disk
+   before Enter and after Esc; a typed taken name keeps the editor open; a hidden name), the template lookup
    (a fake template folder on Linux, a registry entry read on Windows if possible, empty fallback), "(2)", Esc, Ctrl+Z.
-3. Item 3: tests for Shift+F2 and the slow click on the extension (what is selected; a file without extension; a
-   folder; Esc; Ctrl+Z); a probe scene in the real window.
+3. Item 3: tests for Shift+F2 and the slow click on the extension (what is selected, "tar.gz", ".gitignore"; a file
+   without extension; a folder; Esc; Ctrl+Z; a case-only change on Windows and macOS); a probe scene in the real window.
 4. The old submenu and its texts are gone; `duo_uk.ts` has 0 unfinished; `tst_texts` passes.
 5. CI green on Windows, Linux and macOS: 0 " error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP". Read the logs
    before handing in the report.
