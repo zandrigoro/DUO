@@ -154,9 +154,12 @@ const QList<FileKeyBinding> &fileKeyBindings()
         {FileAction::Delete, Qt::NoModifier, Qt::Key_Delete, {}},
         {FileAction::DeleteForGood, Qt::ShiftModifier, Qt::Key_Delete, {}},
         {FileAction::Rename, Qt::NoModifier, Qt::Key_F2, {}},
+        {FileAction::ChangeExtension, Qt::ShiftModifier, Qt::Key_F2, {}},
         {FileAction::NewFolder, Qt::NoModifier, Qt::Key_F7, {}},
         {FileAction::NewFolder, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_N, {0x4E, 0x2D, 57}},
-        {FileAction::NewTextFile, Qt::ShiftModifier, Qt::Key_F4, {}},
+        // Shift+F7 pairs with F7 and is the one the Menu shows; Shift+F4 for Total Commander users.
+        {FileAction::NewFile, Qt::ShiftModifier, Qt::Key_F7, {}},
+        {FileAction::NewFile, Qt::ShiftModifier, Qt::Key_F4, {}},
     };
     return bindings;
 }
@@ -278,14 +281,12 @@ QString fileActionName(FileAction action)
         return QCoreApplication::translate("duo::app::FileAction", "Delete for good");
     case FileAction::Rename:
         return QCoreApplication::translate("duo::app::FileAction", "Rename");
+    case FileAction::ChangeExtension:
+        return QCoreApplication::translate("duo::app::FileAction", "Change extension");
     case FileAction::NewFolder:
         return QCoreApplication::translate("duo::app::FileAction", "Create a folder");
-    case FileAction::NewTextFile:
-        return QCoreApplication::translate("duo::app::FileAction", "Create a text file");
-    case FileAction::NewMarkdownFile:
-        return QCoreApplication::translate("duo::app::FileAction", "Create a Markdown file");
-    case FileAction::NewOtherFile:
-        return QCoreApplication::translate("duo::app::FileAction", "Create a file with any name");
+    case FileAction::NewFile:
+        return QCoreApplication::translate("duo::app::FileAction", "Create a file");
     }
     return {};
 }
@@ -301,8 +302,7 @@ QString fileShortcutText(FileAction action)
 
 bool createsItem(FileAction action)
 {
-    return action == FileAction::NewFolder || action == FileAction::NewTextFile
-           || action == FileAction::NewMarkdownFile || action == FileAction::NewOtherFile;
+    return action == FileAction::NewFolder || action == FileAction::NewFile;
 }
 
 } // namespace duo::app

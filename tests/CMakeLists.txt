@@ -74,6 +74,14 @@ foreach(name tst_open_files tst_drag_window)
     target_link_libraries(${name} PRIVATE Qt6::Widgets)
 endforeach()
 
+# DUO closes cleanly (task 034): the real program, started by the test, ends with 0.
+duo_add_test(tst_quit)
+add_dependencies(tst_quit duo)
+target_compile_definitions(tst_quit PRIVATE DUO_PROGRAM="$<TARGET_FILE:duo>")
+if(WIN32)
+    target_link_libraries(tst_quit PRIVATE user32)
+endif()
+
 # The line of a transfer as it is painted, and the arrow of a submenu (task 030), without a screen.
 duo_add_test(tst_transfer_line)
 target_sources(tst_transfer_line PRIVATE

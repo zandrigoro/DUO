@@ -340,13 +340,13 @@ std::shared_ptr<core::platform::TransferFileSystem> bulkProbeFileSystem()
     return isOn() ? std::make_shared<BulkFileSystem>() : nullptr;
 }
 
-core::SystemClipboard *bulkProbeClipboard()
+std::unique_ptr<core::SystemClipboard> bulkProbeClipboard()
 {
     if (!isOn())
         return nullptr;
-    static BulkClipboard probeClipboard;
-    clipboard = &probeClipboard;
-    return clipboard;
+    auto made = std::make_unique<BulkClipboard>();
+    clipboard = made.get();
+    return made;
 }
 
 void installBulkProbe(MainWindow &window, core::TransferQueue &queue, core::PaneList &leftList)

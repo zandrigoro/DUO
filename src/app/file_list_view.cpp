@@ -486,6 +486,55 @@ QRect FileListView::nameTextRect(const QModelIndex &index) const
     return {left, cell.top(), std::max(width, 1), cell.height()};
 }
 
+QRect FileListView::extTextRect(const QModelIndex &index) const
+{
+    const QModelIndex ext = index.siblingAtColumn(static_cast<int>(FileListColumn::Ext));
+    const QString text = ext.data().toString();
+    const QRect cell = visualRect(ext);
+    if (text.isEmpty() || cell.isEmpty() || isColumnHidden(ext.column()))
+        return {};
+    QStyleOptionViewItem option;
+    option.initFrom(this);
+    option.widget = this;
+    option.font = font();
+    option.fontMetrics = fontMetrics();
+    option.rect = cell;
+    option.features = QStyleOptionViewItem::HasDisplay;
+    option.displayAlignment = Qt::AlignLeft | Qt::AlignVCenter;
+    option.text = text;
+    const QRect drawn = style()->subElementRect(QStyle::SE_ItemViewItemText, &option, this);
+    const int margin = style()->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, this) + 1;
+    const int left = drawn.left() + margin;
+    const int width = std::min(fontMetrics().horizontalAdvance(text), cell.right() - left);
+    return {left, cell.top(), std::max(width, 1), cell.height()};
+}
+
+QRect FileListView::placeholderNameRect(int height) const
+{
+    const int column = static_cast<int>(FileListColumn::Name);
+    const int start = header()->sectionViewportPosition(column);
+    QStyleOptionViewItem option;
+    option.initFrom(this);
+    option.widget = this;
+    option.font = font();
+    option.fontMetrics = fontMetrics();
+    option.rect = QRect(start, 0, header()->sectionSize(column), height);
+    option.features = QStyleOptionViewItem::HasDisplay | QStyleOptionViewItem::HasDecoration;
+    option.icon = listIcons().file;
+    option.decorationSize = QSize(16, 16);
+    option.displayAlignment = Qt::AlignLeft | Qt::AlignVCenter;
+    const QRect text = style()->subElementRect(QStyle::SE_ItemViewItemText, &option, this);
+    const int margin = style()->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, this) + 1;
+    return {text.left() + margin, 0, std::max(1, option.rect.right() - text.left() - margin), height};
+}
+
+int FileListView::oneRowHeight() const
+{
+    if (model() && model()->rowCount() > 0)
+        return rowHeight(model()->index(0, 0));
+    return fontMetrics().height() + 8;
+}
+
 void FileListView::followRefresh()
 {
     if (m_list.viewMode() != core::ViewMode::Table)

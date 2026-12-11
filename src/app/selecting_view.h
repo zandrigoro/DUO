@@ -10,11 +10,14 @@
 #include <QRubberBand>
 #include <QScrollBar>
 #include <QTimer>
+#include <QTreeView>
+#include <QHeaderView>
 
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
 #include <optional>
+#include <type_traits>
 
 #include "duo/core/list/pane_list.h"
 #include "navigation_keys.h"
@@ -58,8 +61,55 @@ public:
     }
     int dropRow() const { return m_dropRow.isValid() ? m_dropRow.row() : -1; }
 
+    // A row of `height` above the rows, under the header (task 034: the name of a new file before
+    // it exists). The view keeps room for it, so no row is covered; the strip is a child of the
+    // view, outside its viewport. Another call replaces it; hidePlaceholderRow() takes it away.
+    QWidget *showPlaceholderRow(int height)
+    {
+        hidePlaceholderRow();
+        m_placeholder = new QWidget(this);
+        m_placeholder->setObjectName(QStringLiteral("placeholderRow"));
+        m_placeholder->setAutoFillBackground(true);
+        m_placeholder->setBackgroundRole(QPalette::Base);
+        m_placeholderHeight = height;
+        updateGeometries();
+        m_placeholder->show();
+        return m_placeholder;
+    }
+    void hidePlaceholderRow()
+    {
+        if (!m_placeholder)
+            return;
+        m_placeholder->hide();
+        m_placeholder->deleteLater();
+        m_placeholder = nullptr;
+        m_placeholderHeight = 0;
+        updateGeometries();
+    }
+    QWidget *placeholderRow() const { return m_placeholder; }
+
 protected:
     using Mode = core::FileListModel::SelectMode;
+
+    void updateGeometries() override
+    {
+        if (m_placing)
+            return; // the margins below resize the viewport, which comes back here
+        m_placing = true;
+        Base::updateGeometries(); // the table puts its header over the rows here
+        int top = 0;
+        if constexpr (std::is_base_of_v<QTreeView, Base>) {
+            if (!this->header()->isHidden())
+                top = this->header()->sizeHint().height();
+        }
+        this->setViewportMargins(0, top + m_placeholderHeight, 0, 0);
+        if (m_placeholder) {
+            const QRect rows = this->viewport()->geometry();
+            m_placeholder->setGeometry(rows.left(), rows.top() - m_placeholderHeight, rows.width(),
+                                       m_placeholderHeight);
+        }
+        m_placing = false;
+    }
 
     SelectingView(core::PaneList &list, core::ViewMode viewMode, int column, QWidget *parent)
         : Base(parent)
@@ -388,6 +438,9 @@ private:
     bool m_bandKeeps = false;
     QRubberBand *m_band = nullptr;
     QTimer m_bandScroll;
+    QWidget *m_placeholder = nullptr;
+    int m_placeholderHeight = 0;
+    bool m_placing = false;
 };
 
 } // namespace duo::app

@@ -4,6 +4,7 @@
 #include "duo/core/actions/item_name.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/platform/file_templates.h"
 #include "duo/core/platform/transfer_file_system.h"
 #include "duo/core/transfers/transfer_types.h"
 #include "duo/core/tree/pane_tree.h"
@@ -94,9 +95,16 @@ public:
     FileActionResult rename(const QString &path, const QString &newName, bool newObject = false);
     // Creates `baseName` in `folder`, or "baseName (2)", "(3)"... when it is taken.
     FileActionResult createFolder(const QString &folder, const QString &baseName);
-    // The same for an empty file; the number goes before the extension: "baseName (2).txt". It gets
-    // its name only when it is there, and never takes the name of another.
-    FileActionResult createFile(const QString &folder, const QString &baseName);
+    // The name `name` typed for a new file in `folder` (task 034): also no "/" or "\\" in it.
+    NameCheck checkNewFileName(const QString &folder, const QString &name) const;
+    // Creates the file `name` in `folder`, from the system's template for its extension when there
+    // is one (FileTemplates), otherwise empty. `numbered`: when the name is taken, "name (2).txt",
+    // "(3)"... (the number goes before the extension); otherwise a taken name is refused
+    // (check.problem Taken) and nothing is created. The name is taken exactly as it is: no extension
+    // is ever added. The file gets its name only when it is whole, and never takes the name of another.
+    FileActionResult createFile(const QString &folder, const QString &name, bool numbered = true);
+    // The templates of new files; the system's by default.
+    void setFileTemplates(std::shared_ptr<platform::FileTemplates> templates);
 
     ActionHistory &history() { return m_history; }
     const ActionHistory &history() const { return m_history; }
@@ -121,7 +129,11 @@ private:
         QPointer<PaneTree> tree;
     };
 
+    // The data a new file named `name` starts with; false: the template could not be read.
+    bool templateData(const QString &name, QByteArray *data, QString *detail);
+
     std::shared_ptr<platform::TransferFileSystem> m_fs;
+    std::shared_ptr<platform::FileTemplates> m_templates; // made when first needed
     TransferQueue &m_queue;
     WindowLayoutState &m_state;
     QList<Pane> m_panes;

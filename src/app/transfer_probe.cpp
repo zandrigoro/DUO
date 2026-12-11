@@ -2028,16 +2028,19 @@ private:
         }
     }
 
-    // ---- Task 027
+    // ---- Tasks 027 and 034
 
-    // The editor of a file just created, with `name` in it and `selected` ready to type over.
+    // The editor of a new file in its placeholder row (task 034), with `name` in it and `selected`
+    // ready to type over; nothing is created before Enter (`files` in the folder, as before).
     RenameEditor *newFileEditor(const QString &what, const QString &name, const QString &selected)
     {
+        const int before = files(left()->shownFolder());
         waitFor([this] { return left()->renameEditor() != nullptr; });
         RenameEditor *editor = left()->renameEditor();
-        check(what, editor && editor->hasFocus() == m_window.isActiveWindow() && currentName() == name
-                        && editor->text() == name && editor->selectedText() == selected,
-              currentName());
+        check(what, editor && editor->hasFocus() == m_window.isActiveWindow() && editor->text() == name
+                        && editor->selectedText() == selected && files(left()->shownFolder()) == before
+                        && editor->parentWidget()->objectName() == QLatin1String("placeholderRow"),
+              editor ? editor->selectedText() : QString());
         return editor;
     }
     static void type(QWidget *to, const QString &text)
@@ -2054,75 +2057,102 @@ private:
             writeTimed(path(name), 1000, newer());
         showIn(path("n/Документи"), QStringLiteral("План.pdf"));
         const QDir folder(path("n/Документи"));
-        const QString text = QStringLiteral("Новий текстовий файл.txt");
+        const QString text = FileActionTexts::newItemName(FileAction::NewFile);
+        const QString base = text.chopped(4);
 
-        // Shift+F4, a name, Enter; Ctrl+Z and Ctrl+Y.
-        sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
-        RenameEditor *editor = newFileEditor(QStringLiteral("Shift+F4: created, selected, the part before “.txt” to type"),
-                                             text, QStringLiteral("Новий текстовий файл"));
+        // Shift+F7: the placeholder row, nothing on disk; a name, Enter; Ctrl+Z and Ctrl+Y.
+        sendKey(left()->currentView(), Qt::Key_F7, Qt::ShiftModifier);
+        RenameEditor *editor = newFileEditor(
+            QStringLiteral("Shift+F7: the placeholder row, the part before “.txt” to type, nothing on disk"), text, base);
         if (!editor)
             return;
-        check(QStringLiteral("the file is empty"), folder.exists(text) && QFileInfo(folder.filePath(text)).size() == 0);
-        shoot(QStringLiteral("1-new-text-file"));
-        expectText(QStringLiteral("created"), "Створено файл «Новий текстовий файл.txt»");
+        shoot(QStringLiteral("1-new-file-placeholder"));
         type(editor, QStringLiteral("нотатки"));
         wait(100);
         shoot(QStringLiteral("2-typed"));
         sendKey(editor, Qt::Key_Return);
         waitFor([this] { return currentName() == QStringLiteral("нотатки.txt"); });
         expectText(QStringLiteral("named"), "Створено файл «нотатки.txt»");
-        check(QStringLiteral("Enter: the typed name, nothing was opened"),
-              folder.exists(QStringLiteral("нотатки.txt")) && !folder.exists(text) && shotsLauncher()->take().isEmpty());
+        check(QStringLiteral("Enter: created by the typed name, nothing opened, no placeholder"),
+              folder.exists(QStringLiteral("нотатки.txt")) && !folder.exists(text) && shotsLauncher()->take().isEmpty()
+                  && !left()->listView()->placeholderRow());
         shoot(QStringLiteral("3-named"));
-        sendKey(left()->currentView(), Qt::Key_Return);
-        wait(300);
-        check(QStringLiteral("Enter again opens it"), shotsLauncher()->take() == QStringList{QStringLiteral("нотатки.txt")});
         sendKey(left()->currentView(), Qt::Key_Z, Qt::ControlModifier);
         waitForText("Скасовано створення файлу «нотатки.txt»");
-        expectText(QStringLiteral("undone"), "Скасовано створення файлу «нотатки.txt»");
         check(QStringLiteral("Ctrl+Z: one step, the file is gone"), files(folder.path()) == 2);
-        shoot(QStringLiteral("4-undone"));
         sendKey(left()->currentView(), Qt::Key_Y, Qt::ControlModifier);
         waitForText("Повторено створення файлу «нотатки.txt»");
         check(QStringLiteral("Ctrl+Y: it is back"), folder.exists(QStringLiteral("нотатки.txt")));
         reset();
 
-        // Esc keeps the first name; the next one gets a number.
-        for (const char *name : {"Новий текстовий файл.txt", "Новий текстовий файл (2).txt"}) {
-            const QString expected = QString::fromUtf8(name);
-            sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
-            editor = newFileEditor(expected, expected, expected.chopped(4));
+        // Shift+F4 and Esc: nothing on disk.
+        sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
+        editor = newFileEditor(QStringLiteral("Shift+F4: the same editor"), text, base);
+        if (!editor)
+            return;
+        sendKey(editor, Qt::Key_Escape);
+        wait(300);
+        check(QStringLiteral("Esc: nothing created, no placeholder"),
+              !folder.exists(text) && !left()->renameEditor() && !left()->listView()->placeholderRow()
+                  && files(folder.path()) == 3);
+
+        // The first name untouched: "(2)" when it is taken.
+        for (const QString &expected : {text, base + QStringLiteral(" (2).txt")}) {
+            sendKey(left()->currentView(), Qt::Key_F7, Qt::ShiftModifier);
+            editor = newFileEditor(QStringLiteral("untouched: ") + expected, text, base);
             if (!editor)
                 return;
-            sendKey(editor, Qt::Key_Escape);
-            wait(300);
-            check(QStringLiteral("Esc keeps ") + expected, folder.exists(expected) && !left()->renameEditor());
+            sendKey(editor, Qt::Key_Return);
+            waitFor([this, expected] { return currentName() == expected; });
+            check(QStringLiteral("untouched, Enter: ") + expected, folder.exists(expected));
         }
-        shoot(QStringLiteral("5-escape"));
 
-        // The menu.
-        shootMenu(QStringLiteral("menu"));
-        const QAction *menu = menuItem(QStringLiteral("Новий файл"));
-        check(QStringLiteral("the menu: “Нова папка” and “Новий файл”"),
-              menu && menu->menu() && menuItem(QStringLiteral("Нова папка")));
-        if (!menu || !menu->menu())
+        // Another extension; no extension; a typed name that is taken.
+        sendKey(left()->currentView(), Qt::Key_F7, Qt::ShiftModifier);
+        editor = newFileEditor(QStringLiteral("a .md file"), text, base);
+        if (!editor)
             return;
-        menu->menu()->popup(m_window.mapToGlobal(QPoint(60, 100)));
+        editor->selectAll();
+        type(editor, QStringLiteral("звіт.md"));
+        sendKey(editor, Qt::Key_Return);
+        waitFor([this] { return currentName() == QStringLiteral("звіт.md"); });
+        check(QStringLiteral("“звіт.md”: the typed extension, no “.txt” added"),
+              folder.exists(QStringLiteral("звіт.md")) && !folder.exists(QStringLiteral("звіт.md.txt")));
+        sendKey(left()->currentView(), Qt::Key_F7, Qt::ShiftModifier);
+        editor = newFileEditor(QStringLiteral("no extension"), text, base);
+        if (!editor)
+            return;
+        editor->selectAll();
+        type(editor, QStringLiteral("README"));
+        sendKey(editor, Qt::Key_Return);
+        waitFor([this] { return currentName() == QStringLiteral("README"); });
+        check(QStringLiteral("“README”: a file with no extension"), QFileInfo(folder.filePath(QStringLiteral("README"))).isFile());
+        sendKey(left()->currentView(), Qt::Key_F7, Qt::ShiftModifier);
+        editor = newFileEditor(QStringLiteral("a taken name"), text, base);
+        if (!editor)
+            return;
+        editor->selectAll();
+        type(editor, QStringLiteral("звіт.md"));
+        sendKey(editor, Qt::Key_Return);
+        wait(200);
+        check(QStringLiteral("a typed taken name: the editor stays, with the reason"),
+              left()->renameEditor() == editor && editor->error() == FileActionTexts::alreadyExists(QStringLiteral("звіт.md")),
+              editor->error());
+        shoot(QStringLiteral("4-taken"));
+        sendKey(editor, Qt::Key_Escape);
         wait(300);
-        shootWindow(QStringLiteral("menu-new-file"), menu->menu());
-        menu->menu()->close();
-        wait(100);
-        shootOpenSubmenu(menu->menu());
-        const QList<QAction *> kinds = menu->menu()->actions();
-        const char *names[] = {"Новий текстовий файл (3).txt", "Новий файл.md", "Новий файл"};
-        check(QStringLiteral("the menu: three kinds"), kinds.size() == 3);
-        for (qsizetype i = 0; i < std::min<qsizetype>(kinds.size(), 3); ++i) {
-            const QString expected = QString::fromUtf8(names[i]);
-            kinds.at(i)->trigger();
-            editor = newFileEditor(QStringLiteral("menu: ") + expected, expected,
-                                   core::splitFileName(expected, false).base);
-            if (i == 2)
-                shoot(QStringLiteral("6-other-file"));
+
+        // The menu: one command with its key, and "Change extension" next to "Rename".
+        shootMenu(QStringLiteral("menu"));
+        const QAction *menu = menuItem(QCoreApplication::translate("duo::app::MainWindow", "New file"));
+        check(QStringLiteral("the menu: “New file” with Shift+F7, no submenu"),
+              menu && !menu->menu() && menu->text().endsWith(fileShortcutText(FileAction::NewFile)));
+        const QAction *extension = menuItem(QCoreApplication::translate("duo::app::MainWindow", "Change extension"));
+        check(QStringLiteral("the menu: “Change extension” with Shift+F2"),
+              extension && extension->text().endsWith(fileShortcutText(FileAction::ChangeExtension)));
+        if (menu) {
+            const_cast<QAction *>(menu)->trigger();
+            editor = newFileEditor(QStringLiteral("menu: the editor"), text, base);
             if (editor)
                 sendKey(editor, Qt::Key_Escape);
             wait(300);
@@ -2131,14 +2161,58 @@ private:
         // The icons.
         sendClick(left()->viewModeButton());
         wait(400);
-        sendKey(left()->currentView(), Qt::Key_F4, Qt::ShiftModifier);
-        const QString fourth = QStringLiteral("Новий текстовий файл (4).txt");
-        editor = newFileEditor(QStringLiteral("icons: ") + fourth, fourth, fourth.chopped(4));
-        shoot(QStringLiteral("7-icons"));
+        sendKey(left()->currentView(), Qt::Key_F7, Qt::ShiftModifier);
+        editor = newFileEditor(QStringLiteral("icons: the placeholder row"), text, base);
+        shoot(QStringLiteral("5-icons"));
         if (editor)
             sendKey(editor, Qt::Key_Escape);
         sendClick(left()->viewModeButton());
         wait(400);
+
+        changeExtensionScenes();
+    }
+
+    // Task 034: Shift+F2 and the slow click on the extension.
+    void changeExtensionScenes()
+    {
+        const QString folder = path("n/Документи");
+        showIn(folder, QStringLiteral("нотатки.txt"));
+        sendKey(left()->currentView(), Qt::Key_F2, Qt::ShiftModifier);
+        waitFor([this] { return left()->renameEditor() != nullptr; });
+        RenameEditor *editor = left()->renameEditor();
+        check(QStringLiteral("Shift+F2: the extension selected"),
+              editor && editor->text() == QStringLiteral("нотатки.txt") && editor->selectedText() == QStringLiteral("txt"),
+              editor ? editor->selectedText() : QString());
+        if (!editor)
+            return;
+        shoot(QStringLiteral("6-change-extension"));
+        type(editor, QStringLiteral("md"));
+        sendKey(editor, Qt::Key_Return);
+        waitFor([this] { return currentName() == QStringLiteral("нотатки.md"); });
+        check(QStringLiteral("Shift+F2, “md”, Enter: “нотатки.md”"), QFile::exists(folder + QStringLiteral("/нотатки.md")));
+        expectText(QStringLiteral("renamed"), "Перейменовано «нотатки.txt» на «нотатки.md»");
+        if (!m_window.isActiveWindow()) {
+            log(QStringLiteral("SKIP the slow click on the extension: another program is in front"));
+            return;
+        }
+        showIn(folder, QStringLiteral("нотатки.md")); // the keyboard in the list, as for the slow click on the name
+        wait(QApplication::doubleClickInterval() + 100);
+        const QRect ext = left()->listView()->extTextRect(left()->listView()->currentIndex());
+        check(QStringLiteral("the “Ext” column shows “md”"), !ext.isEmpty());
+        if (ext.isEmpty())
+            return;
+        sendClick(left()->listView()->viewport(), ext.center());
+        wait(QApplication::doubleClickInterval() + 200);
+        editor = left()->renameEditor();
+        check(QStringLiteral("slow click on the extension: “md” selected"),
+              editor && editor->selectedText() == QStringLiteral("md"),
+              editor ? editor->selectedText()
+                     : QStringLiteral("no editor; the list has the keyboard: %1, selected: %2")
+                           .arg(left()->listView()->hasFocus() ? QStringLiteral("yes") : QStringLiteral("no"),
+                                left()->selectedNames().join(QLatin1Char(','))));
+        if (editor)
+            sendKey(editor, Qt::Key_Escape);
+        wait(200);
     }
 
     void openScenes()

@@ -29,7 +29,7 @@ FORMATETC formatOf(UINT format)
 // Qt hands the data object of Windows to the converters of mime types and to nobody else. This one
 // - gives CF_HDROP as it is;
 // - writes m_hint into the data object when it is asked whether it has kHintMime.
-class SystemDrop : public QWindowsMimeConverter
+class DropConverter : public QWindowsMimeConverter
 {
 public:
     bool setHint(const QMimeData &data, const DROPDESCRIPTION &hint)
@@ -90,7 +90,7 @@ private:
     DROPDESCRIPTION m_hint = {DROPIMAGE_INVALID, L"", L""};
 };
 
-SystemDrop *systemDrop = nullptr;
+DropConverter *systemDrop = nullptr;
 
 void put(wchar_t (&to)[MAX_PATH], const QString &text)
 {
@@ -101,10 +101,15 @@ void put(wchar_t (&to)[MAX_PATH], const QString &text)
 
 } // namespace
 
-void installSystemDrop()
+SystemDrop::SystemDrop()
 {
-    static SystemDrop drop; // known to Qt from here on
-    systemDrop = &drop;
+    systemDrop = new DropConverter; // known to Qt from here on
+}
+
+SystemDrop::~SystemDrop()
+{
+    delete systemDrop; // leaves Qt's list of converters while Qt is still there
+    systemDrop = nullptr;
 }
 
 bool showSystemDropHint(const QMimeData &data, core::DropEffect effect, const QString &folder)

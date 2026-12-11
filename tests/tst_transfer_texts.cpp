@@ -1577,13 +1577,57 @@ private slots:
 
     // --- New file and open (task 027)
 
+    // The question before DUO closes while tasks work or wait (task 034).
+    void stillRunning()
+    {
+        constexpr qint64 kGB = 1024LL * 1024 * 1024;
+        TransferTaskInfo copy = newTask(TransferKind::Copy, QStringLiteral("C:/Відео/x"), QStringLiteral("D:/Архів"));
+        copy.doneBytes = 3 * kGB;
+        copy.totalBytes = 12 * kGB;
+        TransferTaskInfo waiting = newTask(TransferKind::Move, QStringLiteral("C:/Фото/y"), QStringLiteral("D:/Архів"));
+        waiting.state = TransferState::Queued;
+        TransferTaskInfo done = copy;
+        done.state = TransferState::Done;
+        use("en");
+        QCOMPARE(TransferTexts::stillRunning({copy, done}),
+                 QStringLiteral("Copying is still running: %1 of %2").arg(TransferTexts::size(3 * kGB), TransferTexts::size(12 * kGB)));
+        QCOMPARE(TransferTexts::stillRunning({waiting}), QStringLiteral("Moving is still running"));
+        QCOMPARE(TransferTexts::stillRunning({copy, waiting}),
+                 QStringLiteral("2 tasks are still running: %1 of %2").arg(TransferTexts::size(3 * kGB), TransferTexts::size(12 * kGB)));
+        QCOMPARE(TransferTexts::stillRunning({done}), QString());
+        QCOMPARE(TransferTexts::stopAndClose(), QStringLiteral("Stop and close"));
+        QCOMPARE(TransferTexts::doNotClose(), QStringLiteral("Don't close"));
+        use("uk");
+        QCOMPARE(TransferTexts::stillRunning({copy}),
+                 QStringLiteral("Копіювання ще триває: %1 з %2").arg(TransferTexts::size(3 * kGB), TransferTexts::size(12 * kGB)));
+        QCOMPARE(TransferTexts::stillRunning({copy, waiting}).section(QLatin1Char(':'), 0, 0),
+                 QStringLiteral("Ще тривають 2 завдання"));
+        TransferTaskInfo third = waiting;
+        QList<TransferTaskInfo> five{copy, waiting, third, third, third};
+        QCOMPARE(TransferTexts::stillRunning(five).section(QLatin1Char(':'), 0, 0), QStringLiteral("Ще тривають 5 завдань"));
+        QCOMPARE(TransferTexts::stopAndClose(), QStringLiteral("Зупинити й закрити"));
+        QCOMPARE(TransferTexts::doNotClose(), QStringLiteral("Не закривати"));
+    }
+
     void newFile()
     {
         use("uk");
-        QCOMPARE(FileActionTexts::newItemName(FileAction::NewTextFile), QStringLiteral("Новий текстовий файл.txt"));
-        QCOMPARE(FileActionTexts::newItemName(FileAction::NewMarkdownFile), QStringLiteral("Новий файл.md"));
-        QCOMPARE(FileActionTexts::newItemName(FileAction::NewOtherFile), QStringLiteral("Новий файл"));
+        QCOMPARE(FileActionTexts::newItemName(FileAction::NewFile), QStringLiteral("Новий файл.txt"));
         QCOMPARE(FileActionTexts::created(QStringLiteral("a%1.txt"), false), QStringLiteral("Створено файл «a%1.txt»"));
+        // Task 034.
+        QCOMPARE(FileActionTexts::createdHidden(QStringLiteral(".gitignore")),
+                 QStringLiteral("Створено файл «.gitignore»: він прихований"));
+        QCOMPARE(FileActionTexts::alreadyExists(QStringLiteral("report.md")),
+                 QStringLiteral("«report.md» уже є в цій папці"));
+        QCOMPARE(FileActionTexts::notCreated(QStringLiteral("немає доступу до «Фото»"), false),
+                 QStringLiteral("Не вдалося створити файл: немає доступу до «Фото»"));
+        use("en");
+        QCOMPARE(FileActionTexts::newItemName(FileAction::NewFile), QStringLiteral("New file.txt"));
+        QCOMPARE(FileActionTexts::createdHidden(QStringLiteral(".gitignore")),
+                 QStringLiteral("Created the file “.gitignore”: it is hidden"));
+        QCOMPARE(FileActionTexts::alreadyExists(QStringLiteral("report.md")),
+                 QStringLiteral("“report.md” already exists in this folder"));
+        use("uk");
         QCOMPARE(TransferTexts::stepName(stepOf(ActionKind::NewFile, 1, QStringLiteral("a.txt"))),
                  QStringLiteral("створити файл «a.txt»"));
     }

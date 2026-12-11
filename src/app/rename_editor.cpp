@@ -28,7 +28,7 @@ constexpr int kMinimumWidth = 120;
 } // namespace
 
 RenameEditor::RenameEditor(QAbstractItemView *view, const QModelIndex &index, const QString &name,
-                           bool isFolder, bool centred, NameRect nameRect, Check check)
+                           bool isFolder, bool centred, NameRect nameRect, Check check, Select select)
     : QLineEdit(view->viewport())
     , m_view(view)
     , m_index(index)
@@ -37,6 +37,25 @@ RenameEditor::RenameEditor(QAbstractItemView *view, const QModelIndex &index, co
     , m_nameRect(std::move(nameRect))
     , m_check(std::move(check))
 {
+    setUp(name, isFolder, select);
+}
+
+RenameEditor::RenameEditor(QAbstractItemView *view, QWidget *row, const QString &name, NameRect nameRect,
+                           Check check)
+    : QLineEdit(row)
+    , m_view(view)
+    , m_row(row)
+    , m_name(name)
+    , m_centred(false)
+    , m_nameRect(std::move(nameRect))
+    , m_check(std::move(check))
+{
+    setUp(name, false, Select::Base);
+}
+
+void RenameEditor::setUp(const QString &name, bool isFolder, Select select)
+{
+    QAbstractItemView *view = m_view;
     setObjectName(QStringLiteral("renameEditor"));
     setFrame(false); // our own thin one: the style's needs more height than a row has
     setAutoFillBackground(true);
@@ -44,7 +63,8 @@ RenameEditor::RenameEditor(QAbstractItemView *view, const QModelIndex &index, co
     setFont(view->font());
     setText(name);
 
-    m_error = new QLabel(view->viewport());
+    // In the placeholder row, over the rows below it: a child of the view, not of the row.
+    m_error = new QLabel(m_row ? static_cast<QWidget *>(view) : view->viewport());
     m_error->setObjectName(QStringLiteral("renameError"));
     m_error->setAutoFillBackground(true);
     m_error->setBackgroundRole(QPalette::Base);
@@ -77,8 +97,18 @@ RenameEditor::RenameEditor(QAbstractItemView *view, const QModelIndex &index, co
     show();
     raise();
     setFocus(Qt::OtherFocusReason);
-    // The name without its extension; the whole name of a folder.
-    setSelection(0, static_cast<int>(core::splitFileName(name, isFolder).base.size()));
+    const core::SplitName split = core::splitFileName(name, isFolder);
+    if (select == Select::Extension && !split.ext.isEmpty()) {
+        // As the "Ext" column: the part after the last dot ("archive.tar.gz": "gz").
+        const int start = static_cast<int>(name.size() - split.ext.size());
+        setSelection(start, static_cast<int>(split.ext.size()));
+    } else if (select == Select::Extension && !isFolder) {
+        deselect();
+        setCursorPosition(static_cast<int>(name.size()));
+    } else {
+        // The name without its extension; the whole name of a folder.
+        setSelection(0, static_cast<int>(split.base.size()));
+    }
 }
 
 QString RenameEditor::error() const
@@ -106,11 +136,11 @@ void RenameEditor::place()
 {
     if (m_finished)
         return;
-    if (!m_view || !m_index.isValid()) {
+    if (!m_view || (m_row ? m_row.isNull() : !m_index.isValid())) {
         finish();
         return;
     }
-    const QRect area = m_view->viewport()->rect();
+    const QRect area = m_row ? m_row->rect() : m_view->viewport()->rect();
     const QRect name = m_nameRect(m_index);
     const QFontMetrics metrics = fontMetrics();
     // Where the style and QLineEdit start the text: over the first letter of the drawn name.
@@ -135,6 +165,14 @@ void RenameEditor::place()
         m_error->setWordWrap(true);
         size = QSize(area.width(), m_error->heightForWidth(area.width()));
     }
+    if (m_row) { // under the placeholder row, over the rows
+        const QRect under = m_view->rect();
+        const QPoint at = m_row->mapTo(m_view.data(), QPoint(x, this->height()));
+        const int left = std::clamp(at.x(), 0, std::max(0, under.width() - size.width()));
+        m_error->setGeometry(QRect(QPoint(left, at.y()), size));
+        m_error->raise();
+        return;
+    }
     const int left = std::clamp(x, 0, std::max(0, area.width() - size.width()));
     const bool below = y() + this->height() + size.height() <= area.height();
     m_error->setGeometry(QRect(QPoint(left, below ? y() + this->height() : y() - size.height()), size));
@@ -153,6 +191,7 @@ void RenameEditor::finish()
         m_view->setFocus(Qt::OtherFocusReason);
     hide();
     deleteLater();
+    emit finished();
 }
 
 void RenameEditor::leave()
@@ -165,7 +204,7 @@ bool RenameEditor::eventFilter(QObject *watched, QEvent *event)
 {
     if (m_finished)
         return false;
-    if (event->type() == QEvent::Resize && m_view && watched == m_view->viewport()) {
+    if (event->type() == QEvent::Resize && m_view && (watched == m_view->viewport() || (m_row && watched == m_row))) {
         QMetaObject::invokeMethod(this, &RenameEditor::place, Qt::QueuedConnection);
     } else if (event->type() == QEvent::MouseButtonPress && watched != this && watched != m_error
                && watched->isWidgetType() && static_cast<QWidget *>(watched)->window() == window()) {

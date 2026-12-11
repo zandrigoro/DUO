@@ -16,6 +16,7 @@ enum class NameProblem {
     EndsWithDotOrSpace, // Windows would drop it silently
     TooLong,       // more than 255 characters; on Linux more than 255 bytes of UTF-8
     Taken,         // another object in the folder has it
+    PathSeparator, // "/" or "\\" in the name of a new file: no folders are made from there (task 034)
 };
 
 struct NameCheck

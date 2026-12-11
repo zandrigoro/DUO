@@ -42,6 +42,7 @@
 #include "pane_drop.h"
 #include "popup_replay.h"
 #include "refresh_button.h"
+#include "list_icons.h"
 #include "rename_editor.h"
 #include "segment_bar.h"
 #include "selection_texts.h"
@@ -372,7 +373,7 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
         m_slowClick = QPersistentModelIndex();
         if (index.isValid() && currentView()->hasFocus() && currentView()->currentIndex().row() == index.row()
             && !QApplication::activePopupWidget())
-            startRenameAt(index);
+            startRenameAt(index, m_slowClickSelect);
     });
 
     constexpr int kStatusPauseMs = 100;
@@ -487,13 +488,14 @@ void PaneWidget::finishRename()
         editor->leave();
 }
 
-void PaneWidget::startRename()
+void PaneWidget::startRename(RenameEditor::Select select)
 {
+    // Several selected: the item under the cursor only (batch rename is a later feature).
     if (!shownFolder().isEmpty() && currentView()->currentIndex().isValid())
-        startRenameAt(currentView()->currentIndex());
+        startRenameAt(currentView()->currentIndex(), select);
 }
 
-void PaneWidget::startRenameAt(const QModelIndex &index)
+void PaneWidget::startRenameAt(const QModelIndex &index, RenameEditor::Select select)
 {
     finishRename();
     m_slowClickTimer.stop();
@@ -516,8 +518,10 @@ void PaneWidget::startRenameAt(const QModelIndex &index)
         },
         [this, path](const QString &text) {
             return FileActionTexts::nameProblem(m_actions.checkName(path, text));
-        });
-    m_renameEditor->setAccessibleName(fileActionName(FileAction::Rename));
+        },
+        select);
+    m_renameEditor->setAccessibleName(
+        fileActionName(select == RenameEditor::Select::Extension ? FileAction::ChangeExtension : FileAction::Rename));
     connect(m_renameEditor, &RenameEditor::submitted, this, [this](const QString &text) { renameTo(text, false); });
     connect(m_renameEditor, &RenameEditor::left, this, [this](const QString &text) { renameTo(text, true); });
 }
@@ -592,14 +596,17 @@ void PaneWidget::closeCopyName()
 void PaneWidget::createItem(FileAction action)
 {
     const bool isFolder = action == FileAction::NewFolder;
+    if (!isFolder) {
+        startNewFile();
+        return;
+    }
     const QString folder = shownFolder();
     if (folder.isEmpty()) {
         emit notice(FileActionTexts::notCreated(FileActionTexts::noFolderReason(m_list.status()), isFolder), true);
         return;
     }
     const QString base = FileActionTexts::newItemName(action);
-    const core::FileActionResult result =
-        isFolder ? m_actions.createFolder(folder, base) : m_actions.createFile(folder, base);
+    const core::FileActionResult result = m_actions.createFolder(folder, base);
     if (!result.ok) {
         emit notice(FileActionTexts::notCreated(FileActionTexts::createReason(folder, result), isFolder), true);
         return;
@@ -609,6 +616,84 @@ void PaneWidget::createItem(FileAction action)
     m_newItem = QDir(folder).filePath(name);
     emit notice(FileActionTexts::created(name, isFolder), false);
     selectNamesWhenShown({name});
+}
+
+void PaneWidget::startNewFile()
+{
+    finishRename();
+    m_slowClickTimer.stop();
+    const QString folder = shownFolder();
+    if (folder.isEmpty()) {
+        emit notice(FileActionTexts::notCreated(FileActionTexts::noFolderReason(m_list.status()), false), true);
+        return;
+    }
+    m_renameFolder = folder;
+    m_newFileName = FileActionTexts::newItemName(FileAction::NewFile);
+    const bool icons = currentView() == m_iconView;
+    QWidget *row = nullptr;
+    QRect name;
+    if (icons) {
+        const int height = m_iconView->fontMetrics().height() + 8;
+        row = m_iconView->showPlaceholderRow(height);
+        name = QRect(28, 0, std::max(1, row->width() - 32), height);
+    } else {
+        const int height = m_listView->oneRowHeight();
+        row = m_listView->showPlaceholderRow(height);
+        name = m_listView->placeholderNameRect(height);
+    }
+    auto *icon = new QLabel(row);
+    icon->setPixmap(listIcons().file.pixmap(16, 16));
+    icon->setGeometry(std::max(0, name.left() - 22), (name.height() - 16) / 2, 16, 16);
+    icon->show();
+    m_renameEditor = new RenameEditor(
+        currentView(), row, m_newFileName,
+        [this, icons](const QModelIndex &) {
+            if (icons) {
+                const int height = m_iconView->placeholderRow()->height();
+                return QRect(28, 0, std::max(1, m_iconView->placeholderRow()->width() - 32), height);
+            }
+            return m_listView->placeholderNameRect(m_listView->placeholderRow()->height());
+        },
+        [this, folder](const QString &text) {
+            const core::NameCheck check = m_actions.checkNewFileName(folder, text);
+            return check.problem == core::NameProblem::Taken ? FileActionTexts::alreadyExists(text)
+                                                             : FileActionTexts::nameProblem(check);
+        });
+    m_renameEditor->setAccessibleName(fileActionName(FileAction::NewFile));
+    connect(m_renameEditor, &RenameEditor::submitted, this, &PaneWidget::createNamedFile);
+    // Only Enter creates the file: leaving the editor is as Escape.
+    connect(m_renameEditor, &RenameEditor::left, m_renameEditor, &RenameEditor::finish);
+    connect(m_renameEditor, &RenameEditor::finished, this, [this, icons] {
+        if (icons)
+            m_iconView->hidePlaceholderRow();
+        else
+            m_listView->hidePlaceholderRow();
+    });
+}
+
+void PaneWidget::createNamedFile(const QString &name)
+{
+    RenameEditor *editor = renameEditor();
+    if (!editor)
+        return;
+    const QString folder = m_renameFolder;
+    // The first name untouched: "New file (2).txt" when it is taken; a typed one is never changed.
+    const core::FileActionResult result = m_actions.createFile(folder, name, name == m_newFileName);
+    if (!result.ok && !result.check.ok()) {
+        editor->showError(result.check.problem == core::NameProblem::Taken ? FileActionTexts::alreadyExists(name)
+                                                                           : FileActionTexts::nameProblem(result.check));
+        return;
+    }
+    editor->finish();
+    currentView()->setFocus();
+    if (!result.ok) {
+        emit notice(FileActionTexts::notCreated(FileActionTexts::createReason(folder, result), false), true);
+        return;
+    }
+    const QString made = QFileInfo(result.path).fileName();
+    const bool hidden = QFileInfo(result.path).isHidden() && !m_list.model()->showHidden();
+    emit notice(hidden ? FileActionTexts::createdHidden(made) : FileActionTexts::created(made, false), false);
+    selectNamesWhenShown({made});
 }
 
 // A slow second click on the name of the selected item starts the rename: the item was the
@@ -643,7 +728,11 @@ void PaneWidget::followSlowClick(QObject *watched, QEvent *event)
         || !m_listFocusClock.isValid() || m_listFocusClock.elapsed() < QApplication::doubleClickInterval())
         return;
     const QRect name = view == m_iconView ? m_iconView->nameTextRect(index) : m_listView->nameTextRect(index);
-    if (!name.contains(position))
+    if (name.contains(position))
+        m_slowClickSelect = RenameEditor::Select::Base;
+    else if (view == m_listView && m_listView->extTextRect(index).contains(position))
+        m_slowClickSelect = RenameEditor::Select::Extension; // on the extension in the "Ext" column
+    else
         return;
     m_slowClick = index;
     m_slowClickPosition = position;

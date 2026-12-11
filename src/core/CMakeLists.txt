@@ -145,6 +145,8 @@ add_library(duo_core STATIC
     include/duo/core/platform/app_data_folder.h
     include/duo/core/platform/transfer_file_system.h
     include/duo/core/platform/shortcut_file.h
+    include/duo/core/platform/file_templates.h
+    platform/folder_file_templates.cpp
     platform/transfer_os.h
     platform/local_transfer_file_system.cpp
     platform/platform_os.cpp
@@ -168,6 +170,7 @@ if(WIN32)
         platform/windows/windows_path.h
         platform/windows/windows_folder_watcher.cpp
         platform/windows/windows_shortcut_file.cpp
+        platform/windows/windows_file_templates.cpp
         platform/windows/windows_transfer_os.cpp)
 else()
     target_sources(duo_core PRIVATE
@@ -181,11 +184,13 @@ else()
     if(APPLE)
         target_sources(duo_core PRIVATE
             platform/macos_copy_file.cpp
-            platform/macos_default_app_launcher.cpp)
+            platform/macos_default_app_launcher.cpp
+            platform/macos_file_templates.cpp)
     else()
         target_sources(duo_core PRIVATE
             platform/linux_copy_file.cpp
-            platform/linux_default_app_launcher.cpp)
+            platform/linux_default_app_launcher.cpp
+            platform/linux_file_templates.cpp)
     endif()
 endif()
 
@@ -194,5 +199,5 @@ target_link_libraries(duo_core
     PUBLIC Qt6::Core
     PRIVATE duo_warnings)
 if(WIN32)
-    target_link_libraries(duo_core PRIVATE shell32 ole32)
+    target_link_libraries(duo_core PRIVATE shell32 ole32 advapi32)
 endif()

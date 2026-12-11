@@ -12,8 +12,17 @@ namespace duo::app {
 // pass on (task 031). One implementation per system, chosen by CMake; it is here and not in Core's
 // Platform layer because Qt gives the system's data object only through a class of Qt Gui.
 
-// Call once, after the QApplication. Windows: core::platform::kWindowsFileList can be read from then on.
-void installSystemDrop();
+// One, made after the QApplication and gone before it: Qt must still be there when the converter of
+// Windows leaves it (task 034: a static one crashed DUO at exit). Windows: core::platform::kWindowsFileList
+// can be read while it lives.
+class SystemDrop
+{
+public:
+    SystemDrop();
+    ~SystemDrop();
+    SystemDrop(const SystemDrop &) = delete;
+    SystemDrop &operator=(const SystemDrop &) = delete;
+};
 
 // The hint of the system at the mouse (Windows: "→ Move to Photos", drawn by the program the files
 // come from). `effect` None takes it away. False: this drag has none, DUO shows its own.

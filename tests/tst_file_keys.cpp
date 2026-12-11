@@ -48,12 +48,19 @@ private slots:
         QCOMPARE(fileActionFor(press(Qt::Key_F2, Qt::NoModifier)), FileAction::Rename);
         QCOMPARE(fileActionFor(press(Qt::Key_F7, Qt::NoModifier)), FileAction::NewFolder);
         QCOMPARE(fileActionFor(press(Qt::Key_N, ctrlShift, kN)), FileAction::NewFolder);
-        QCOMPARE(fileActionFor(press(Qt::Key_F4, Qt::ShiftModifier)), FileAction::NewTextFile);
+        // Task 034: Shift+F7 (shown in the Menu) and Shift+F4 make a new file; Shift+F2 changes the extension.
+        QCOMPARE(fileActionFor(press(Qt::Key_F7, Qt::ShiftModifier)), FileAction::NewFile);
+        QCOMPARE(fileActionFor(press(Qt::Key_F4, Qt::ShiftModifier)), FileAction::NewFile);
+        QCOMPARE(fileActionFor(press(Qt::Key_F2, Qt::ShiftModifier)), FileAction::ChangeExtension);
         QCOMPARE(fileShortcutText(FileAction::NewFolder), QKeySequence(Qt::Key_F7).toString(QKeySequence::NativeText));
-        QVERIFY(fileShortcutText(FileAction::NewMarkdownFile).isEmpty());
+        QCOMPARE(fileShortcutText(FileAction::NewFile),
+                 QKeySequence(Qt::ShiftModifier | Qt::Key_F7).toString(QKeySequence::NativeText));
+        QCOMPARE(fileShortcutText(FileAction::ChangeExtension),
+                 QKeySequence(Qt::ShiftModifier | Qt::Key_F2).toString(QKeySequence::NativeText));
         // Other modifiers are other commands.
         QVERIFY(!fileActionFor(press(Qt::Key_Delete, Qt::ControlModifier)));
-        QVERIFY(!fileActionFor(press(Qt::Key_F2, Qt::ShiftModifier)));
+        QVERIFY(!fileActionFor(press(Qt::Key_F2, Qt::ControlModifier)));
+        QVERIFY(!fileActionFor(press(Qt::Key_F7, Qt::ControlModifier)));
         QVERIFY(!fileActionFor(press(Qt::Key_F4, Qt::NoModifier)));
         QVERIFY(!fileActionFor(press(Qt::Key_F4, Qt::AltModifier)));
         QVERIFY(!fileActionFor(press(Qt::Key_N, Qt::ControlModifier, kN)));
@@ -166,8 +173,7 @@ private slots:
     void catalog()
     {
         for (const FileAction action : {FileAction::Delete, FileAction::DeleteForGood, FileAction::Rename,
-                                        FileAction::NewFolder, FileAction::NewTextFile,
-                                        FileAction::NewMarkdownFile, FileAction::NewOtherFile})
+                                        FileAction::ChangeExtension, FileAction::NewFolder, FileAction::NewFile})
             QVERIFY(!fileActionName(action).isEmpty());
         for (const FileKeyBinding &binding : fileKeyBindings()) {
             const QKeyEvent event = press(binding.key, binding.modifiers, binding.physical);

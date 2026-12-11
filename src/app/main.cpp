@@ -26,6 +26,7 @@
 #include "list_probe.h"
 #include "main_window.h"
 #include "qt_clipboard.h"
+#include "quit_probe.h"
 #include "resize_probe.h"
 #include "start_workspace.h"
 #include "startup_probe.h"
@@ -100,6 +101,8 @@ int main(int argc, char* argv[])
     if (!transferFiles)
         transferFiles = duo::app::bulkProbeFileSystem();
     if (!transferFiles)
+        transferFiles = duo::app::quitProbeFileSystem();
+    if (!transferFiles)
         transferFiles = std::make_shared<duo::core::platform::LocalTransferFileSystem>();
     duo::core::TransferQueue transfers(transferFiles);
     // Delete, rename, new folder (task 022).
@@ -109,14 +112,17 @@ int main(int argc, char* argv[])
     fileActions.setAsks(loaded.state.askDeleteWithoutTrash, loaded.state.askDeleteForGood);
     // Copy, cut and paste of files (task 026).
     duo::app::QtClipboard systemClipboard;
-    duo::core::SystemClipboard *probeClipboard = duo::app::bulkProbeClipboard();
+    // A probe's own clipboard lives here, so it is gone before the QApplication (task 034).
+    std::unique_ptr<duo::core::SystemClipboard> probeClipboard = duo::app::bulkProbeClipboard();
+    if (!probeClipboard)
+        probeClipboard = duo::app::quitProbeClipboard();
     duo::core::FileClipboard fileClipboard(probeClipboard ? *probeClipboard : systemClipboard, transfers);
     fileClipboard.addPane(&leftList);
     fileClipboard.addPane(&rightList);
     QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, &fileClipboard,
                      &duo::core::FileClipboard::followClipboard);
     // Files dragged over the panes (task 031).
-    duo::app::installSystemDrop();
+    const duo::app::SystemDrop systemDrop;
     duo::core::FileDrag fileDrag(transferFiles, transfers);
     // Files open in the programs of the system (task 027).
     std::shared_ptr<duo::core::platform::DefaultAppLauncher> launcher = duo::app::transferProbeLauncher();
@@ -167,6 +173,14 @@ int main(int argc, char* argv[])
         stateStore.flush();
         historyStore.flush();
     });
+    // Every way out, also the end of the session (Windows: WM_ENDSESSION, after which the system ends
+    // DUO without waiting; task 034): the state is written first, then the transfers stop as Cancel
+    // does, so nothing half-written is left under a final name. Nothing is torn down before this.
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, &stateStore, [&] {
+        stateStore.flush();
+        historyStore.flush();
+        transfers.cancelAllAndWait();
+    });
     duo::app::runAfterFirstPaint(window, [&historyStore] { historyStore.startLoading(); });
 
     duo::app::installStartupProbe(window);
@@ -176,6 +190,7 @@ int main(int argc, char* argv[])
     duo::app::installResizeProbe(window);
     duo::app::installTransferProbe(window, transfers, layoutState);
     duo::app::installBulkProbe(window, transfers, leftList);
+    duo::app::installQuitProbe(window, transfers, layoutState);
     duo::app::installTreeProbe(window, layoutState, leftTree);
     duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree,
                                 journal);
