@@ -52,12 +52,16 @@ struct CopyProgress
     bool cancelled = false;
 };
 
-DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER transferred, LARGE_INTEGER,
-                            LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, LPVOID data)
+// Only the data stream counts: CopyFileEx also copies the streams beside it (the "Zone.Identifier" of every download,
+// what editors add) and counts them in its totals, which then exceed the file's size and look like a change.
+DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER streamTransferred,
+                            DWORD stream, DWORD, HANDLE, HANDLE, LPVOID data)
 {
     auto *progress = static_cast<CopyProgress *>(data);
     progress->created = true; // the first call comes when the target is there
-    const qint64 now = transferred.QuadPart;
+    if (stream != 1)
+        return PROGRESS_CONTINUE;
+    const qint64 now = streamTransferred.QuadPart;
     const qint64 delta = now - progress->reported;
     if (delta <= 0)
         return PROGRESS_CONTINUE;

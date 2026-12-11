@@ -61,7 +61,7 @@ QString PaneNavigator::folderPathOfRow(int row) const
     const QString folder = currentFolder();
     if (!item.isFolder || folder.isEmpty())
         return {};
-    return joinPath(folder, item.name);
+    return joinPath(folder, item.relativePath());
 }
 
 bool PaneNavigator::openItem(int row)
@@ -79,7 +79,7 @@ ItemsToOpen PaneNavigator::fileOfRow(int row) const
     const FileListModel *model = m_list.model();
     const QString folder = currentFolder();
     if (row >= 0 && row < model->rowCount() && !folder.isEmpty() && !model->itemAt(row).isFolder)
-        items.files << joinPath(folder, model->itemAt(row).name);
+        items.files << joinPath(folder, model->itemAt(row).relativePath());
     return items;
 }
 

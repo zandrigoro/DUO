@@ -2,12 +2,16 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QLocale>
 #include <algorithm>
+#include <climits>
 #include <functional>
 #include <initializer_list>
 #include <QApplication>
 #include <QDrag>
+#include <QCheckBox>
 #include <QHBoxLayout>
+#include <QLineEdit>
 #include <QItemSelection>
 #include <QKeyEvent>
 #include <QMenu>
@@ -44,6 +48,7 @@
 #include "refresh_button.h"
 #include "list_icons.h"
 #include "rename_editor.h"
+#include "search_row.h"
 #include "segment_bar.h"
 #include "selection_texts.h"
 #include "tab_bar.h"
@@ -225,7 +230,44 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     m_historyButton->setAccessibleName(tr("History"));
     m_historyButton->setFixedHeight(m_address->sizeHint().height());
     navigationRow->addWidget(m_historyButton);
+    // The lens at the right end: shows and hides the search row (task 035).
+    m_searchButton = new SearchButton(this);
+    m_searchButton->setFixedHeight(m_address->sizeHint().height());
+    navigationRow->addWidget(m_searchButton);
     layout->addLayout(navigationRow);
+    connect(m_searchButton, &QToolButton::clicked, this, [this] {
+        m_state.setActivePane(m_side);
+        if (m_list.searchRowShown()) {
+            m_list.setSearchRowShown(false); // and the text is cleared
+            currentView()->setFocus();
+        } else {
+            showSearch();
+        }
+    });
+
+    // The search row: the field and the "in subfolders" tick (task 035).
+    m_searchRow = new SearchRow(this);
+    m_searchRow->hide();
+    layout->addWidget(m_searchRow);
+    m_searchRow->field()->installEventFilter(this);
+    connect(m_searchRow, &SearchRow::textEdited, this, [this](const QString &text) {
+        m_state.setActivePane(m_side);
+        m_list.setSearchText(text);
+    });
+    connect(m_searchRow, &SearchRow::subfoldersToggled, this, [this](bool on) {
+        m_state.setActivePane(m_side);
+        m_list.setSearchInSubfolders(on);
+    });
+    connect(m_searchRow, &SearchRow::leaveRequested, this, [this] { currentView()->setFocus(); });
+    connect(m_searchRow, &SearchRow::enterRequested, this, [this] {
+        core::FileListModel *model = m_list.model();
+        if (model->rowCount() > 0) {
+            model->selectRow(0, core::FileListModel::SelectMode::Only);
+            currentView()->setCurrentIndex(model->index(0, 0));
+            currentView()->scrollTo(model->index(0, 0));
+        }
+        currentView()->setFocus();
+    });
     connect(m_historyButton, &QToolButton::pressed, this, &PaneWidget::showHistory);
     connect(m_address, &QLineEdit::textEdited, this, &PaneWidget::updateTypingList);
     const auto onButton = [this](NavigationAction action) {
@@ -320,6 +362,8 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     // the refresh and view mode buttons at the right edge (never hidden).
     auto *statusRow = new QHBoxLayout;
     statusRow->setSpacing(2);
+    m_spinner = new Spinner(this);
+    statusRow->addWidget(m_spinner);
     m_status = addPart(statusRow, 1);
     m_refreshButton = new RefreshButton(this);
     statusRow->addWidget(m_refreshButton);
@@ -352,6 +396,11 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     for (QAbstractItemView *view : {static_cast<QAbstractItemView *>(m_listView),
                                     static_cast<QAbstractItemView *>(m_iconView)}) {
         connect(view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index) {
+            if (index.isValid() && index.column() == static_cast<int>(core::FileListColumn::Folder)
+                && m_list.showsResults()) {
+                openResultFolder(index.row());
+                return;
+            }
             if (index.isValid() && !m_navigator.openItem(index.row()))
                 m_opener.open(m_navigator.fileOfRow(index.row()));
         });
@@ -390,6 +439,7 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
     connect(&m_list, &core::PaneList::viewChanged, this, &PaneWidget::refreshList);
     connect(&m_list, &core::PaneList::canStopChanged, this, &PaneWidget::refreshRefreshButton);
     connect(&m_list, &core::PaneList::vanishedNoticeChanged, this, &PaneWidget::refreshNotice);
+    connect(&m_list, &core::PaneList::searchChanged, this, &PaneWidget::refreshSearch);
     connect(&m_tree, &core::PaneTree::stateChanged, this, &PaneWidget::refreshTree);
     connect(m_treeView, &FolderTreeView::contentWidthChanged, this, [this] {
         if (m_tree.width() == 0)
@@ -445,7 +495,7 @@ void PaneWidget::selectNamesWhenShown(const QStringList &names)
 {
     m_namesToSelect = names;
     m_selectClock.start();
-    m_list.refresh();
+    m_list.refreshAfterChange(); // search results: only looked at again, not searched again
     selectWaitingNames();
 }
 
@@ -503,10 +553,11 @@ void PaneWidget::startRenameAt(const QModelIndex &index, RenameEditor::Select se
     if (folder.isEmpty() || !index.isValid())
         return;
     const QString name = index.data(core::FileListModel::FullNameRole).toString();
-    const QString path = QDir(folder).filePath(name);
+    // A search result may be in a subfolder (task 035).
+    const QString path = QDir(folder).filePath(index.data(core::FileListModel::RelativePathRole).toString());
     m_renamesNewItem = path == m_newItem;
     m_newItem.clear();
-    m_renameFolder = folder;
+    m_renameFolder = QFileInfo(path).absolutePath();
     const bool icons = currentView() == m_iconView;
     QAbstractItemView *view = currentView();
     view->scrollTo(index.siblingAtColumn(icons ? m_iconView->modelColumn() : 0));
@@ -550,7 +601,9 @@ void PaneWidget::renameTo(const QString &name, bool leaving)
     }
     if (!leaving) {
         editor->finish();
-        selectNamesWhenShown({name}); // it may have another place in the list now
+        // It may have another place in the list now. A search result keeps its folder.
+        const QString relative = QDir(shownFolder()).relativeFilePath(QDir(m_renameFolder).filePath(name));
+        selectNamesWhenShown({m_list.showsResults() ? relative : name});
     }
     emit notice(m_renamesNewItem ? FileActionTexts::created(name, QFileInfo(result.path).isDir())
                                  : FileActionTexts::renamed(old, name),
@@ -782,13 +835,106 @@ void PaneWidget::refresh()
     refreshList();
     refreshRefreshButton();
     refreshNotice();
+    refreshSearch();
     update(); // the active border
 }
 
 void PaneWidget::refreshRefreshButton()
 {
-    m_refreshButton->setStopShown(m_list.canStop(),
-                                  navigationShortcutText(NavigationAction::Refresh));
+    const bool searching = m_list.searchState() == core::PaneList::SearchState::Running;
+    m_refreshButton->setStopShown(m_list.canStop(), navigationShortcutText(NavigationAction::Refresh),
+                                  searching);
+    m_spinner->setSpinning(searching);
+}
+
+void PaneWidget::showSearch()
+{
+    m_state.setActivePane(m_side);
+    m_list.setSearchRowShown(true);
+    refreshSearch();
+    m_searchRow->field()->setFocus(Qt::ShortcutFocusReason);
+    m_searchRow->field()->selectAll();
+}
+
+void PaneWidget::refreshSearch()
+{
+    const bool shown = m_list.searchRowShown();
+    m_searchRow->setState(m_list.searchText(), m_list.searchInSubfolders());
+    if (m_searchRow->isVisibleTo(this) != shown) {
+        const bool hadFocus = m_searchRow->isAncestorOf(QApplication::focusWidget());
+        m_searchRow->setVisible(shown);
+        if (hadFocus && !shown)
+            currentView()->setFocus();
+    }
+    m_searchButton->setRowShown(shown, searchShortcutText(SearchAction::ShowSearch));
+    refreshRefreshButton();
+    refreshTabs();
+}
+
+void PaneWidget::openResultFolder(int row)
+{
+    const core::FileListModel *model = m_list.model();
+    if (row < 0 || row >= model->rowCount())
+        return;
+    const core::FolderItem &item = model->itemAt(row);
+    const QString folder = QDir::cleanPath(QDir(m_list.folderPath()).filePath(item.folder));
+    const QString name = item.name;
+    m_state.setActivePane(m_side);
+    if (m_navigator.openFolderInNewTab(folder, true))
+        selectNamesWhenShown({name});
+}
+
+QString PaneWidget::searchStatus() const
+{
+    using State = core::PaneList::SearchState;
+    const QLocale locale;
+    const auto folders = static_cast<int>(std::min<qint64>(m_list.searchedFolders(), INT_MAX));
+    const QString found = locale.toString(m_list.foundCount());
+    QString text;
+    switch (m_list.searchState()) {
+    case State::None:
+        return {};
+    case State::Running:
+        //: The pane status line while the search in subfolders runs. %n: folders read so far, %1: items found.
+        return tr("Searching: %Ln folder(s) looked through, %1 found", nullptr, folders).arg(found);
+    case State::Done:
+        //: The pane status line when the search in subfolders is done. %1: items found, %n: folders read.
+        text = tr("Found %1 in %Ln folder(s)", nullptr, folders).arg(found);
+        break;
+    case State::Stopped:
+        //: The pane status line when the user stopped the search. %1: items found, %n: folders read.
+        text = tr("Search stopped: %1 found, %Ln folder(s) looked through", nullptr, folders).arg(found);
+        break;
+    }
+    const auto unreadable = static_cast<int>(std::min<qint64>(m_list.unreadableFolders(), INT_MAX));
+    if (unreadable > 0) {
+        //: The end of the search status line: folders the search could not read.
+        const QString notRead = tr("%Ln folder(s) could not be read", nullptr, unreadable);
+        //: The search status line: %1 what was found, %2 how many folders could not be read.
+        text = tr("%1, %2", "search status, folders not read").arg(text, notRead);
+    }
+    return text;
+}
+
+QString PaneWidget::nothingFoundText() const
+{
+    const core::FileListModel *model = m_list.model();
+    if (m_list.status() != core::PaneList::Status::Ready || model->rowCount() > 0 || m_list.searchText().isEmpty())
+        return {};
+    if (m_list.showsResults()) {
+        if (m_list.searchState() == core::PaneList::SearchState::Running)
+            return {};
+        QString folder = QFileInfo(QDir::cleanPath(m_list.folderPath())).fileName();
+        if (folder.isEmpty())
+            folder = QDir::toNativeSeparators(m_list.folderPath());
+        //: In place of the list: the search in subfolders found nothing. %1: the search text, %2: the folder.
+        return tr("Nothing named “%1” in “%2” and its subfolders.").arg(m_list.searchText(), folder);
+    }
+    if (model->filteredOutCount() == 0)
+        return {}; // an empty folder
+    //: In place of the list: no name in the folder has the text. %1: the search text.
+    return tr("No names with “%1” in this folder. Tick “in subfolders” (Ins) to look deeper.")
+        .arg(m_list.searchText());
 }
 
 void PaneWidget::refreshNotice()
@@ -1016,6 +1162,18 @@ void PaneWidget::refreshStatus()
             toolTip = SelectionTexts::toolTip(model->selection());
             break;
         }
+        if (m_list.showsResults()) {
+            status = searchStatus();
+            break;
+        }
+        if (!m_list.searchText().isEmpty()) {
+            const QLocale locale;
+            //: The pane status line while the name filter narrows the folder. %1: rows shown, %2: all of them.
+            status = tr("Showing %1 of %2")
+                         .arg(locale.toString(model->rowCount()),
+                              locale.toString(model->rowCount() + model->filteredOutCount()));
+            break;
+        }
         status = tr("%n object(s)", nullptr, model->rowCount());
         const auto hidden = static_cast<int>(model->hiddenNotShownCount());
         if (hidden > 0)
@@ -1060,6 +1218,9 @@ void PaneWidget::refreshList()
         }
         m_listMessage->setText(reason + QLatin1Char('\n')
                                + QDir::toNativeSeparators(m_list.folderPath()));
+        m_listArea->setCurrentWidget(m_listMessage);
+    } else if (const QString nothing = nothingFoundText(); !nothing.isEmpty()) {
+        m_listMessage->setText(nothing);
         m_listArea->setCurrentWidget(m_listMessage);
     } else {
         showView(currentView());
@@ -1200,8 +1361,14 @@ bool PaneWidget::eventFilter(QObject *watched, QEvent *event)
         }
     }
     // Navigation keys in the list and the tree (not in a text field).
-    if (event->type() == QEvent::KeyPress && watched != m_address) {
+    if (event->type() == QEvent::KeyPress && watched != m_address && watched != m_searchRow->field()) {
         const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier
+            && (watched == m_listView || watched == m_iconView)
+            && m_list.searchState() == core::PaneList::SearchState::Running) {
+            m_list.stop(); // Esc stops a running search, as ■ Stop does (task 035)
+            return true;
+        }
         if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
             if (watched == m_listView || watched == m_iconView) {
                 // A key held down goes on into folders, but starts no program.
@@ -1234,11 +1401,13 @@ void PaneWidget::mousePressEvent(QMouseEvent *event)
 void PaneWidget::refreshTabs()
 {
     QList<TabBar::Item> items;
+    const int active = m_state.activeTabIndex(m_side);
     for (const core::Tab &tab : m_state.tabs(m_side)) {
         QString title = core::tabTitle(tab);
         if (title.isEmpty())
             title = tr("(no folder)");
-        items.append({title, core::tabDisplayPath(tab)});
+        const bool search = items.size() == active && m_list.showsResults();
+        items.append({title, core::tabDisplayPath(tab), search});
     }
     m_tabBar->setTabs(items, m_state.activeTabIndex(m_side), isActive());
 }

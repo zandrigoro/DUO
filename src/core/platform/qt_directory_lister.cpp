@@ -34,6 +34,7 @@ quint16 unixPermissionBits(const QFileInfo &info)
 ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int batchSize,
                           const std::function<bool(qsizetype)> &onBatch)
 {
+    const qsizetype before = items.size();
     QDirIterator it(path, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
     while (it.hasNext()) {
         it.next();
@@ -62,6 +63,16 @@ ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int bat
 
         if (items.size() % batchSize == 0 && onBatch && onBatch(items.size()))
             return ListOutcome::Stopped;
+    }
+    // QDirIterator gives a folder it cannot open as an empty one: tell them apart, as the Windows lister does
+    // (the search counts the folders it could not read; task 035). Only when nothing came, so a folder with
+    // entries costs no extra call.
+    if (items.size() == before) {
+        const QFileInfo folder(path);
+        if (!folder.exists() || !folder.isDir())
+            return ListOutcome::NotFound;
+        if (!folder.isReadable())
+            return ListOutcome::AccessDenied;
     }
     return ListOutcome::Done;
 }

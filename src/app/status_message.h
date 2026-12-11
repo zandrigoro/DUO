@@ -61,7 +61,8 @@ public:
     void refreshFromQueue();
     // Another message for `ms` milliseconds, or until the state of the transfers changes.
     // Failed: its first words, up to the ":", are red. `step`: the step of the history it tells of.
-    void showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step = 0);
+    // `details`: "Подробиці" after it, which asks for noticeDetailsWanted().
+    void showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step = 0, bool details = false);
     // Shows the result of the finished task `task`; any newer task replaces it.
     void showResult(quint64 task);
     void clearResult();
@@ -91,6 +92,7 @@ public:
 signals:
     void stepWanted(bool redo);
     void detailsWanted(quint64 task);
+    void noticeDetailsWanted();
     void panelToggled();
     void resultShown(quint64 task); // 0: no longer any
     void showFolder(const QString &folder);
@@ -122,6 +124,7 @@ private:
     QString m_notice;
     TransferTexts::State m_noticeState = TransferTexts::State::Idle;
     quint64 m_noticeStep = 0;
+    bool m_noticeDetails = false;
     QTimer m_noticeTimer;
     quint64 m_result = 0;
     QElapsedTimer m_resultClock; // started once the window is active with the result shown

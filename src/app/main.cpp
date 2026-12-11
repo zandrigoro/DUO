@@ -23,6 +23,7 @@
 #include "click_probe.h"
 #include "font_warmup.h"
 #include "history_probe.h"
+#include "search_probe.h"
 #include "list_probe.h"
 #include "main_window.h"
 #include "qt_clipboard.h"
@@ -190,6 +191,7 @@ int main(int argc, char* argv[])
     duo::app::installResizeProbe(window);
     duo::app::installTransferProbe(window, transfers, layoutState);
     duo::app::installBulkProbe(window, transfers, leftList);
+    duo::app::installSearchProbe(window, leftList);
     duo::app::installQuitProbe(window, transfers, layoutState);
     duo::app::installTreeProbe(window, layoutState, leftTree);
     duo::app::installClickProbe(window, layoutState, leftList, rightList, leftTree, rightTree,

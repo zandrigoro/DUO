@@ -110,7 +110,12 @@ StatusMessage::StatusMessage(core::TransferQueue &queue, const core::ActionHisto
     connect(m_undo, &QAbstractButton::clicked, this, [this] { emit stepWanted(false); });
     connect(m_redo, &QAbstractButton::clicked, this, [this] { emit stepWanted(true); });
     connect(&m_history, &core::ActionHistory::changed, this, [this] { showStepLinks(!m_notice.isEmpty()); });
-    connect(m_details, &QAbstractButton::clicked, this, [this] { emit detailsWanted(m_status.task); });
+    connect(m_details, &QAbstractButton::clicked, this, [this] {
+        if (!m_notice.isEmpty())
+            emit noticeDetailsWanted();
+        else
+            emit detailsWanted(m_status.task);
+    });
     connect(m_retry, &QAbstractButton::clicked, this, [this] { retryTransfer(m_queue, m_status.task); });
     connect(m_dismiss, &QAbstractButton::clicked, this, [this] { m_queue.remove(m_status.task); });
     connect(m_toggle, &QAbstractButton::clicked, this, &StatusMessage::panelToggled);
@@ -196,7 +201,7 @@ void StatusMessage::showStatus()
     m_label->setToolTip(notice ? QString() : m_status.toolTip);
     m_label->setHeadColor(state == State::Failed || state == State::Waiting ? colors.waiting : QColor());
     showStepLinks(notice);
-    m_details->setVisible(!notice && m_status.details);
+    m_details->setVisible(notice ? m_noticeDetails : m_status.details);
     m_retry->setVisible(!notice && m_status.retry);
     m_dismiss->setVisible(!notice && m_status.close);
 }
@@ -216,9 +221,10 @@ void StatusMessage::showStepLinks(bool notice)
     show(m_redo, true);
 }
 
-void StatusMessage::showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step)
+void StatusMessage::showNotice(const QString &text, int ms, TransferTexts::State state, quint64 step, bool details)
 {
     m_noticeStep = step;
+    m_noticeDetails = details;
     m_notice = text;
     m_noticeState = state;
     m_noticeTimer.start(ms);

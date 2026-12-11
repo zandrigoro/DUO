@@ -50,6 +50,13 @@ add_library(duo_core STATIC
     list/file_list_columns.cpp
     list/list_settings.cpp
     list/pane_list.cpp
+    list/pane_list_search.cpp
+
+    # Search (task 035): the name filter and the search in subfolders
+    include/duo/core/search/name_matcher.h
+    include/duo/core/search/subfolder_search.h
+    search/name_matcher.cpp
+    search/subfolder_search.cpp
 
     # Folder tree of a pane: roots, model (lazy reading), state and following
     include/duo/core/tree/folder_tree_roots.h

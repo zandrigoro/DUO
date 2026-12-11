@@ -40,6 +40,9 @@ class HistoryPopup;
 class IconListView;
 class RefreshButton;
 class RenameEditor;
+class SearchButton;
+class SearchRow;
+class Spinner;
 class TabBar;
 class TabListPopup;
 class TreeButton;
@@ -88,6 +91,14 @@ public:
     HistoryPopup *historyPopup() const;
     // The history list under the address field while a path is typed in it, or nullptr.
     HistoryPopup *typingList() const;
+    // The lens button at the right end of the address row and the search row (task 035).
+    SearchButton *searchButton() const { return m_searchButton; }
+    SearchRow *searchRow() const { return m_searchRow; }
+
+    // The tab shows search results (task 035).
+    bool showsResults() const { return m_list.showsResults(); }
+    // Ctrl+F: shows the search row and puts the cursor in its field (all of the text selected).
+    void showSearch();
 
     // A tab key (Ctrl+N, Ctrl+W, ...) for this pane.
     void runTabAction(TabAction action);
@@ -172,6 +183,14 @@ private:
     void refreshNavigation();
     void refreshNotice();
     void refreshRefreshButton();
+    void refreshSearch();
+    // The text of the pane status bar for search results; empty when the tab shows its folder.
+    QString searchStatus() const;
+    // The text shown in place of the empty list when the filter or the search found nothing.
+    QString nothingFoundText() const;
+    // A double click on the Folder cell of a search result: its folder in a new tab next to this
+    // one, the item selected.
+    void openResultFolder(int row);
     void runNavigationAction(int action);
     void showHistoryMenu();
     // The drop-down of address segment `index`, under its arrow.
@@ -225,6 +244,9 @@ private:
     NavigationButton *m_upButton = nullptr;
     AddressField *m_address = nullptr;
     QToolButton *m_historyButton = nullptr;
+    SearchButton *m_searchButton = nullptr;
+    SearchRow *m_searchRow = nullptr;
+    Spinner *m_spinner = nullptr;
     QPointer<HistoryPopup> m_historyPopup;
     QPointer<HistoryPopup> m_typingList;
     QPointer<FolderPopup> m_folderPopup;

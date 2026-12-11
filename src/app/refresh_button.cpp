@@ -22,17 +22,23 @@ RefreshButton::RefreshButton(QWidget *parent)
     setStopShown(false, {});
 }
 
-void RefreshButton::setStopShown(bool stop, const QString &shortcut)
+void RefreshButton::setStopShown(bool stop, const QString &shortcut, bool withText)
 {
+    const bool wider = (stop && withText) != (m_stop && m_withText);
     m_stop = stop;
+    m_withText = withText;
     const QString text = stop ? tr("Stop") : tr("Refresh (%1)").arg(shortcut);
     setToolTip(text);
     setAccessibleName(text);
+    if (wider)
+        updateGeometry();
     update();
 }
 
 QSize RefreshButton::sizeHint() const
 {
+    if (showsStopText())
+        return {kGlyph + 16 + fontMetrics().horizontalAdvance(tr("Stop")), kGlyph + 6};
     return {kGlyph + 12, kGlyph + 6};
 }
 
@@ -46,7 +52,15 @@ void RefreshButton::paintEvent(QPaintEvent *event)
     const QRectF box(QPointF((width() - kGlyph) / 2.0, (height() - kGlyph) / 2.0),
                      QSizeF(kGlyph, kGlyph));
     if (m_stop) {
-        // A filled square, a little smaller than the glyph box.
+        // A filled square, a little smaller than the glyph box; then the word.
+        if (m_withText) {
+            const QRectF square(6, box.top(), kGlyph, kGlyph);
+            painter.fillRect(square.adjusted(2, 2, -2, -2), color);
+            painter.setPen(color);
+            painter.drawText(QRectF(square.right() + 2, 0, width() - square.right() - 2, height()),
+                             Qt::AlignLeft | Qt::AlignVCenter, tr("Stop"));
+            return;
+        }
         painter.fillRect(box.adjusted(2, 2, -2, -2), color);
         return;
     }

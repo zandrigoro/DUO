@@ -854,20 +854,22 @@ private slots:
     void defaultColumnsAndCompleteLayout()
     {
         const QList<ColumnState> defaults = completeFileListColumns({});
-        QCOMPARE(allIds(defaults), (QStringList{"name", "ext", "size", "modified", "created",
+        // Folder (search results, task 035) is always second and not shown in a stored layout.
+        QCOMPARE(allIds(defaults), (QStringList{"name", "folder", "ext", "size", "modified", "created",
                                                 "accessed", "attributes"}));
         QCOMPARE(visibleIds(defaults), (QStringList{"name", "ext", "size", "modified"}));
 
-        // Stored order kept, Name forced first and shown, unknown and repeated ids dropped,
-        // missing columns added at the end.
+        // Stored order kept, Name forced first and shown, Folder second and hidden (its width
+        // kept), unknown and repeated ids dropped, missing columns added at the end.
         const QList<ColumnState> stored = {{"size", 80, true},       {"bogus", 10, true},
                                            {"name", 200, false},     {"attributes", 0, true},
-                                           {"size", 99, false}};
+                                           {"size", 99, false},      {"folder", 120, true}};
         const QList<ColumnState> complete = completeFileListColumns(stored);
-        QCOMPARE(allIds(complete), (QStringList{"name", "size", "attributes", "ext", "modified",
+        QCOMPARE(allIds(complete), (QStringList{"name", "folder", "size", "attributes", "ext", "modified",
                                                 "created", "accessed"}));
         QCOMPARE(complete[0], (ColumnState{"name", 200, true}));
-        QCOMPARE(complete[1], (ColumnState{"size", 80, true}));
+        QCOMPARE(complete[1], (ColumnState{"folder", 120, false}));
+        QCOMPARE(complete[2], (ColumnState{"size", 80, true}));
         QCOMPARE(completeFileListColumns(complete), complete); // stable
     }
 
@@ -892,10 +894,10 @@ private slots:
         list.setColumnVisible(FileListColumn::Size, true); // already shown by default: no-op
         QCOMPARE(views.size(), 1);
 
-        list.moveColumn(FileListColumn::Created, 1);
+        list.moveColumn(FileListColumn::Created, 2);
         QCOMPARE(views.size(), 2);
-        QCOMPARE(allIds(list.columns()).mid(0, 3), (QStringList{"name", "created", "ext"}));
-        list.moveColumn(FileListColumn::Created, 1); // no-op
+        QCOMPARE(allIds(list.columns()).mid(0, 4), (QStringList{"name", "folder", "created", "ext"}));
+        list.moveColumn(FileListColumn::Created, 1); // before Folder: the same place, no-op
         QCOMPARE(views.size(), 2);
 
         list.setColumnWidth(FileListColumn::Created, 150);
@@ -927,10 +929,13 @@ private slots:
         QCOMPARE(views.size(), 0);
         QVERIFY(list.isColumnVisible(FileListColumn::Name));
 
-        // Another column moved before Name lands right after it.
+        // Another column moved before Name lands right after it (after Folder, which stays second).
         list.moveColumn(FileListColumn::Modified, 0);
         QCOMPARE(views.size(), 1);
-        QCOMPARE(allIds(list.columns()).mid(0, 2), (QStringList{"name", "modified"}));
+        QCOMPARE(allIds(list.columns()).mid(0, 3), (QStringList{"name", "folder", "modified"}));
+        list.moveColumn(FileListColumn::Folder, 5); // Folder does not move
+        list.setColumnVisible(FileListColumn::Folder, true); // and is shown with search results only
+        QCOMPARE(views.size(), 1);
         list.moveColumn(FileListColumn::Modified, -5); // the same place: no-op
         QCOMPARE(views.size(), 1);
         list.moveColumn(FileListColumn::Modified, 100); // past the end: last

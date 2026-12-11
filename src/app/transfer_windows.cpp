@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QStandardItemModel>
 #include <QStyledItemDelegate>
 #include <QTableView>
 #include <QTreeView>
@@ -489,6 +490,47 @@ DetailsWindow::DetailsWindow(core::WindowLayoutState &state, const core::Transfe
     m_tree->setModel(new DetailsModel(task, TransferColors(palette()).notDone, m_tree));
     layout->addWidget(m_tree, 1);
     // One click anywhere on a group opens or closes it (its arrow does that by itself).
+    connect(m_tree, &QTreeView::clicked, this, [this](const QModelIndex &index) {
+        if (!index.parent().isValid())
+            m_tree->setExpanded(index, !m_tree->isExpanded(index));
+    });
+}
+
+ReasonsWindow::ReasonsWindow(core::WindowLayoutState &state, const QString &head, const QList<Group> &groups,
+                             QWidget *parent)
+    : TransferWindow(state, QStringLiteral("reasons"), {560, 300}, parent)
+{
+    setWindowTitle(TransferTexts::detailsLink());
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(14, 10, 14, 10);
+    layout->setSpacing(8);
+    auto *label = new ElidedLabel(this);
+    label->setText(head);
+    label->setToolTip(head);
+    layout->addWidget(label);
+    m_tree = new DetailsTree(this);
+    m_tree->setHeaderHidden(true);
+    m_tree->setUniformRowHeights(true);
+    m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_tree->setExpandsOnDoubleClick(false);
+    auto *model = new QStandardItemModel(m_tree);
+    const QColor notDone = TransferColors(palette()).notDone;
+    for (const Group &group : groups) {
+        // The reasons are written to follow a colon: here each starts a line.
+        QString reason = group.reason;
+        if (!reason.isEmpty())
+            reason[0] = reason[0].toUpper();
+        auto *top = new QStandardItem(reason + QStringLiteral(": ") + TransferTexts::count(group.count));
+        top->setForeground(notDone);
+        for (const QString &path : group.paths) {
+            auto *name = new QStandardItem(QFileInfo(path).fileName());
+            name->setToolTip(QDir::toNativeSeparators(path));
+            top->appendRow(name);
+        }
+        model->appendRow(top);
+    }
+    m_tree->setModel(model);
+    layout->addWidget(m_tree, 1);
     connect(m_tree, &QTreeView::clicked, this, [this](const QModelIndex &index) {
         if (!index.parent().isValid())
             m_tree->setExpanded(index, !m_tree->isExpanded(index));

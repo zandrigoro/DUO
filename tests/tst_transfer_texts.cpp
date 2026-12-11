@@ -1688,6 +1688,38 @@ private slots:
         QCOMPARE(FileActionTexts::notOpened(report), QStringLiteral("Opened 2 of 3 files: folders open one at a time"));
     }
 
+    // "Подробиці" of the line (task 035): each reason once, in the order of the line, with its files.
+    void notOpenedGroups()
+    {
+        use("en");
+        using platform::OpenStatus;
+        OpenReport report;
+        report.files = 14;
+        report.folders = 2;
+        report.opened = 7;
+        report.failures << OpenReport::Failure{QStringLiteral("C:/a.xyz"), {OpenStatus::NoProgram}}
+                        << OpenReport::Failure{QStringLiteral("C:/b.txt"), {OpenStatus::Missing}}
+                        << OpenReport::Failure{QStringLiteral("C:/c.xyz"), {OpenStatus::NoProgram}};
+        const QList<FileActionTexts::NotOpenedGroup> groups = FileActionTexts::notOpenedGroups(report);
+        QCOMPARE(groups.size(), 4);
+        QCOMPARE(groups[0].reason, QStringLiteral("no program opens .xyz files"));
+        QCOMPARE(groups[0].paths, (QStringList{QStringLiteral("C:/a.xyz"), QStringLiteral("C:/c.xyz")}));
+        QCOMPARE(groups[0].count, 2);
+        QCOMPARE(groups[1].reason, QStringLiteral("the file is no longer there"));
+        QCOMPARE(groups[1].count, 1);
+        QCOMPARE(groups[2].reason, QStringLiteral("DUO opens at most 10 at once"));
+        QVERIFY(groups[2].paths.isEmpty());
+        QCOMPARE(groups[2].count, 4);
+        QCOMPARE(groups[3].reason, QStringLiteral("folders open one at a time"));
+        QCOMPARE(groups[3].count, 2);
+        QCOMPARE(FileActionTexts::notOpened(report), QStringLiteral("Opened 7 of 16 files, for 4 different reasons"));
+
+        report = {};
+        report.files = 1;
+        report.failures << OpenReport::Failure{QStringLiteral("C:/a.xyz"), {OpenStatus::NoProgram}};
+        QCOMPARE(FileActionTexts::notOpenedGroups(report).size(), 1);
+    }
+
     // --- Undo and redo (task 025)
 
     static ActionStep stepOf(ActionKind kind, qint64 files, const QString &name = {}, const QString &newName = {})

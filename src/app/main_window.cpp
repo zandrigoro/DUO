@@ -26,6 +26,7 @@
 #include "duo/core/window_metrics.h"
 #include "copy_name_box.h"
 #include "file_action_texts.h"
+#include "transfer_windows.h"
 #include "folder_tree_view.h"
 #include "menu_check_style.h"
 #include "navigation_keys.h"
@@ -98,6 +99,15 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     connect(m_message, &StatusMessage::resultShown, m_transfersPanel, &TransfersPanel::setResultShown);
     connect(m_message, &StatusMessage::panelToggled, m_transfersPanel, &TransfersPanel::toggle);
     connect(m_message, &StatusMessage::detailsWanted, m_transfersPanel, &TransfersPanel::openDetails);
+    connect(m_message, &StatusMessage::noticeDetailsWanted, this, [this] {
+        if (!m_notOpenedDetails) {
+            QList<ReasonsWindow::Group> groups;
+            for (const FileActionTexts::NotOpenedGroup &group : FileActionTexts::notOpenedGroups(m_notOpened))
+                groups << ReasonsWindow::Group{group.reason, group.paths, group.count};
+            m_notOpenedDetails = new ReasonsWindow(m_state, FileActionTexts::notOpened(m_notOpened), groups, this);
+        }
+        m_notOpenedDetails->present();
+    });
     connect(m_message, &StatusMessage::stepWanted, this,
             [this](bool redo) { runHistoryAction(redo ? HistoryAction::Redo : HistoryAction::Undo); });
     connect(&m_actions.history(), &core::ActionHistory::changed, this, &MainWindow::syncMainMenu);
@@ -163,6 +173,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             if (widget == shown->currentView())
                 m_clipboard.cancelCut(shown->shownFolder());
         }
+    }
+    if (const auto search = searchActionFor(*key)) {
+        finishRename();
+        pane(m_state.activePane())->showSearch();
+        return true;
     }
     const auto action = tabActionFor(*key);
     if (!action)
@@ -283,6 +298,13 @@ QMenu *MainWindow::createMainMenu(QWidget *parent)
     m_mainMenu->addSeparator();
     addNew(m_mainMenu, tr("Rename"), FileAction::Rename);
     addNew(m_mainMenu, tr("Change extension"), FileAction::ChangeExtension);
+    m_mainMenu->addSeparator();
+    //: Menu: shows the search row of the active pane.
+    m_mainMenu->addAction(tr("Search", "menu") + QLatin1Char('\t') + searchShortcutText(SearchAction::ShowSearch), this,
+                          [this] {
+                              finishRename();
+                              pane(m_state.activePane())->showSearch();
+                          });
     m_mainMenu->addSeparator();
     const auto add = [this](QMenu *menu, const QString &text, ClipboardAction action) {
         return menu->addAction(text + QLatin1Char('\t') + clipboardShortcutText(action), this,
@@ -430,7 +452,11 @@ void MainWindow::runTransfer(TransferAction action)
     const QStringList names = from->selectedNames();
     const bool copy = action == TransferAction::CopyToOtherPane;
     const core::TransferKind kind = copy ? core::TransferKind::Copy : core::TransferKind::Move;
-    const core::PaneTransfer transfer = core::paneTransfer(kind, fromFolder, toFolder, names.size());
+    core::PaneTransfer transfer = core::paneTransfer(kind, fromFolder, toFolder, names.size());
+    // Search results come from many folders (task 035): each goes straight into the target by
+    // its name; one that is there already is the queue's to tell.
+    if (from->showsResults() && transfer != core::PaneTransfer::NoTarget)
+        transfer = core::PaneTransfer::ToFolder;
     if (transfer == core::PaneTransfer::NoTarget) {
         showNotice(tr("Open another folder in the other pane"), kShortNoticeMs);
         return;
@@ -683,11 +709,16 @@ void MainWindow::onOpenFinished(const core::OpenReport &report)
     const QString text = FileActionTexts::notOpened(report);
     if (text.isEmpty())
         return;
+    m_notOpened = report;
+    if (m_notOpenedDetails)
+        m_notOpenedDetails->close(); // it told of the files before
     // The limit, the folders and the user's own "no" are no failures: not red.
     const bool failed = std::any_of(report.failures.begin(), report.failures.end(), [](const auto &failure) {
         return failure.result.status != core::platform::OpenStatus::Cancelled;
     });
-    showNotice(text, kNotDoneNoticeMs, failed ? TransferTexts::State::Failed : TransferTexts::State::Idle);
+    // Several reasons are only counted in the line: "Подробиці" lists them (task 035).
+    m_message->showNotice(text, kNotDoneNoticeMs, failed ? TransferTexts::State::Failed : TransferTexts::State::Idle,
+                          0, FileActionTexts::notOpenedGroups(report).size() > 1);
 }
 
 bool MainWindow::confirmCloseWithTransfers()

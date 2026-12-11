@@ -56,6 +56,15 @@ public:
 
     // Opening files (task 027): what was not opened and why, in one line. Empty: all were.
     static QString notOpened(const core::OpenReport &report);
+    // "Подробиці" of that line (task 035): one group per reason, in the order of the line, with the files it is
+    // about (none for the limit and the folders) and how many.
+    struct NotOpenedGroup
+    {
+        QString reason;
+        QStringList paths;
+        qsizetype count = 0;
+    };
+    static QList<NotOpenedGroup> notOpenedGroups(const core::OpenReport &report);
     // Why the file `path` was not: "немає програми для файлів .xyz".
     static QString openReason(const QString &path, const core::platform::OpenResult &result);
 };

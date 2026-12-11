@@ -112,6 +112,10 @@ qt_add_executable(duo
     tree_probe.cpp
     refresh_button.h
     refresh_button.cpp
+    search_row.h
+    search_row.cpp
+    search_probe.h
+    search_probe.cpp
     view_mode_button.h
     view_mode_button.cpp)
 

@@ -2,6 +2,8 @@
 
 #include <QFileInfo>
 
+#include <algorithm>
+
 #include "duo/core/list/file_list_model.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "transfer_texts.h"
@@ -213,6 +215,26 @@ QString FileActionTexts::openReason(const QString &path, const core::platform::O
         break;
     }
     return result.detail.isEmpty() ? tr("the system did not say why") : result.detail.simplified();
+}
+
+QList<FileActionTexts::NotOpenedGroup> FileActionTexts::notOpenedGroups(const core::OpenReport &report)
+{
+    QList<NotOpenedGroup> groups;
+    for (const core::OpenReport::Failure &failure : report.failures) {
+        const QString reason = openReason(failure.path, failure.result);
+        auto group = std::find_if(groups.begin(), groups.end(),
+                                  [&reason](const NotOpenedGroup &g) { return g.reason == reason; });
+        if (group == groups.end())
+            group = groups.insert(groups.end(), NotOpenedGroup{reason, {}, 0});
+        group->paths << failure.path;
+        ++group->count;
+    }
+    if (report.overLimit())
+        groups << NotOpenedGroup{tr("DUO opens at most %1 at once").arg(core::FileOpener::kMaxAtOnce), {},
+                                 report.files - core::FileOpener::kMaxAtOnce};
+    if (report.folders > 0)
+        groups << NotOpenedGroup{tr("folders open one at a time"), {}, report.folders};
+    return groups;
 }
 
 QString FileActionTexts::notOpened(const core::OpenReport &report)

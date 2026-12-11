@@ -25,7 +25,7 @@ void FileListModel::setCutNames(const QSet<QString> &names)
 
 bool FileListModel::isRowCut(int row) const
 {
-    return !m_cutNames.isEmpty() && row >= 0 && row < rowCount() && m_cutNames.contains(itemAt(row).name);
+    return !m_cutNames.isEmpty() && row >= 0 && row < rowCount() && m_cutNames.contains(itemAt(row).relativePath());
 }
 
 void FileListModel::selectRow(int row, SelectMode mode)
@@ -112,7 +112,7 @@ int FileListModel::selectNames(const QStringList &names, Qt::CaseSensitivity nam
         wanted.insert(key(name));
     std::vector<int> found;
     for (const int item : m_rows) {
-        if (wanted.contains(key(m_listing.items.at(item).name)))
+        if (wanted.contains(key(m_listing.items.at(item).relativePath())))
             found.push_back(item);
     }
     if (found.empty())
@@ -170,12 +170,12 @@ QStringList FileListModel::namesToActOn() const
     names.reserve(std::max(m_selection.items, 1));
     if (m_selection.items == 0) {
         if (focusedRow() >= 0)
-            names << m_listing.items.at(m_focusedItem).name;
+            names << m_listing.items.at(m_focusedItem).relativePath();
         return names;
     }
     for (const int item : m_rows) {
         if (m_selected[static_cast<std::size_t>(item)])
-            names << m_listing.items.at(item).name;
+            names << m_listing.items.at(item).relativePath();
     }
     return names;
 }

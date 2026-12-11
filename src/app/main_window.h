@@ -21,6 +21,7 @@
 #include "delete_question.h"
 #include "navigation_keys.h"
 #include "quit_question.h"
+#include "transfer_windows.h"
 
 class QAction;
 class QBoxLayout;
@@ -31,6 +32,7 @@ class QPushButton;
 namespace duo::app {
 
 class PaneWidget;
+class ReasonsWindow;
 class StatusMessage;
 class TransfersPanel;
 
@@ -87,6 +89,8 @@ public:
     QuitQuestion *quitQuestion() const { return m_quitQuestion; }
     StatusMessage *statusMessage() const { return m_message; }
     TransfersPanel *transfersPanel() const { return m_transfersPanel; }
+    // "Подробиці" of the last files that were not all opened; nullptr when not open.
+    ReasonsWindow *notOpenedDetails() const { return m_notOpenedDetails; }
 
 signals:
     // The window was moved, resized, maximized or restored.
@@ -140,6 +144,8 @@ private:
     // The exit question while transfers run; true when the window may close.
     bool confirmCloseWithTransfers();
     QPointer<QuitQuestion> m_quitQuestion;
+    core::OpenReport m_notOpened; // the last report with something not opened
+    QPointer<ReasonsWindow> m_notOpenedDetails;
 
     core::WindowLayoutState &m_state;
     core::ListSettings &m_listSettings;

@@ -43,8 +43,8 @@ ColumnMenu::ColumnMenu(core::PaneList &list, QWidget *parent)
     const core::FileListModel *model = m_list.model();
     for (const core::ColumnState &state : m_list.columns()) {
         const auto column = core::fileListColumnFromId(state.id);
-        if (!column || *column == core::FileListColumn::Name)
-            continue; // Name is always shown
+        if (!column || *column == core::FileListColumn::Name || *column == core::FileListColumn::Folder)
+            continue; // Name is always shown, Folder with search results only
         QAction *action =
             addAction(model->headerData(static_cast<int>(*column), Qt::Horizontal).toString());
         action->setCheckable(true);

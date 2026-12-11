@@ -1,5 +1,7 @@
 #include "tab_bar.h"
 
+#include "search_row.h"
+
 #include "selection_look.h"
 
 #include <QContextMenuEvent>
@@ -18,6 +20,8 @@ namespace duo::app {
 namespace {
 
 constexpr int kTextPadding = 8;  // left of the name
+constexpr int kLens = 11;        // the lens of a tab with search results, and its gap
+constexpr int kLensGap = 4;
 constexpr int kCloseSize = 16;   // the × button
 constexpr int kCloseMargin = 4;  // right of the × button
 constexpr int kGap = 1;          // between tabs
@@ -79,9 +83,10 @@ void TabBar::measure()
     int x = 0;
     for (int i = 0; i < n; ++i) {
         const QString &title = m_items[i].title;
-        const int width = std::clamp(metrics.horizontalAdvance(title) + room, kMinimumTabWidth,
+        const int lens = m_items[i].search ? kLens + kLensGap : 0;
+        const int width = std::clamp(metrics.horizontalAdvance(title) + room + lens, kMinimumTabWidth,
                                      kMaximumTabWidth);
-        QStaticText text(metrics.elidedText(title, Qt::ElideMiddle, width - room));
+        QStaticText text(metrics.elidedText(title, Qt::ElideMiddle, width - room - lens));
         text.setTextFormat(Qt::PlainText);
         text.prepare(QTransform(), font());
         const auto at = static_cast<std::size_t>(i);
@@ -203,8 +208,15 @@ void TabBar::paintEvent(QPaintEvent *)
                              colors.color(QPalette::Mid));
         }
 
-        painter.setPen(colors.color(active ? QPalette::Text : QPalette::ButtonText));
-        painter.drawStaticText(QPoint(tab.left() + kTextPadding,
+        const QColor textColor = colors.color(active ? QPalette::Text : QPalette::ButtonText);
+        int textLeft = tab.left() + kTextPadding;
+        if (m_items[i].search) {
+            paintLens(painter, QRectF(textLeft, tab.top() + (tab.height() - kLens) / 2.0 + (active ? 1 : 0), kLens, kLens),
+                      textColor);
+            textLeft += kLens + kLensGap;
+        }
+        painter.setPen(textColor);
+        painter.drawStaticText(QPoint(textLeft,
                                       tab.top() + (tab.height() - textHeight) / 2 + (active ? 1 : 0)),
                                m_texts[static_cast<std::size_t>(i)]);
         if (showsClose(i)) {

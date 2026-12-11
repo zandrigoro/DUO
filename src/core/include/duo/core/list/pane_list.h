@@ -8,11 +8,13 @@
 #include "duo/core/list/folder_refresh.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/platform/folder_watcher.h"
+#include "duo/core/search/subfolder_search.h"
 
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QLocale>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QObject>
 #include <QTimer>
 #include <QUuid>
@@ -78,6 +80,19 @@ struct PreparedRead
 // waiting when its volume is gone. A move in the same tab to a missing folder only shows
 // the reason, as before.
 //
+// Search (task 035). Each tab has a search field and an "in subfolders" tick; they live in
+// memory while DUO runs (never saved). The text narrows the rows shown to the names that match
+// (FileListModel::setNameFilter); going to another folder in the tab clears it, the tick stays.
+// With the tick on and some text, the tab shows search results instead of the folder: every
+// item of the folder and its subfolders whose name matches (SubfolderSearch), added in batches
+// as they are found (merged like a refresh: focus, selection and scroll stay), with the status
+// Ready, so the results are a normal list (FolderItem::folder says where each one is). The
+// folder is not watched meanwhile; refresh() searches again. A change of the text restarts the
+// search kSearchPauseMs after the last key (the old one stops at once); the tick starts it at
+// once. Items DUO deletes, moves or renames update their rows (resultsMayHaveChanged(),
+// resultRenamed()); other changes on the disk do not. Untick, clear the text or go to another
+// folder: the tab shows its folder again.
+//
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
 {
@@ -105,6 +120,15 @@ public:
     static constexpr int kVolumeRetryMs = 2000;
     static constexpr int kNoticeMs = 10000;
     static constexpr int kKeptListings = 8;
+    static constexpr int kSearchPauseMs = 300;
+
+    // The search in subfolders of the shown tab.
+    enum class SearchState {
+        None,    // the tab shows its folder
+        Running, // results come in
+        Done,
+        Stopped, // by the user (stop())
+    };
 
     // registry must outlive this object. The first read starts in the constructor.
     PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settings,
@@ -130,10 +154,12 @@ public:
     void refresh();
     // A read is running (a first read or a re-read).
     bool isReading() const { return m_running.has_value(); }
-    // The running read has taken longer than kLongReadMs: the window offers Stop.
-    bool canStop() const { return m_longRead; }
+    // The running read has taken longer than kLongReadMs, or a search in subfolders runs:
+    // the window offers Stop.
+    bool canStop() const { return m_longRead || m_searchState == SearchState::Running; }
     // Cancels the running read. A re-read: the list stays as it was shown. A first read:
-    // Status::Stopped with no rows.
+    // Status::Stopped with no rows. A running search in subfolders: SearchState::Stopped, the
+    // results found so far stay.
     void stop();
     // The shown folder's volume is gone; the pane waits for it (status Unavailable).
     bool waitingForVolume() const { return m_waitingForVolume; }
@@ -200,10 +226,10 @@ public:
     // completeFileListColumns). Name is always first and shown.
     QList<ColumnState> columns() const;
     bool isColumnVisible(FileListColumn column) const;
-    // Shows or hides a column. Name cannot be hidden (ignored).
+    // Shows or hides a column. Name cannot be hidden, Folder follows the search (ignored).
     void setColumnVisible(FileListColumn column, bool visible);
-    // Moves a column to `position` in columns(). Name stays first: moving Name is ignored and
-    // a position before 1 means 1.
+    // Moves a column to `position` in columns(). Name stays first and Folder second: moving
+    // them is ignored and a position before 2 means 2.
     void moveColumn(FileListColumn column, int position);
 
     // Width chosen by the user, stored in the tab's ViewState; 0 = not set (view default).
@@ -215,6 +241,31 @@ public:
     // locale; 0 = no minimum). A rule for this pane's views; not stored in the tab.
     int columnMinimumWidth(FileListColumn column) const;
     void setColumnMinimumWidth(FileListColumn column, int width);
+
+    // --- Search (task 035; see the class comment). All of it belongs to the active tab.
+
+    // The search row is shown (the lens button, Ctrl+F). Hiding it clears the text.
+    bool searchRowShown() const { return search().rowShown; }
+    void setSearchRowShown(bool shown);
+    const QString &searchText() const { return search().text; }
+    void setSearchText(const QString &text);
+    bool searchInSubfolders() const { return search().inSubfolders; }
+    void setSearchInSubfolders(bool on);
+    // The tab shows search results (the tick is on, there is text, the tab shows a folder).
+    bool showsResults() const { return m_searchState != SearchState::None; }
+    SearchState searchState() const { return m_searchState; }
+    // Of the running or last search: folders looked through, items found, folders that could
+    // not be read.
+    qint64 searchedFolders() const { return m_search.foldersRead(); }
+    qint64 foundCount() const { return m_search.foundCount(); }
+    qint64 unreadableFolders() const { return m_search.unreadable(); }
+    // The search, for tests.
+    const SubfolderSearch &subfolderSearch() const { return m_search; }
+    // A task of the transfer queue has ended (DUO copied, moved or deleted something): search
+    // results whose items are gone lose their rows. Nothing without results.
+    void resultsMayHaveChanged();
+    // DUO renamed `from` to `to` (absolute paths): a result that is it, or inside it, follows.
+    void resultRenamed(const QString &from, const QString &to);
 
     // Table or icons, from the active tab's ViewState. Changes come with viewChanged().
     ViewMode viewMode() const { return m_state.activeTabViewMode(m_side); }
@@ -231,6 +282,8 @@ signals:
     void canStopChanged();
     // vanishedNotice() appeared or went away.
     void vanishedNoticeChanged();
+    // The search row, text, tick, state or counts changed.
+    void searchChanged();
     // A place is shown in this pane (task 018, the history journal): the first time the
     // folder of a move, of another tab or of the start is listed. Not for a folder that could
     // not be read (it does not exist, its drive is unavailable: the place shown instead, the
@@ -238,6 +291,28 @@ signals:
     void placeShown(const duo::core::Target &target);
 
 private:
+    struct TabSearch
+    {
+        bool rowShown = false;
+        QString text;
+        bool inSubfolders = false;
+    };
+    const TabSearch &search() const;
+    TabSearch *activeSearch();
+    // Puts the model and the search where the active tab's search says (filter or results).
+    // `restartNow`: a running search starts again at once, not after the pause.
+    void applySearch(bool restartNow);
+    void startSearch();
+    void leaveResults();
+    void onSearchFound();
+    void onSearchFinished();
+    void stopSearch();
+    void mergeFound();
+    void onMerged();
+    // Looks at every result again on a worker thread (after the running merge); `renames`
+    // (relative paths) are applied first.
+    void recheckResults(QList<ReportedRename> renames = {});
+
     void syncWithTab();
     // Keeps the place and the listing of the tab that is being left.
     void keepLeavingTab();
@@ -330,6 +405,18 @@ private:
     std::vector<KeptListing> m_kept;
     int m_scrollOffset = 0;
     std::optional<int> m_scrollToRestore;
+
+    // Search (task 035).
+    QHash<QUuid, TabSearch> m_searches;
+    SearchState m_searchState = SearchState::None;
+    SubfolderSearch m_search;
+    QTimer m_searchPause;
+    QList<FolderItem> m_foundWaiting; // taken from the search, not in the model yet
+    QFuture<PreparedRead> m_mergeFuture; // the model's items and the new ones, prepared
+    QFutureWatcher<PreparedRead> m_mergeWatcher;
+    quint64 m_resultsGeneration = 0; // a new search: older merges are dropped
+    bool m_recheckWanted = false;
+    QList<ReportedRename> m_recheckRenames;
 
     Status m_status = Status::NoFolder;
     qsizetype m_progress = 0;

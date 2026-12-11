@@ -93,4 +93,25 @@ private:
     QTreeView *m_tree = nullptr;
 };
 
+// "Подробиці" of a line that counts several reasons (task 035: opening several files): one line per reason with
+// how many, each opening to its names.
+class ReasonsWindow : public TransferWindow
+{
+    Q_OBJECT
+
+public:
+    struct Group
+    {
+        QString reason;
+        QStringList paths; // may be empty: then only the count
+        qsizetype count = 0;
+    };
+    // `head`: the line it tells of.
+    ReasonsWindow(core::WindowLayoutState &state, const QString &head, const QList<Group> &groups, QWidget *parent);
+    QTreeView *tree() const { return m_tree; }
+
+private:
+    QTreeView *m_tree = nullptr;
+};
+
 } // namespace duo::app
