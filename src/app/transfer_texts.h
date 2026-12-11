@@ -19,7 +19,7 @@ class TransferTexts
 public:
     static QString size(qint64 bytes);
     static QString quoted(const QString &name); // "«звіт.pdf»"
-    // "1 133 750": a thin space between the thousands (task 033), in every language.
+    // "11,446" in English, "11 446" (a thin space) in Ukrainian: QLocale of the language (task 033).
     static QString count(qint64 number);
     // `text` with the first `number` in it written as count() does: for the plural forms of tr().
     static QString withCount(QString text, qint64 number);
@@ -36,24 +36,23 @@ public:
 
     struct Row
     {
-        // In the orange accent: Waiting, the whole text; Bad, the verb and the places.
-        enum class Tone { Normal, Waiting, Bad };
         State state = State::Idle;
-        QString kind;    // "Копіювання", "Скопійовано", "Не скопійовано", "Скасовано копіювання"
-        QString what;    // "з «Маки» у «Мальви» · 1 папка, 50 файлів"
-        qsizetype places = 0; // how many characters at its start say from where and where to
-        qsizetype tail = 0;   // how many at its end say why ("· 2: немає доступу")
+        // One sentence (task 033, docs/TEXTS.md): "Copying from “Videos” to “Archive”: 4 folders, 24 files".
+        QString text;
+        qsizetype places = 0; // how many characters at its start reach the end of the last place name
+        qsizetype tail = 0;   // how many at its end come after the colon: what or why
         QStringList names;    // the folders in it, in quotation marks
         QString bytes;   // "0 Б з 15,0 МБ"
         QString percent; // "47%"
         QString left;    // "ще ~2 хв"
         QString toolTip; // the full paths; while running also the file and the speed
-        Tone tone = Tone::Normal;
-        bool details = false; // " · Подробиці" follows
-        // As it is shown: the verb, a space, what it is about.
-        QString text() const { return what.isEmpty() ? kind : kind + QLatin1Char(' ') + what; }
-        // How many characters at the start of text() are in the orange accent.
-        qsizetype accent() const;
+        bool coloured = false; // waits for the user or failed: the whole sentence in orange
+        bool details = false;  // " · Подробиці" follows
+        // How many characters at the start of `text` are in the orange accent: all or none.
+        qsizetype accent() const { return coloured ? text.size() : 0; }
+        // `reason`: what follows the colon is why (a result), kept whole while it fits; at work it
+        // is the counts, which go first when there is no room (024-fix-1).
+        void setText(const QString &sentence, const QStringList &placeNames, bool reason = false);
     };
     static Row row(const core::TransferTaskInfo &task);
     // The widest texts the columns of the numbers must hold ("999,9 ГБ з 999,9 ГБ", "100%", "ще ~59 хв").
@@ -64,14 +63,11 @@ public:
 
     // ---- The status bar
 
-    // One line. Only its head may have a colour; nothing is bold (task 033).
+    // A line of the status bar: one sentence, in orange from the first word to the end or not at all.
     struct Line
     {
-        QString head; // in the accent: "Не скопійовано з «Звіти» у «Флешка»", "Не перейменовано:"
-        QString rest; // " · 1 з 12 · 2 причини"
-        QString text() const { return head + rest; }
-        // A whole sentence: the head ends with a ":" before any name; without one there is none.
-        static Line of(const QString &sentence);
+        QString text;
+        bool coloured = false;
     };
     struct Status
     {
@@ -106,19 +102,18 @@ public:
 
     // ---- Results and failures
 
-    // One rule for every result (task 033): what happened · from where to where · numbers · one
-    // reason (several: how many) · then "Подробиці". Never a zero (task 024):
-    // "Скопійовано з «Фото» у «Архів» · 137 з 250 · 113 пропущено: такі самі вже є",
-    // "Скасовано копіювання з «Temp» у «1111» · скопійовано 11 446 з 1 133 750",
-    // "Не скопійовано з «Звіти» у «Флешка» · 1 з 12 · 2 причини".
+    // Every result is one sentence (task 033, docs/TEXTS.md): what happened, from where to where, then
+    // after a colon what exactly or why. Never a zero (task 024):
+    // "Copied 137 of 250 files from “Photos” to “Archive”: the other 113 are already there",
+    // "Cancelled copying from “Temp” to “1111”: 11,446 of 1,133,750 were copied",
+    // "Could not copy 1 of 12 files from “Reports” to “USB drive”, for two different reasons".
     static Line resultLine(const core::TransferTaskInfo &task);
-    static QString result(const core::TransferTaskInfo &task) { return resultLine(task).text(); }
-    // Nothing was started, or a question of the window was cancelled.
-    static QString notCopied(const QString &why);
-    static QString notMoved(const QString &why);
-    static QString sameFolder();   // "це та сама папка"
-    static QString youCancelled(); // "ви скасували"
-    static QString cancelledCopying(); // "Скасовано копіювання": the user closed the F5 name box
+    static QString result(const core::TransferTaskInfo &task) { return resultLine(task).text; }
+    static QString nothingMoved(const QString &why); // "Nothing moved: the files are already in this folder"
+    static QString sameFolder();   // "it is the same folder"
+    static QString youCancelled(); // "you cancelled"
+    static QString cancelledCopying(); // "Cancelled copying": the user closed the F5 name box
+    static QString differentReasons(qsizetype reasons); // "for two different reasons"
     // There is more to see than the line says: anything not plainly done, or a cancel after some
     // was done. Not for one object: its line says it all.
     static bool hasDetails(const core::TransferTaskInfo &task);
@@ -129,6 +124,8 @@ public:
     static QStringList failureReasons(const core::TransferTaskInfo &task, bool named);
     // "3 файли і 1 папку": what a Delete takes (task 022).
     static QString filesAndFolders(qint64 files, qint64 folders);
+    // The same after "copying", "the copy of": "копіювання 3 файлів".
+    static QString filesAndFoldersOf(qint64 files, qint64 folders);
     static QString objectCount(qint64 folders, qint64 files); // "1 папка, 50 файлів"
     static QString shortReason(const core::TransferFailure &failure);
     static QString error(core::TransferErrorKind kind);
@@ -190,40 +187,49 @@ private:
 
     static QString speed(double bytesPerSecond);
     static QString duration(qint64 seconds);
-    static QString objects(const core::TransferTaskInfo &task);     // "1 папку, 50 файлів"
-    static QString places(const core::TransferTaskInfo &task);      // "з «Маки» у «Мальви»", "з «Маки» у Кошик"
+    static QString fromTo(const core::TransferTaskInfo &task); // "from “Маки” to “Мальви”"
     static QStringList placeNames(const core::TransferTaskInfo &task);
-    // A finished task, in the parts of the rule of task 033.
-    struct Result
+    // What was done of what was chosen.
+    struct Part
     {
-        QString verdict;  // "Скопійовано", "Скасовано копіювання", "Не скопійовано"
-        bool colon = false; // an undo: "Скасовано: перемістити 12 файлів"
-        QString places;   // "з «Маки» у «Мальви»", "«звіт.pdf» з «Завантаження» у «Documents»"
-        QString numbers;  // "137 з 250", "скопійовано 19 з 24", "50 файлів"
-        QStringList reasons;
-        bool accent = false; // a failure: the verdict and the places in the orange accent
-        QString reason() const; // the one reason, or how many
+        qint64 done = 0;
+        qint64 total = 0;
     };
-    static Result finishedResult(const core::TransferTaskInfo &task);
-    static QString verdict(const core::TransferTaskInfo &task, bool cancelled, bool done);
+    static Part partOf(const core::TransferTaskInfo &task);
+    static QString ofAll(const core::TransferTaskInfo &task);                          // "30 of 50"
+    static QString ofFiles(const core::TransferTaskInfo &task, qint64 part, qint64 total); // "3 of 40 files"
+    static qint64 sumFiles(const core::TransferTaskInfo &task);
+    static qint64 sumFolders(const core::TransferTaskInfo &task);
+    static State stateOf(const core::TransferTaskInfo &task);
+    // The sentence of a task at work, and what follows its colon ("4 files", "waiting for its turn").
+    static QString runningText(const core::TransferTaskInfo &task, const QString &after);
+    static QString runningAfter(const core::TransferTaskInfo &task);
+    static Row severalTasks(const QList<const core::TransferTaskInfo *> &active, int *progress);
+    // The bytes and the percent of a task that is not finished.
+    static void addProgress(const core::TransferTaskInfo &task, Row &row);
+    // "copying 12 files", "creating the folder “Рахунки”"; "the copy of 12 files" while it runs.
+    static QString stepAction(const core::ActionStep &step);
+    static QString stepThing(const core::ActionStep &step);
+    static Line copyResult(const core::TransferTaskInfo &task);
+    static Line deleteResult(const core::TransferTaskInfo &task);
+    static Line stepResult(const core::TransferTaskInfo &task);
+    // The places of a copy or a move; `named`: with the one object's name.
     static QString route(const core::TransferTaskInfo &task, bool *named);
-    static QString numbers(const core::TransferTaskInfo &task, bool cancelled, bool one);
+    static QStringList notes(const core::TransferTaskInfo &task);              // done in another way
+    static QList<core::ResultGroup> leftOut(const core::TransferTaskInfo &task); // not done
     static QStringList reasons(const core::TransferTaskInfo &task, bool one);
     static QString reason(const core::TransferTaskInfo &task, core::ResultGroup group, bool alone);
     // The whole reason when nothing was done and there is only this one.
     static QString onlyReason(const core::TransferTaskInfo &task, core::ResultGroup group);
+    // The rest, when the line counts what was done: "the other 113 are already there".
+    static QString otherReason(const core::TransferTaskInfo &task, core::ResultGroup group);
     static QString intoItself(const core::TransferTaskInfo &task, const QString &name);
-    static QString ofAll(const core::TransferTaskInfo &task); // "30 з 50"
-    static State stateOf(const core::TransferTaskInfo &task);
-    static QString fromCloud(const QString &name); // "з OneDrive", "з хмари"
-    static Row severalTasks(const QList<const core::TransferTaskInfo *> &active, int *progress);
-    // Queued, paused, counting, the bytes and the percent of a task that is not finished.
-    static void addProgress(const core::TransferTaskInfo &task, Row &row);
-    static QString alsoForGood(const core::ResultGroupInfo &group);
     static QString plainReason(const core::TransferFailure &failure);
     static QString problem(const core::TransferTaskInfo &task);
-    // One object, as a whole sentence with its name: "«звіт.pdf» після цього змінено".
+    // One object, as a whole sentence with its name: "“report.pdf” is open in another program".
     static QString failureSentence(const core::TransferFailure &failure);
+    // About the object the line names: "it is open in another program".
+    static QString namedReason(const core::TransferFailure &failure);
     static QString toolTip(const core::TransferTaskInfo &task);
 };
 

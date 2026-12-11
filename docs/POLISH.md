@@ -11,5 +11,5 @@ touches the same place.
   when it did not answer for 100 ms or more. Run it again when the gap shows up.
 - DUO crashes when it quits (0xC0000005 / exit 139), also on `main` (seen in task 033 after the shots probe, the bulk
   probe and a plain close of the window). Cause not looked for.
-- "Opened 2 of 3: …" (opening several files) still joins two reasons with " · " and has no "Подробиці"; the one rule
-  for result lines of task 033 covers transfers only.
+- "Opened 1 of 4 files, for three different reasons" (opening several files) has no "Подробиці" to list the reasons
+  (task 033 counts them in the line, as for transfers).

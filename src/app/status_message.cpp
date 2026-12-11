@@ -127,7 +127,7 @@ QString StatusMessage::shownText() const
     if (m_line->isHidden())
         return m_textPage->isHidden() ? QString() : m_label->text();
     const TransferTexts::Row &row = m_status.row;
-    QStringList texts{row.text(), row.bytes, row.percent, row.left};
+    QStringList texts{row.text, row.bytes, row.percent, row.left};
     texts.removeAll(QString());
     return texts.join(QStringLiteral(" | "));
 }
@@ -185,11 +185,13 @@ void StatusMessage::showStatus()
         m_line->cancelButton()->setToolTip(m_status.active > 1 ? tr("Cancel all tasks") : QString());
         return;
     }
-    const TransferTexts::Line line = notice ? TransferTexts::Line::of(m_notice) : m_status.line;
     const State state = notice ? m_noticeState : m_status.state;
+    // Waiting for the user or failed not by the user's will: the whole sentence in orange (task 033).
+    const TransferTexts::Line line = notice ? TransferTexts::Line{m_notice, state == State::Failed || state == State::Waiting}
+                                            : m_status.line;
     const TransferColors colors(palette());
-    m_label->setText(TextToFit{.text = line.text(),
-                               .head = line.head.size(),
+    m_label->setText(TextToFit{.text = line.text,
+                               .head = line.coloured ? line.text.size() : 0,
                                .names = notice ? QStringList() : m_status.names});
     m_label->setToolTip(notice ? QString() : m_status.toolTip);
     m_label->setHeadColor(state == State::Failed || state == State::Waiting ? colors.waiting : QColor());

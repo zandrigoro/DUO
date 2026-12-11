@@ -539,7 +539,7 @@ void PaneWidget::renameTo(const QString &name, bool leaving)
     if (!result.ok) {
         const QString reason = FileActionTexts::renameReason(old, result);
         if (leaving)
-            emit notice(FileActionTexts::notRenamed(reason), true);
+            emit notice(FileActionTexts::notRenamed(old, reason), true);
         else
             editor->showError(reason);
         return;

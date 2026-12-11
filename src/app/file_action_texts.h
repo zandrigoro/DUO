@@ -29,7 +29,8 @@ public:
 
     // The status bar after the actions.
     static QString renamed(const QString &from, const QString &to);
-    static QString notRenamed(const QString &reason);
+    // "Could not rename “a”: that name is already used in this folder".
+    static QString notRenamed(const QString &name, const QString &reason);
     static QString created(const QString &name, bool isFolder);
     static QString notCreated(const QString &reason, bool isFolder);
     // Why nothing was created in `folder`.

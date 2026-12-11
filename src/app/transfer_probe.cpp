@@ -1178,9 +1178,9 @@ private:
         const TransferTexts::Row &row = message()->status().row;
         if (textsChecked())
             check(name + QStringLiteral(", panel closed: the row of the task"),
-                  message()->status().columns && row.text() == text, row.text());
+                  message()->status().columns && row.text == text, row.text);
         check(name + QStringLiteral(", panel closed: all of its text in the accent"),
-              row.accent() == row.text().size() && row.tone == TransferTexts::Row::Tone::Waiting);
+              row.coloured && row.accent() == row.text.size());
         check(name + QStringLiteral(", panel closed: the toggle is still orange"), toggleIsOrange());
         statusShot(name, State::Waiting);
         sendClick(message()->toggle());
@@ -1220,7 +1220,7 @@ private:
         const QString drive = place.contains(QStringLiteral("no-trash"))
                                   ? QStringLiteral(" на ") + core::driveName(path("m2 no-trash/Мальви"))
                                   : QString();
-        expectQuestion(name, QStringLiteral("Копіювання з «Маки» у «Мальви»%1 · 1 папка, 50 файлів").arg(drive));
+        expectQuestion(name, QStringLiteral("Копіювання з «Маки» у «Мальви»%1: чекає на ваше рішення").arg(drive));
         shoot(name);
         answer(id, card, Outcome::Incoming, name + QStringLiteral("-result"), replaced);
     }
@@ -1282,7 +1282,7 @@ private:
         QuestionCard *card = waitForCard(id);
         if (!card)
             return;
-        expectQuestion(QStringLiteral("one"), QStringLiteral("Копіювання з «Завантаження» у «Documents» · 1 файл"));
+        expectQuestion(QStringLiteral("one"), QStringLiteral("Копіювання з «Завантаження» у «Documents»: чекає на ваше рішення"));
         shoot(QStringLiteral("one"));
         answer(id, card, Outcome::Existing, QStringLiteral("one-skipped"),
                "Не скопійовано «звіт.pdf» з «Завантаження» у «Documents» · ви пропустили");
@@ -1305,7 +1305,7 @@ private:
         if (!card)
             return;
         check(QStringLiteral("same: the buttons"), buttons(card) == QList{Outcome::Separate, Outcome::Existing});
-        expectQuestion(QStringLiteral("same"), QStringLiteral("Копіювання з «AZ» у «7777» · 1 папка, 396 файлів"));
+        expectQuestion(QStringLiteral("same"), QStringLiteral("Копіювання з «AZ» у «7777»: чекає на ваше рішення"));
         shoot(QStringLiteral("same"));
         answer(id, card, Outcome::Existing, QStringLiteral("same-skipped"),
                "Не скопійовано з «AZ» у «7777» · 396 файлів · усе вже є, точно таке саме");
@@ -1397,8 +1397,9 @@ private:
         check(QStringLiteral("many: progress does not open the panel"),
               !panel()->isVisible() && message()->toggle()->isVisible());
         check(QStringLiteral("many: what runs and what waits"),
-              message()->status().row.kind == QStringLiteral("2 завдання")
-                  && message()->status().row.what == QStringLiteral("з «Відео» у «Архів» · копіювання; переміщення чекає"),
+              !textsChecked()
+                  || message()->status().row.text
+                         == QStringLiteral("Копіювання з «Відео» у «Архів»: 1 папка, 4 файли; ще 1 завдання чекає"),
               message()->shownText());
         check(QStringLiteral("many: nobody waits for an answer, the toggle is not orange"), !toggleIsOrange());
         const QList<QList<int>> bar = barColumns();

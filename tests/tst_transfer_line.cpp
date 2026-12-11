@@ -25,12 +25,9 @@ constexpr int kLineAt780 = 780 - TransferLine::kLeftMargin - TransferLine::kRigh
 
 TransferTexts::Row rowOf(const QString &kind)
 {
-    const QString places = QStringLiteral("з «DUO-test» у «1-Фотограф»");
     TransferTexts::Row row;
-    row.kind = kind;
-    row.what = places + QStringLiteral(" · 176 папок, 554 файли");
-    row.places = places.size();
-    row.names = {QStringLiteral("«DUO-test»"), QStringLiteral("«1-Фотограф»")};
+    row.setText(kind + QStringLiteral(" з «DUO-test» у «1-Фотограф»: 176 папок, 554 файли"),
+                {QStringLiteral("«DUO-test»"), QStringLiteral("«1-Фотограф»")});
     row.bytes = QStringLiteral("1,2 ГБ з 3,4 ГБ");
     row.percent = QStringLiteral("35%");
     row.left = QStringLiteral("ще ~2 хв");
@@ -45,19 +42,6 @@ std::unique_ptr<TransferLine> shownLine(const TransferTexts::Row &row, int width
     line->show();
     QCoreApplication::processEvents();
     return line;
-}
-
-// Which columns of pixels of the widget have something painted on the ground.
-QList<bool> inkOf(QWidget *widget)
-{
-    const QImage image = widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-    const int ground = qGray(image.pixel(0, 0));
-    QList<bool> ink(image.width(), false);
-    for (int x = 0; x < image.width(); ++x) {
-        for (int y = 0; y < image.height() && !ink[x]; ++y)
-            ink[x] = std::abs(qGray(image.pixel(x, y)) - ground) > 40;
-    }
-    return ink;
 }
 
 } // namespace
@@ -79,20 +63,10 @@ private slots:
         QFETCH(QString, kind);
         const TransferTexts::Row row = rowOf(kind);
         const auto line = shownLine(row, TransferLine::kMaximumWidth);
-        QCOMPARE(line->text()->text(), kind + QLatin1Char(' ') + row.what);
+        QCOMPARE(line->text()->text(), row.text);
         QCOMPARE(line->text()->x(), 0);
-
-        // On the picture: the verb ends, one space is free, the text begins.
-        QFont bold = line->font();
-        bold.setBold(true);
-        const int verb = QFontMetrics(bold).horizontalAdvance(kind);
-        const int space = QFontMetrics(line->font()).horizontalAdvance(QLatin1Char(' '));
-        const QList<bool> ink = inkOf(line->text());
-        const qsizetype verbEnd = ink.lastIndexOf(true, verb + space / 2);
-        const qsizetype textStart = ink.indexOf(true, verb + space / 2 + 1);
-        QVERIFY2(verbEnd >= verb - 4, qPrintable(QStringLiteral("%1 of %2").arg(verbEnd).arg(verb)));
-        QVERIFY2(textStart >= 0 && textStart <= verb + space + 4,
-                 qPrintable(QStringLiteral("%1, the verb %2, a space %3").arg(textStart).arg(verb).arg(space)));
+        // One sentence in one font (task 033): nothing is bold.
+        QVERIFY(!line->text()->font().bold());
     }
 
     void rightPartStays()
@@ -104,9 +78,7 @@ private slots:
             for (const char *kind : {"Переміщення", "Видалення", "Скасування", "2 завдання"}) {
                 TransferTexts::Row row = rowOf(QString::fromUtf8(kind));
                 QCOMPARE(shownLine(row, width)->columnEdges(), first);
-                row.what = QStringLiteral("«a»"); // a short text does not move them
-                row.places = 0;
-                row.names.clear();
+                row.setText(QStringLiteral("«a»"), {}); // a short text does not move them
                 QCOMPARE(shownLine(row, width)->columnEdges(), first);
             }
         }
@@ -115,18 +87,18 @@ private slots:
     void cutAtTheEnd()
     {
         TransferTexts::Row row = rowOf(QStringLiteral("Копіювання"));
-        const QString places = row.text().left(row.kind.size() + 1 + row.places);
+        const QString places = row.text.left(row.places);
 
         // The smallest window: the verb and the places come before the counts (024-fix-1).
         const auto small = shownLine(row, kLineAt780);
         QVERIFY2(small->text()->shownText().startsWith(places), qPrintable(small->text()->shownText()));
 
-        row.what += QStringLiteral(", ще багато слів").repeated(20);
+        row.setText(row.text + QStringLiteral(", ще багато слів").repeated(20), row.names);
         const auto line = shownLine(row, kLineAt780);
         const QString shown = line->text()->shownText();
         QVERIFY(line->text()->isCut());
         QVERIFY2(shown.startsWith(places) && shown.endsWith(QChar(0x2026)), qPrintable(shown));
-        QVERIFY(row.text().startsWith(shown.chopped(1)));
+        QVERIFY(row.text.startsWith(shown.chopped(1)));
         // It takes all the room up to the gap before the numbers.
         const QList<int> edges = line->columnEdges();
         QCOMPARE(edges[0] + line->text()->width(), edges[1] - 12);

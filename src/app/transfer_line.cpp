@@ -14,16 +14,11 @@ namespace {
 
 constexpr int kColumnGap = 12;
 
-// The verb and what it is about: one text. The verb belongs to what is cut last; the part in
-// the accent is the head (task 033: in the usual font).
+// One sentence (task 033). A coloured one is in the accent from the first word to the end, in the
+// usual font.
 TextToFit textOf(const TransferTexts::Row &row)
 {
-    const qsizetype before = row.kind.size() + 1; // the verb and the space
-    return {.text = row.text(),
-            .head = row.accent(),
-            .places = row.places > 0 ? before + row.places : 0,
-            .tail = row.tail,
-            .names = row.names};
+    return {.text = row.text, .head = row.accent(), .places = row.places, .tail = row.tail, .names = row.names};
 }
 
 } // namespace
@@ -155,9 +150,8 @@ void TransferLine::resizeEvent(QResizeEvent *event)
 
 void TransferLine::applyColors()
 {
-    using Tone = TransferTexts::Row::Tone;
     const TransferColors colors(palette());
-    m_text->setHeadColor(m_row.tone != Tone::Normal ? colors.waiting : QColor());
+    m_text->setHeadColor(m_row.coloured ? colors.waiting : QColor());
 }
 
 void TransferLine::changeEvent(QEvent *event)

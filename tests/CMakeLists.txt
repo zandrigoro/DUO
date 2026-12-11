@@ -42,6 +42,9 @@ endif()
 duo_add_test(tst_clipboard)
 duo_add_test(tst_drag)
 duo_add_test(tst_selection)
+# The texts of docs/TEXTS.md in every translations/duo_*.ts (task 033).
+duo_add_test(tst_texts)
+target_compile_definitions(tst_texts PRIVATE DUO_TRANSLATIONS_DIR="${PROJECT_SOURCE_DIR}/translations")
 
 # The mouse and the keys of the selection in the two real views (task 023). The only test with
 # widgets; it needs no screen (Qt's "offscreen" platform).

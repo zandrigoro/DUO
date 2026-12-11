@@ -67,7 +67,7 @@ QString FileActionTexts::nameProblem(const core::NameCheck &check)
     case NameProblem::TooLong:
         return tr("The name is too long");
     case NameProblem::Taken:
-        return tr("This name is already taken in this folder");
+        return tr("That name is already used in this folder");
     }
     return {};
 }
@@ -88,19 +88,23 @@ QString FileActionTexts::renamed(const QString &from, const QString &to)
     return tr("Renamed “%1” to “%2”").arg(from, to);
 }
 
-QString FileActionTexts::notRenamed(const QString &reason)
+QString FileActionTexts::notRenamed(const QString &name, const QString &reason)
 {
-    return tr("Not renamed: %1").arg(reason);
+    // The reasons of the name box are sentences of their own ("That name is …"): here they follow a colon.
+    QString why = reason;
+    if (!why.isEmpty())
+        why[0] = why.at(0).toLower();
+    return tr("Could not rename “%1”: %2").arg(name, why);
 }
 
 QString FileActionTexts::created(const QString &name, bool isFolder)
 {
-    return (isFolder ? tr("Folder created: “%1”") : tr("File created: “%1”")).arg(name);
+    return (isFolder ? tr("Created the folder “%1”") : tr("Created the file “%1”")).arg(name);
 }
 
 QString FileActionTexts::notCreated(const QString &reason, bool isFolder)
 {
-    return (isFolder ? tr("Folder not created: %1") : tr("File not created: %1")).arg(reason);
+    return (isFolder ? tr("Could not create the folder: %1") : tr("Could not create the file: %1")).arg(reason);
 }
 
 QString FileActionTexts::createReason(const QString &folder, const core::FileActionResult &result)
@@ -134,20 +138,22 @@ QString FileActionTexts::renameReason(const QString &name, const core::FileActio
 {
     if (!result.check.ok())
         return nameProblem(result.check);
+    Q_UNUSED(name); // the line names it already
     if (result.cause == SystemErrorCause::InUse)
-        return tr("“%1” is open in another program").arg(name);
+        return tr("it is open in another program");
     if (result.cause == SystemErrorCause::NoAccess)
-        return tr("no access to “%1”").arg(name);
+        return tr("no access to it");
     return result.detail.trimmed();
 }
 
 QString FileActionTexts::copiedAs(core::CopyAs as, qsizetype count, const QString &text)
 {
-    const bool one = count == 1;
-    const QString what = one ? text : QString::number(count);
-    if (as == core::CopyAs::Name)
-        return (one ? tr("Copied the name: %1") : tr("Copied the names: %1", "%1 is how many")).arg(what);
-    return (one ? tr("Copied the path: %1") : tr("Copied the paths: %1", "%1 is how many")).arg(what);
+    const int n = static_cast<int>(count);
+    if (count == 1)
+        return (as == core::CopyAs::Name ? tr("Copied the name “%1”") : tr("Copied the path “%1”")).arg(text);
+    return TransferTexts::withCount(as == core::CopyAs::Name ? tr("Copied %n name(s)", nullptr, n)
+                                                             : tr("Copied %n path(s)", nullptr, n),
+                                    count);
 }
 
 QString FileActionTexts::noFilesToPaste()
@@ -162,7 +168,7 @@ QString FileActionTexts::alreadyInFolder()
 
 QString FileActionTexts::clipboardRefused()
 {
-    return tr("the clipboard is busy, try again");
+    return tr("Could not copy: another program is using the clipboard, try again");
 }
 
 QString FileActionTexts::dropHint(core::DropEffect effect, const QString &folder)
@@ -186,8 +192,8 @@ QString FileActionTexts::openReason(const QString &path, const core::platform::O
         return {};
     case OpenStatus::NoProgram: {
         const QString extension = core::splitFileName(QFileInfo(path).fileName(), false).ext;
-        return extension.isEmpty() ? tr("there is no program for files without an extension")
-                                   : tr("there is no program for .%1 files").arg(extension);
+        return extension.isEmpty() ? tr("no program opens files without an extension")
+                                   : tr("no program opens .%1 files").arg(extension);
     }
     case OpenStatus::Missing:
         return tr("the file is no longer there");
@@ -203,27 +209,35 @@ QString FileActionTexts::openReason(const QString &path, const core::platform::O
 
 QString FileActionTexts::notOpened(const core::OpenReport &report)
 {
+    // One sentence (task 033): one reason after the colon; several are counted.
     QStringList why;
     if (!report.failures.isEmpty()) {
         const core::OpenReport::Failure &first = report.failures.first();
         const QString name = QFileInfo(first.path).fileName();
         const QString reason = openReason(first.path, first.result);
-        const int more = static_cast<int>(report.failures.size()) - 1;
         if (report.files == 1 && report.folders == 0)
-            return tr("Not opened “%1”: %2").arg(name, reason);
-        why << tr("“%1”: %2", "a file that was not opened, and why").arg(name, reason);
-        if (more > 0)
-            why << tr("%n more not opened", nullptr, more);
+            return tr("Could not open “%1”: %2").arg(name, reason);
+        if (report.failures.size() == 1)
+            why << tr("%1 (“%2”)", "why, then the file it is about").arg(reason, name);
+        for (const core::OpenReport::Failure &failure : report.failures) { // each reason once
+            const QString text = openReason(failure.path, failure.result);
+            if (report.failures.size() > 1 && !why.contains(text))
+                why << text;
+        }
     }
     if (report.overLimit())
-        why << tr("more than %1 at once are not opened").arg(core::FileOpener::kMaxAtOnce);
+        why << tr("DUO opens at most %1 at once").arg(core::FileOpener::kMaxAtOnce);
     if (report.folders > 0)
         why << tr("folders open one at a time");
     if (why.isEmpty())
         return {};
-    return tr("Opened %1 of %2: %3")
-        .arg(QString::number(report.opened), QString::number(report.files + report.folders),
-             why.join(QStringLiteral(" · ")));
+    const qint64 all = report.files + report.folders;
+    const QString opened = TransferTexts::withCount(tr("Opened %n of %1 file(s)", "Opened 10 of 25 files", static_cast<int>(report.opened)),
+                                                    report.opened)
+                               .arg(TransferTexts::count(all));
+    if (why.size() == 1)
+        return tr("%1: %2", "Opened 10 of 25 files: DUO opens at most 10 at once").arg(opened, why.first());
+    return tr("%1, %2", "Opened 3 of 25 files, for two different reasons").arg(opened, TransferTexts::differentReasons(why.size()));
 }
 
 } // namespace duo::app

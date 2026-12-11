@@ -447,7 +447,7 @@ void MainWindow::runTransfer(TransferAction action)
     case core::PaneTransfer::NoTarget:
         return;
     case core::PaneTransfer::SameFolder:
-        showNotice(TransferTexts::notMoved(TransferTexts::sameFolder()), kNotDoneNoticeMs,
+        showNotice(TransferTexts::nothingMoved(TransferTexts::sameFolder()), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
         return;
     case core::PaneTransfer::AskName:
@@ -507,7 +507,7 @@ void MainWindow::putFiles(bool cut)
     const PaneWidget *from = pane(m_state.activePane());
     const QStringList names = from->selectedNames();
     if (!names.isEmpty() && !m_clipboard.putFiles(from->shownFolder(), names, cut, from->selectedFolders()))
-        showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
+        showNotice(FileActionTexts::clipboardRefused(), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
 }
 
@@ -524,7 +524,7 @@ void MainWindow::copyAs(core::CopyAs as)
     if (m_clipboard.putText(text))
         showNotice(FileActionTexts::copiedAs(as, paths.size(), text), kDoneNoticeMs);
     else
-        showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
+        showNotice(FileActionTexts::clipboardRefused(), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
 }
 
@@ -547,7 +547,7 @@ void MainWindow::showPasteResult(const core::PasteResult &result)
         showNotice(FileActionTexts::noFilesToPaste(), kDoneNoticeMs);
         break;
     case State::SameFolder:
-        showNotice(TransferTexts::notMoved(FileActionTexts::alreadyInFolder()), kNotDoneNoticeMs,
+        showNotice(TransferTexts::nothingMoved(FileActionTexts::alreadyInFolder()), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
         break;
     case State::AskName:
