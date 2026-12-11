@@ -20,6 +20,9 @@
 #ifdef Q_OS_MACOS
 #include <sys/xattr.h>
 #endif
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 using namespace duo::core;
 using namespace duo::tests;
@@ -262,6 +265,49 @@ private slots:
         QCOMPARE(readFile(at("b/file")), QByteArray("locked"));
 #else
         QSKIP("Finder's lock is a part of macOS.");
+#endif
+    }
+
+    // A download carries a second stream beside its data (the "Zone.Identifier" Windows puts on files from the web,
+    // and editors add more): the copy takes it along, yet only the data is the size the queue compares.
+    void windowsStreamsBesideTheDataAreNotCounted()
+    {
+#ifdef Q_OS_WIN
+        const QByteArray data = pattern(4096 + 7);
+        QVERIFY(writeFile(at("a/file.avif"), data));
+        const std::wstring stream = QDir::toNativeSeparators(at("a/file.avif:Zone.Identifier")).toStdWString();
+        const HANDLE handle = CreateFileW(stream.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                          FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle == INVALID_HANDLE_VALUE)
+            QSKIP("The disk of the temporary folder keeps no second streams.");
+        const QByteArray zone = QByteArray("[ZoneTransfer]\r\nZoneId=3\r\n").repeated(40);
+        DWORD written = 0;
+        const bool wrote = WriteFile(handle, zone.constData(), DWORD(zone.size()), &written, nullptr);
+        CloseHandle(handle);
+        QVERIFY(wrote && written == DWORD(zone.size()));
+
+        LocalTransferFileSystem disks(LocalTransferFileSystem::kDefaultBlockBytes, false);
+        qint64 reported = 0;
+        const CopyResult result = disks.copyFile(at("a/file.avif"), at("b/file.avif"), [&reported](qint64 bytes) {
+            reported += bytes;
+            return true;
+        });
+        QVERIFY2(result.status == CopyStatus::Copied, qPrintable(result.detail));
+        QCOMPARE(result.sourceBytes, data.size());
+        QCOMPARE(result.bytes, data.size());
+        QCOMPARE(reported, data.size());
+        QCOMPARE(readFile(at("b/file.avif")), data);
+
+        QVERIFY(QDir().mkpath(at("c")));
+        TransferQueue queue(std::make_shared<LocalTransferFileSystem>(LocalTransferFileSystem::kDefaultBlockBytes,
+                                                                      false));
+        const quint64 id = queue.add(TransferKind::Copy, {at("a/file.avif")}, at("c"));
+        QTRY_VERIFY_WITH_TIMEOUT(!queue.hasActiveTasks(), 30000);
+        QCOMPARE(queue.task(id)->state, TransferState::Done);
+        QVERIFY(queue.task(id)->failures.isEmpty());
+        QCOMPARE(readFile(at("c/file.avif")), data);
+#else
+        QSKIP("Second streams of a file are a part of Windows.");
 #endif
     }
 
