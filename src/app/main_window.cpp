@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "quit_question.h"
 
 #include <QAbstractItemView>
 #include <QActionGroup>
@@ -278,10 +279,10 @@ QMenu *MainWindow::createMainMenu(QWidget *parent)
         });
     };
     addNew(m_mainMenu, tr("New folder"), FileAction::NewFolder);
-    QMenu *newFile = m_mainMenu->addMenu(tr("New file"));
-    addNew(newFile, tr("Text file"), FileAction::NewTextFile);
-    addNew(newFile, tr("Markdown"), FileAction::NewMarkdownFile);
-    addNew(newFile, tr("Other file…"), FileAction::NewOtherFile);
+    addNew(m_mainMenu, tr("New file"), FileAction::NewFile); // the name typed in the pane decides the type
+    m_mainMenu->addSeparator();
+    addNew(m_mainMenu, tr("Rename"), FileAction::Rename);
+    addNew(m_mainMenu, tr("Change extension"), FileAction::ChangeExtension);
     m_mainMenu->addSeparator();
     const auto add = [this](QMenu *menu, const QString &text, ClipboardAction action) {
         return menu->addAction(text + QLatin1Char('\t') + clipboardShortcutText(action), this,
@@ -476,11 +477,14 @@ void MainWindow::runFileAction(FileAction action)
     case FileAction::Rename:
         pane(m_state.activePane())->startRename();
         break;
+    case FileAction::ChangeExtension:
+        pane(m_state.activePane())->startRename(RenameEditor::Select::Extension);
+        break;
     case FileAction::NewFolder:
-    case FileAction::NewTextFile:
-    case FileAction::NewMarkdownFile:
-    case FileAction::NewOtherFile:
         pane(m_state.activePane())->createItem(action);
+        break;
+    case FileAction::NewFile:
+        pane(m_state.activePane())->startNewFile();
         break;
     }
 }
@@ -689,17 +693,15 @@ void MainWindow::onOpenFinished(const core::OpenReport &report)
 bool MainWindow::confirmCloseWithTransfers()
 {
     if (!m_transfers.hasActiveTasks())
-        return true;
-    // The only question DUO asks about transfers (inventory section 12).
-    QMessageBox box(QMessageBox::Question, tr("DUO"), tr("Transfers are running"),
-                    QMessageBox::NoButton, this);
-    QPushButton *wait = box.addButton(tr("Wait"), QMessageBox::RejectRole);
-    QPushButton *cancelAndExit = box.addButton(tr("Cancel and exit"), QMessageBox::AcceptRole);
-    box.setDefaultButton(wait);
-    box.setEscapeButton(wait);
-    box.exec();
-    if (box.clickedButton() != cancelAndExit)
+        return true; // nothing runs: DUO closes at once
+    // The only question DUO asks about transfers (inventory section 12; the look and texts: task 034).
+    QuitQuestion question(TransferTexts::stillRunning(m_transfers.tasks()), this);
+    m_quitQuestion = &question;
+    const bool stop = question.exec() == QDialog::Accepted;
+    m_quitQuestion = nullptr;
+    if (!stop)
         return false;
+    // As Cancel: each task stops and removes its unfinished file, then DUO closes.
     m_transfers.cancelAllAndWait();
     return true;
 }

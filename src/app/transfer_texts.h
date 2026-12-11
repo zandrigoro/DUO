@@ -18,6 +18,13 @@ class TransferTexts
 
 public:
     static QString size(qint64 bytes);
+    // The question before DUO closes while tasks work or wait (task 034): "Copying is still running:
+    // 3.0 GB of 12.0 GB"; several tasks are counted. Only the active ones of `tasks` count.
+    static QString stillRunning(const QList<core::TransferTaskInfo> &tasks);
+    static QString stopAndClose();   // its button that stops the tasks
+    static QString stopAndCloseText();
+    static QString doNotClose();     // its default button
+    static QString doNotCloseText();
     static QString quoted(const QString &name); // "«звіт.pdf»"
     // "11,446" in English, "11 446" (a thin space) in Ukrainian: QLocale of the language (task 033).
     static QString count(qint64 number);

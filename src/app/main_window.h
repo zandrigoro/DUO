@@ -20,6 +20,7 @@
 #include "duo/core/tree/pane_tree.h"
 #include "delete_question.h"
 #include "navigation_keys.h"
+#include "quit_question.h"
 
 class QAction;
 class QBoxLayout;
@@ -82,6 +83,8 @@ public:
     QMenu *mainMenu() const { return m_mainMenu; }
     // The open question before deleting for good, or nullptr.
     DeleteQuestion *deleteQuestion() const { return m_deleteQuestion; }
+    // The open question before DUO closes while transfers run (task 034), or nullptr.
+    QuitQuestion *quitQuestion() const { return m_quitQuestion; }
     StatusMessage *statusMessage() const { return m_message; }
     TransfersPanel *transfersPanel() const { return m_transfersPanel; }
 
@@ -136,6 +139,7 @@ private:
     void onOpenFinished(const core::OpenReport &report);
     // The exit question while transfers run; true when the window may close.
     bool confirmCloseWithTransfers();
+    QPointer<QuitQuestion> m_quitQuestion;
 
     core::WindowLayoutState &m_state;
     core::ListSettings &m_listSettings;

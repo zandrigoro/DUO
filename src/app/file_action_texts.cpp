@@ -68,18 +68,16 @@ QString FileActionTexts::nameProblem(const core::NameCheck &check)
         return tr("The name is too long");
     case NameProblem::Taken:
         return tr("That name is already used in this folder");
+    case NameProblem::PathSeparator:
+        return tr("A file name cannot contain “/” or “\\”: folders are not created here");
     }
     return {};
 }
 
 QString FileActionTexts::newItemName(FileAction action)
 {
-    if (action == FileAction::NewTextFile)
-        return tr("New text file", "the name of a file just created") + QStringLiteral(".txt");
-    if (action == FileAction::NewMarkdownFile)
-        return tr("New file", "the name of a file just created") + QStringLiteral(".md");
-    if (action == FileAction::NewOtherFile)
-        return tr("New file", "the name of a file just created");
+    if (action == FileAction::NewFile) // ".txt" stays visible: the user may change it to any extension
+        return tr("New file", "the first name of a new file, before its extension .txt") + QStringLiteral(".txt");
     return tr("New folder", "the name of a folder just created");
 }
 
@@ -100,6 +98,16 @@ QString FileActionTexts::notRenamed(const QString &name, const QString &reason)
 QString FileActionTexts::created(const QString &name, bool isFolder)
 {
     return (isFolder ? tr("Created the folder “%1”") : tr("Created the file “%1”")).arg(name);
+}
+
+QString FileActionTexts::createdHidden(const QString &name)
+{
+    return tr("Created the file “%1”: it is hidden").arg(name);
+}
+
+QString FileActionTexts::alreadyExists(const QString &name)
+{
+    return tr("“%1” already exists in this folder").arg(name);
 }
 
 QString FileActionTexts::notCreated(const QString &reason, bool isFolder)

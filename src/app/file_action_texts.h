@@ -24,7 +24,7 @@ public:
     // The red line under the rename editor; empty for a good name.
     static QString nameProblem(const core::NameCheck &check);
 
-    // The name a new object gets: "Нова папка", "Новий текстовий файл.txt" (createsItem()).
+    // The name a new object gets: "Нова папка", "Новий файл.txt" (createsItem()).
     static QString newItemName(FileAction action);
 
     // The status bar after the actions.
@@ -32,6 +32,10 @@ public:
     // "Could not rename “a”: that name is already used in this folder".
     static QString notRenamed(const QString &name, const QString &reason);
     static QString created(const QString &name, bool isFolder);
+    // A new file the list does not show (".gitignore" while hidden files are not shown; task 034).
+    static QString createdHidden(const QString &name);
+    // The red line of the editor of a new file whose typed name is taken (task 034).
+    static QString alreadyExists(const QString &name);
     static QString notCreated(const QString &reason, bool isFolder);
     // Why nothing was created in `folder`.
     static QString createReason(const QString &folder, const core::FileActionResult &result);

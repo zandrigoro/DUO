@@ -25,6 +25,6 @@ void installBulkProbe(MainWindow &window, core::TransferQueue &queue, core::Pane
 // The local disks with a fake Trash in the data folder; nullptr without the probe.
 std::shared_ptr<core::platform::TransferFileSystem> bulkProbeFileSystem();
 // A clipboard of its own, so the one of the system stays as it is; nullptr without the probe.
-core::SystemClipboard *bulkProbeClipboard();
+std::unique_ptr<core::SystemClipboard> bulkProbeClipboard();
 
 } // namespace duo::app

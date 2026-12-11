@@ -107,16 +107,16 @@ struct TransferKeyBinding
 const QList<TransferKeyBinding> &transferKeyBindings();
 std::optional<TransferAction> transferActionFor(const QKeyEvent &event);
 
-// Delete, rename, new folder (task 022), new file (task 027) in the active pane. Delete and rename
-// work while the keyboard is in its list; the new ones wherever it is in the window.
+// Delete, rename, new folder (task 022), new file (tasks 027, 034), change the extension (task 034)
+// in the active pane. Delete and rename work while the keyboard is in its list; the new ones
+// wherever it is in the window.
 enum class FileAction {
-    Delete,        // Delete: to the Trash
-    DeleteForGood, // Shift+Delete
-    Rename,        // F2
-    NewFolder,     // F7, Ctrl+Shift+N
-    NewTextFile,   // Shift+F4
-    NewMarkdownFile,
-    NewOtherFile, // any name, no extension
+    Delete,          // Delete: to the Trash
+    DeleteForGood,   // Shift+Delete
+    Rename,          // F2: the name before the extension selected
+    ChangeExtension, // Shift+F2: the extension selected
+    NewFolder,       // F7, Ctrl+Shift+N
+    NewFile,         // Shift+F7, Shift+F4: the name typed in the pane decides the type
 };
 
 struct FileKeyBinding
@@ -131,7 +131,7 @@ const QList<FileKeyBinding> &fileKeyBindings();
 std::optional<FileAction> fileActionFor(const QKeyEvent &event);
 // The name of the command, translated ("Видалити назавжди").
 QString fileActionName(FileAction action);
-// "F7"; empty for a command without a key.
+// "F7"; the first key of the command (the one the Menu shows); empty for a command without a key.
 QString fileShortcutText(FileAction action);
 // The command creates something in the folder of the active pane.
 bool createsItem(FileAction action);

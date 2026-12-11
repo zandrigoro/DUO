@@ -1,10 +1,12 @@
 #include "duo/core/actions/file_actions.h"
 
+#include "duo/core/list/file_list_model.h"
 #include "duo/core/targets/target_comparer.h"
 #include "duo/core/transfers/transfer_names.h"
 #include "duo/core/transfers/transfer_queue.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QSet>
@@ -21,6 +23,9 @@ constexpr int kRenameTries = 5;
 constexpr int kRenameWaitMs = 20;
 
 constexpr int kMaxNumber = 10000;
+
+// A template is a small file; a large one is not read at all.
+constexpr qint64 kMaxTemplateBytes = 32 * 1024 * 1024;
 
 bool existsAt(const QString &path)
 {
@@ -261,9 +266,52 @@ FileActionResult FileActions::createFolder(const QString &folder, const QString 
     return result;
 }
 
-FileActionResult FileActions::createFile(const QString &folder, const QString &baseName)
+NameCheck FileActions::checkNewFileName(const QString &folder, const QString &name) const
+{
+    if (name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')))
+        return {NameProblem::PathSeparator};
+    return checkNewName(folder, name);
+}
+
+void FileActions::setFileTemplates(std::shared_ptr<platform::FileTemplates> templates)
+{
+    m_templates = std::move(templates);
+}
+
+bool FileActions::templateData(const QString &name, QByteArray *data, QString *detail)
+{
+    const QString extension = splitFileName(name, false).ext;
+    if (extension.isEmpty())
+        return true; // no extension: an empty file
+    if (!m_templates)
+        m_templates = platform::createFileTemplates();
+    const platform::FileTemplate found = m_templates->templateFor(extension);
+    if (found.file.isEmpty()) {
+        *data = found.data;
+        return true;
+    }
+    QFile file(found.file);
+    if (file.size() > kMaxTemplateBytes || !file.open(QIODevice::ReadOnly)) {
+        *detail = file.errorString();
+        return false;
+    }
+    *data = file.readAll();
+    return true;
+}
+
+FileActionResult FileActions::createFile(const QString &folder, const QString &name, bool numbered)
 {
     FileActionResult result;
+    if (!numbered) {
+        result.check = checkNewFileName(folder, name);
+        if (!result.check.ok())
+            return result;
+    }
+    QByteArray data;
+    if (!templateData(name, &data, &result.detail)) {
+        data.clear(); // a template that cannot be read: the file is made empty, as with none
+        result.detail.clear();
+    }
     const QString temporary = QDir(folder).filePath(
         QStringLiteral(".duo-%1.tmp").arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0')));
     if (!m_fs->createFile(temporary, &result.detail)) {
@@ -271,20 +319,43 @@ FileActionResult FileActions::createFile(const QString &folder, const QString &b
         result.folderMissing = !QFileInfo::exists(folder);
         return result;
     }
+    if (!data.isEmpty()) {
+        QFile file(temporary);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::ExistingOnly) || file.write(data) != data.size()
+            || !file.flush()) {
+            result.detail = file.errorString();
+            file.close();
+            result.cause = m_fs->errorCause(result.detail);
+            m_fs->removeFile(temporary, nullptr);
+            return result;
+        }
+    }
     for (int n = 1; n < kMaxNumber; ++n) {
-        const QString path = QDir(folder).filePath(n == 1 ? baseName : numberedName(baseName, n, false));
-        if (existsAt(path))
+        const QString path = QDir(folder).filePath(n == 1 ? name : numberedName(name, n, false));
+        if (existsAt(path)) {
+            if (!numbered) {
+                result.check = {NameProblem::Taken};
+                break;
+            }
             continue;
+        }
         result.detail.clear();
         result.ok = m_fs->rename(temporary, path, &result.detail);
-        if (!result.ok && existsAt(path))
-            continue; // somebody else was faster
+        if (!result.ok && existsAt(path)) {
+            if (!numbered) {
+                result.check = {NameProblem::Taken}; // somebody else was faster
+                break;
+            }
+            continue;
+        }
         result.path = path;
         break;
     }
     if (!result.ok) {
-        result.cause = m_fs->errorCause(result.detail);
-        result.folderMissing = !QFileInfo::exists(folder);
+        if (result.check.ok()) {
+            result.cause = m_fs->errorCause(result.detail);
+            result.folderMissing = !QFileInfo::exists(folder);
+        }
         m_fs->removeFile(temporary, nullptr);
         return result;
     }

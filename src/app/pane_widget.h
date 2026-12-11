@@ -18,6 +18,7 @@
 #include "duo/core/navigation/pane_navigator.h"
 #include "duo/core/tree/pane_tree.h"
 #include "navigation_keys.h"
+#include "rename_editor.h"
 #include "open_mode.h"
 
 class QAbstractItemView;
@@ -116,11 +117,15 @@ public:
     void selectNamesWhenShown(const QStringList &names);
 
     // F2, or a slow second click on the name (task 022): the editor over the name of the
-    // focused item.
-    void startRename();
-    // F7, Shift+F4 and the menu (createsItem()): "Нова папка" or "Новий текстовий файл.txt" in the
-    // shown folder, selected, with the editor open.
+    // focused item. Shift+F2, or a slow click on the extension (task 034): the same, with the
+    // extension selected.
+    void startRename(RenameEditor::Select select = RenameEditor::Select::Base);
+    // F7, Ctrl+Shift+N and the menu: "New folder" in the shown folder, selected, with the editor open.
     void createItem(FileAction action);
+    // Shift+F7, Shift+F4 and the menu (task 034): the editor in a placeholder row above the rows,
+    // with "New file.txt" and the part before ".txt" selected. The file is created only on Enter,
+    // by the name as it is typed; Escape or leaving the editor creates nothing.
+    void startNewFile();
     // The open editor, or nullptr.
     RenameEditor *renameEditor() const;
     // F5 with the same folder in both panes (task 024): asks over the list for the name of the
@@ -152,7 +157,9 @@ private:
     void refreshStatus();
     // At most ten times a second, however fast the selection changes (a rubber band).
     void refreshStatusSoon();
-    void startRenameAt(const QModelIndex &index);
+    void startRenameAt(const QModelIndex &index, RenameEditor::Select select = RenameEditor::Select::Base);
+    // Enter in the editor of a new file.
+    void createNamedFile(const QString &name);
     // The new name was given with Enter, or the edit was left (`leaving`).
     void renameTo(const QString &name, bool leaving);
     // A press, release or key in the list views, for the slow second click.
@@ -249,9 +256,11 @@ private:
     QString m_renameFolder; // the folder of the edited item
     QString m_newItem;      // just created: edited once the list shows it
     bool m_renamesNewItem = false;
+    QString m_newFileName; // the first name in the editor of a new file: numbered when it is taken
     // The slow second click: the name pressed, and the wait that tells it from a double-click.
     QPersistentModelIndex m_slowClick;
     QPoint m_slowClickPosition;
+    RenameEditor::Select m_slowClickSelect = RenameEditor::Select::Base; // on the name or the extension
     QTimer m_slowClickTimer;
     QElapsedTimer m_listFocusClock; // since the keyboard came to the list
 };

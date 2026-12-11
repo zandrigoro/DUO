@@ -14,6 +14,10 @@ qt_add_executable(duo
     copy_name_box.cpp
     delete_question.h
     delete_question.cpp
+    quit_question.h
+    quit_question.cpp
+    quit_probe.h
+    quit_probe.cpp
     drop_hint.h
     drop_hint.cpp
     drop_target.h

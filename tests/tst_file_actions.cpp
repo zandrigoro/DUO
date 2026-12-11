@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "duo/core/actions/file_actions.h"
+#include "duo/core/platform/file_templates.h"
 #include "duo/core/folders/folder_source_registry.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/list_settings.h"
@@ -189,6 +190,7 @@ private slots:
         m_queue = std::make_unique<TransferQueue>(m_fs);
         m_state = std::make_unique<WindowLayoutState>(workspaceWith(m_work, m_work));
         m_actions = std::make_unique<FileActions>(m_fs, *m_queue, *m_state);
+        m_actions->setFileTemplates(platform::createFolderTemplates({})); // no template: empty files
     }
     void cleanup()
     {
@@ -825,6 +827,119 @@ private slots:
         run(m_actions->history().start(m_actions->history().prepare(false)));
         QVERIFY(!isThere(at("x.txt")) && !isThere(at("нотатки.txt")));
         QCOMPARE(m_fs->trashed.load(), 1);
+    }
+
+    // --- New file by its name (task 034)
+
+    // The name is taken as it is: ".txt" kept, changed, or deleted (no extension); never one added.
+    void newFileExactName()
+    {
+        for (const char *name : {"нотатки.txt", "report.md", "list.csv", "README", "archive.tar.gz"}) {
+            const FileActionResult result = m_actions->createFile(m_work, QString::fromUtf8(name), false);
+            QVERIFY2(result.ok, name);
+            QCOMPARE(QFileInfo(result.path).fileName(), QString::fromUtf8(name));
+        }
+        QVERIFY(!isThere(at("README.txt")));
+        QCOMPARE(steps().size(), 5);
+    }
+
+    // A typed name that is taken creates nothing under another name; the untouched first name gets "(2)".
+    void newFileTakenName()
+    {
+        writeFile(at("report.md"), "mine");
+        const QStringList before = everything();
+        const FileActionResult typed = m_actions->createFile(m_work, QStringLiteral("report.md"), false);
+        QVERIFY(!typed.ok);
+        QCOMPARE(typed.check.problem, NameProblem::Taken);
+        QCOMPARE(everything(), before); // no temporary file is left either
+        QVERIFY(steps().isEmpty());
+        QCOMPARE(m_actions->checkNewFileName(m_work, QStringLiteral("report.md")).problem, NameProblem::Taken);
+        const FileActionResult numbered = m_actions->createFile(m_work, QStringLiteral("report.md"), true);
+        QVERIFY(numbered.ok);
+        QCOMPARE(numbered.path, at("report (2).md"));
+        // Somebody else takes the name between the look and the rename: refused, not numbered.
+        m_fs->beforeRename = [](const QString &to) { writeFile(to, "somebody else's"); };
+        const FileActionResult raced = m_actions->createFile(m_work, QStringLiteral("late.txt"), false);
+        QVERIFY(!raced.ok);
+        QCOMPARE(raced.check.problem, NameProblem::Taken);
+        QVERIFY(!isThere(at("late (2).txt")));
+    }
+
+    // Refused with the reason, as rename does; nothing on disk.
+    void newFileRefusedNames()
+    {
+        const QStringList before = everything();
+        QCOMPARE(m_actions->checkNewFileName(m_work, QStringLiteral("a/b.txt")).problem, NameProblem::PathSeparator);
+        QCOMPARE(m_actions->checkNewFileName(m_work, QStringLiteral("a\\b.txt")).problem, NameProblem::PathSeparator);
+        QCOMPARE(m_actions->checkNewFileName(m_work, QStringLiteral("   ")).problem, NameProblem::Empty);
+        QCOMPARE(m_actions->checkNewFileName(m_work, QString()).problem, NameProblem::Empty);
+        if (duo::tests::isWindows())
+            QCOMPARE(m_actions->checkNewFileName(m_work, QStringLiteral("name.")).problem, NameProblem::EndsWithDotOrSpace);
+        for (const QString &name : {QStringLiteral("a/b.txt"), QStringLiteral("a\\b.txt"), QStringLiteral("   ")}) {
+            const FileActionResult result = m_actions->createFile(m_work, name, false);
+            QVERIFY(!result.ok && !result.check.ok());
+        }
+        QCOMPARE(everything(), before);
+        QVERIFY(steps().isEmpty());
+    }
+
+    // A template of the extension gives the new file its data; without one the file is empty.
+    void newFileFromTemplate()
+    {
+        const QString templates = at("templates");
+        QVERIFY(QDir().mkpath(templates));
+        writeFile(templates + QStringLiteral("/Document.DOCX"), "PK template");
+        writeFile(templates + QStringLiteral("/.gitignore"), "not a template of anything");
+        m_actions->setFileTemplates(platform::createFolderTemplates(templates));
+        const FileActionResult made = m_actions->createFile(m_work, QStringLiteral("письмо.docx"), false);
+        QVERIFY(made.ok);
+        QFile file(made.path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("PK template"));
+        file.close();
+        for (const char *name : {"no template.xyz", "gitignore", "no extension"}) {
+            const FileActionResult empty = m_actions->createFile(m_work, QString::fromUtf8(name), false);
+            QVERIFY(empty.ok);
+            QCOMPARE(QFileInfo(empty.path).size(), 0);
+        }
+        // One Ctrl+Z step removes it.
+        const qsizetype stepsBefore = steps().size();
+        run(m_actions->history().start(m_actions->history().prepare(false)));
+        QCOMPARE(steps().size(), stepsBefore - 1);
+    }
+
+    void folderTemplates()
+    {
+        const QString templates = at("templates");
+        QVERIFY(QDir().mkpath(templates));
+        writeFile(templates + QStringLiteral("/b.odt"), "b");
+        writeFile(templates + QStringLiteral("/a.ODT"), "a");
+        writeFile(templates + QStringLiteral("/archive.tar.gz"), "gz");
+        writeFile(templates + QStringLiteral("/.md"), "only a dot");
+        const auto folder = platform::createFolderTemplates(templates);
+        QCOMPARE(folder->templateFor(QStringLiteral("odt")).file, templates + QStringLiteral("/a.ODT")); // by name
+        QCOMPARE(folder->templateFor(QStringLiteral("gz")).file, templates + QStringLiteral("/archive.tar.gz"));
+        QVERIFY(folder->templateFor(QStringLiteral("tar.gz")).isEmpty());
+        QVERIFY(folder->templateFor(QStringLiteral("md")).isEmpty()); // ".md" starts with its only dot
+        QVERIFY(folder->templateFor(QStringLiteral("txt")).isEmpty());
+        QVERIFY(platform::createFolderTemplates({})->templateFor(QStringLiteral("odt")).isEmpty());
+    }
+
+    // The system's own: on Windows the "ShellNew" of .zip has Data (an empty archive), read from the
+    // registry; no program is ever run.
+    void systemTemplates()
+    {
+        const auto system = platform::createFileTemplates();
+        QVERIFY(system->templateFor(QString()).isEmpty());
+        QVERIFY(system->templateFor(QStringLiteral("a/b")).isEmpty());
+        QVERIFY(system->templateFor(QStringLiteral("no-such-extension-034")).isEmpty());
+        if (!duo::tests::isWindows())
+            QSKIP("the registry entry of .zip is a Windows one");
+        const platform::FileTemplate zip = system->templateFor(QStringLiteral("zip"));
+        if (zip.data.isEmpty() && zip.file.isEmpty())
+            QSKIP("this Windows has no ShellNew entry for .zip");
+        if (!zip.data.isEmpty())
+            QVERIFY(zip.data.startsWith("PK"));
     }
 
 private:

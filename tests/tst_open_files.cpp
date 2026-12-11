@@ -3,6 +3,7 @@
 // started.
 
 #include <QAbstractItemView>
+#include <QMenu>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -26,7 +27,10 @@
 #include "duo/core/list/pane_list.h"
 #include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
+#include "duo/core/platform/file_templates.h"
 #include "file_action_texts.h"
+#include "file_list_view.h"
+#include "icon_list_view.h"
 #include "delete_question.h"
 #include "main_window.h"
 #include "pane_widget.h"
@@ -131,6 +135,7 @@ struct Duo
     {
         actions.addPane(&leftList, &leftTree);
         actions.addPane(&rightList, &rightTree);
+        actions.setFileTemplates(platform::createFolderTemplates({})); // no template: empty files
         window.show();
     }
 
@@ -415,48 +420,325 @@ private slots:
         QCOMPARE(m_duo->state.activePane(), PaneSide::Left);
     }
 
-    void newTextFile()
+    // --- New file by its name (task 034)
+
+    void newFileByItsName()
     {
-        const QString name = FileActionTexts::newItemName(FileAction::NewTextFile);
-        QTest::keyClick(m_duo->view(), Qt::Key_F4, Qt::ShiftModifier);
-        QTRY_VERIFY_WITH_TIMEOUT(m_duo->pane()->renameEditor(), kWaitMs);
-        RenameEditor *editor = m_duo->pane()->renameEditor();
+        const QString name = FileActionTexts::newItemName(FileAction::NewFile);
+        QCOMPARE(name, QStringLiteral("New file.txt"));
+        QTest::keyClick(m_duo->view(), Qt::Key_F7, Qt::ShiftModifier);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
         QCOMPARE(editor->text(), name);
-        QCOMPARE(editor->selectedText(), name.chopped(4)); // without ".txt"
-        QCOMPARE(m_duo->focused(), name);
-        QTest::keyClicks(editor, QStringLiteral("notes"));
+        QCOMPARE(editor->selectedText(), QStringLiteral("New file")); // without ".txt"
+        QVERIFY(!QFile::exists(at("") + name)); // nothing on disk before Enter
+        QCOMPARE(m_duo->model()->rowCount(), 5);
+        editor->insert(QStringLiteral("нотатки")); // keyClicks types ASCII only
+        QCOMPARE(editor->text(), QStringLiteral("нотатки.txt"));
         QTest::keyClick(editor, Qt::Key_Return);
-        QVERIFY(QFile::exists(at("notes.txt")));
-        QVERIFY(!QFile::exists(at("") + name));
+        QVERIFY(QFile::exists(at("нотатки.txt")));
+        QVERIFY(!m_duo->pane()->renameEditor());
+        QVERIFY(!m_duo->pane()->listView()->placeholderRow());
+        QCOMPARE(m_duo->window.statusMessage()->shownText(), FileActionTexts::created(QStringLiteral("нотатки.txt"), false));
         QCOMPARE(m_duo->actions.history().undoSteps().size(), 1);
         QCOMPARE(m_duo->opened(0), QStringList()); // created, not opened
-        QTRY_COMPARE_WITH_TIMEOUT(m_duo->focused(), QStringLiteral("notes.txt"), kWaitMs);
-        QTest::keyClick(m_duo->view(), Qt::Key_Return);
-        QCOMPARE(m_duo->opened(1), QStringList{at("notes.txt")});
+        QTRY_COMPARE_WITH_TIMEOUT(m_duo->focused(), QStringLiteral("нотатки.txt"), kWaitMs);
+        // One Ctrl+Z step removes it.
+        m_duo->window.runHistoryAction(HistoryAction::Undo);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(at("нотатки.txt")), kWaitMs);
     }
 
-    void escapeKeepsTheFirstName()
+    void shiftF4EscapeAndLeaving()
     {
-        m_duo->window.runFileAction(FileAction::NewOtherFile);
-        QTRY_VERIFY_WITH_TIMEOUT(m_duo->pane()->renameEditor(), kWaitMs);
-        const QString name = FileActionTexts::newItemName(FileAction::NewOtherFile);
-        QCOMPARE(m_duo->pane()->renameEditor()->selectedText(), name);
-        QTest::keyClicks(m_duo->pane()->renameEditor(), QStringLiteral("x"));
-        QTest::keyClick(m_duo->pane()->renameEditor(), Qt::Key_Escape);
+        const QStringList before = files();
+        QTest::keyClick(m_duo->view(), Qt::Key_F4, Qt::ShiftModifier);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        QTest::keyClicks(editor, QStringLiteral("x"));
+        QTest::keyClick(editor, Qt::Key_Escape);
         QVERIFY(!m_duo->pane()->renameEditor());
-        QVERIFY(QFile::exists(at("") + name));
+        QTRY_VERIFY_WITH_TIMEOUT(!m_duo->pane()->listView()->placeholderRow(), kWaitMs);
+        QCOMPARE(files(), before);
+        // Leaving the editor (a click elsewhere, another command) creates nothing either.
+        m_duo->window.runFileAction(FileAction::NewFile);
+        QVERIFY(newFileEditor());
+        m_duo->pane()->finishRename();
+        QVERIFY(!m_duo->pane()->renameEditor());
+        QCOMPARE(files(), before);
+        QCOMPARE(m_duo->actions.history().undoSteps().size(), 0);
+    }
+
+    void newFileExtensionAsTyped_data()
+    {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("made");
+        QTest::newRow("another extension") << QStringLiteral("report.md") << QStringLiteral("report.md");
+        QTest::newRow("csv") << QStringLiteral("list.csv") << QStringLiteral("list.csv");
+        QTest::newRow(".txt deleted") << QStringLiteral("plain") << QStringLiteral("plain");
+    }
+    void newFileExtensionAsTyped()
+    {
+        QFETCH(QString, typed);
+        QFETCH(QString, made);
+        m_duo->window.runFileAction(FileAction::NewFile);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        editor->selectAll();
+        QTest::keyClicks(editor, typed);
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(QFileInfo(at("") + made).isFile());
+        QVERIFY(!QFile::exists(at("") + made + QStringLiteral(".txt")));
+        QTRY_COMPARE_WITH_TIMEOUT(m_duo->focused(), made, kWaitMs);
+    }
+
+    void newFileRefusedNames()
+    {
+        const QStringList before = files();
+        m_duo->window.runFileAction(FileAction::NewFile);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        QStringList bad{QStringLiteral("a/b.txt"), QStringLiteral("a\\b.txt"), QStringLiteral("   ")};
+        if (duo::tests::isWindows())
+            bad << QStringLiteral("name.");
+        for (const QString &name : std::as_const(bad)) {
+            editor->setText(name);
+            QVERIFY2(!editor->error().isEmpty(), qPrintable(name));
+            QTest::keyClick(editor, Qt::Key_Return);
+            QCOMPARE(m_duo->pane()->renameEditor(), editor); // stays open
+        }
+        editor->setText(QStringLiteral("a/b.txt"));
+        QCOMPARE(editor->error(), FileActionTexts::nameProblem({NameProblem::PathSeparator}));
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QCOMPARE(files(), before);
+    }
+
+    void newFileTakenNames()
+    {
+        // The first name untouched: "(2)" before the extension.
+        QVERIFY(write(at("New file.txt")));
+        m_duo->window.runFileAction(FileAction::NewFile);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        QVERIFY(editor->error().isEmpty());
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(QFile::exists(at("New file (2).txt")));
+        // A typed name that is taken: nothing created, the editor stays with the reason.
+        const QStringList before = files();
+        m_duo->window.runFileAction(FileAction::NewFile);
+        editor = newFileEditor();
+        QVERIFY(editor);
+        editor->selectAll();
+        QTest::keyClicks(editor, QStringLiteral("a.txt"));
+        QCOMPARE(editor->error(), FileActionTexts::alreadyExists(QStringLiteral("a.txt")));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(m_duo->pane()->renameEditor(), editor);
+        QCOMPARE(editor->error(), QStringLiteral("“a.txt” already exists in this folder"));
+        QCOMPARE(files(), before);
+        QTest::keyClick(editor, Qt::Key_Escape);
+    }
+
+    void newHiddenFile()
+    {
+        m_duo->window.runFileAction(FileAction::NewFile);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        editor->selectAll();
+        QTest::keyClicks(editor, QStringLiteral(".gitignore"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(QFileInfo(at(".gitignore")).isFile());
+        // Hidden on Linux and macOS (hidden files are not shown); an ordinary file on Windows.
+        QCOMPARE(m_duo->window.statusMessage()->shownText(),
+                 duo::tests::isWindows() ? FileActionTexts::created(QStringLiteral(".gitignore"), false)
+                                         : QStringLiteral("Created the file “.gitignore”: it is hidden"));
+    }
+
+    void newFileFromTemplate()
+    {
+        const QString templates = m_dir->filePath(QStringLiteral("templates"));
+        QVERIFY(QDir().mkpath(templates));
+        QFile model(templates + QStringLiteral("/empty.docx"));
+        QVERIFY(model.open(QIODevice::WriteOnly) && model.write("PK\x05\x06 template") > 0);
+        model.close();
+        m_duo->actions.setFileTemplates(platform::createFolderTemplates(templates));
+        m_duo->window.runFileAction(FileAction::NewFile);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        editor->selectAll();
+        QTest::keyClicks(editor, QStringLiteral("test.docx"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(QFileInfo(at("test.docx")).size(), QFileInfo(model.fileName()).size());
+    }
+
+    void newFileInIcons()
+    {
+        m_duo->state.setActiveTabViewMode(PaneSide::Left, ViewMode::Icons);
+        QTRY_VERIFY_WITH_TIMEOUT(m_duo->pane()->currentView() == m_duo->pane()->iconView(), kWaitMs);
+        m_duo->window.runFileAction(FileAction::NewFile);
+        RenameEditor *editor = newFileEditor();
+        QVERIFY(editor);
+        QVERIFY(m_duo->pane()->iconView()->placeholderRow());
+        QTest::keyClicks(editor, QStringLiteral("icons"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(QFile::exists(at("icons.txt")));
+        QTRY_VERIFY_WITH_TIMEOUT(!m_duo->pane()->iconView()->placeholderRow(), kWaitMs);
+    }
+
+    void theMenu()
+    {
+        QStringList texts;
+        for (const QAction *action : m_duo->window.mainMenu()->actions()) {
+            QVERIFY(!action->menu() || action->text() != QStringLiteral("New file")); // the old submenu is gone
+            texts << action->text();
+        }
+        const auto withKey = [](const char *text, FileAction action) {
+            return QString::fromUtf8(text) + QLatin1Char('\t') + fileShortcutText(action);
+        };
+        QVERIFY(texts.contains(withKey("New file", FileAction::NewFile)));
+        QVERIFY(texts.contains(withKey("Rename", FileAction::Rename)));
+        const qsizetype rename = texts.indexOf(withKey("Rename", FileAction::Rename));
+        QCOMPARE(texts.indexOf(withKey("Change extension", FileAction::ChangeExtension)), rename + 1);
+    }
+
+    // --- Change the extension (task 034)
+
+    void changeExtension()
+    {
+        m_duo->select({QStringLiteral("a.txt")});
+        QTest::keyClick(m_duo->view(), Qt::Key_F2, Qt::ShiftModifier);
+        RenameEditor *editor = m_duo->pane()->renameEditor();
+        QVERIFY(editor);
+        QCOMPARE(editor->text(), QStringLiteral("a.txt"));
+        QCOMPARE(editor->selectedText(), QStringLiteral("txt"));
+        QTest::keyClicks(editor, QStringLiteral("md"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(QFile::exists(at("a.md")) && !QFile::exists(at("a.txt")));
+        QCOMPARE(m_duo->window.focusWidget(), m_duo->view()); // the keyboard is back in the list
+        QCOMPARE(m_duo->window.statusMessage()->shownText(), QStringLiteral("Renamed “a.txt” to “a.md”"));
+        m_duo->window.runHistoryAction(HistoryAction::Undo); // the old extension comes back
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(at("a.txt")) && !QFile::exists(at("a.md")), kWaitMs);
+    }
+
+    void whatIsSelected_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("folder");
+        QTest::addColumn<QString>("selected");
+        QTest::addColumn<int>("cursor");
+        QTest::newRow("tar.gz") << QStringLiteral("archive.tar.gz") << false << QStringLiteral("gz") << 14;
+        QTest::newRow(".gitignore") << QStringLiteral(".gitignore") << false << QString() << 10;
+        QTest::newRow("no extension") << QStringLiteral("README") << false << QString() << 6;
+        QTest::newRow("a folder: as F2") << QStringLiteral("folder.d") << true << QStringLiteral("folder.d") << 8;
+    }
+    void whatIsSelected()
+    {
+        QFETCH(QString, name);
+        QFETCH(bool, folder);
+        QFETCH(QString, selected);
+        QFETCH(int, cursor);
+        QVERIFY(folder ? QDir().mkpath(at("") + name) : write(at("") + name));
+        m_duo->settings.setShowHidden(true);
+        QTRY_VERIFY_WITH_TIMEOUT(m_duo->model()->rowCount() == 6, kWaitMs);
+        m_duo->select({name});
+        m_duo->window.runFileAction(FileAction::ChangeExtension);
+        RenameEditor *editor = m_duo->pane()->renameEditor();
+        QVERIFY(editor);
+        QCOMPARE(editor->text(), name);
+        QCOMPARE(editor->selectedText(), selected);
+        QCOMPARE(editor->cursorPosition(), cursor);
+        QTest::keyClick(editor, Qt::Key_Escape); // changes nothing
+        QVERIFY(!m_duo->pane()->renameEditor());
+        QVERIFY(QFileInfo::exists(at("") + name));
+    }
+
+    // Several selected: the item under the cursor only.
+    void severalSelected()
+    {
+        m_duo->select({QStringLiteral("a.txt"), QStringLiteral("b.txt")}); // b.txt has the cursor? the first one
+        m_duo->window.runFileAction(FileAction::ChangeExtension);
+        RenameEditor *editor = m_duo->pane()->renameEditor();
+        QVERIFY(editor);
+        QCOMPARE(editor->text(), m_duo->focused());
+        QTest::keyClick(editor, Qt::Key_Escape);
+    }
+
+    // "photo.JPG" to "photo.jpg": also where the disk ignores case (Windows, macOS).
+    void caseOnlyChange()
+    {
+        QVERIFY(write(at("photo.JPG")));
+        QTRY_VERIFY_WITH_TIMEOUT(m_duo->model()->rowCount() == 6, kWaitMs);
+        m_duo->select({QStringLiteral("photo.JPG")});
+        m_duo->window.runFileAction(FileAction::ChangeExtension);
+        RenameEditor *editor = m_duo->pane()->renameEditor();
+        QVERIFY(editor);
+        QCOMPARE(editor->selectedText(), QStringLiteral("JPG"));
+        QTest::keyClicks(editor, QStringLiteral("jpg"));
+        QVERIFY2(editor->error().isEmpty(), qPrintable(editor->error()));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(!m_duo->pane()->renameEditor());
+        QVERIFY(QDir(m_work).entryList(QDir::Files).contains(QStringLiteral("photo.jpg")));
+        QVERIFY(!QDir(m_work).entryList(QDir::Files).contains(QStringLiteral("photo.JPG")));
+        // And back with F2, the whole name typed.
+        m_duo->select({QStringLiteral("photo.jpg")});
+        QTRY_COMPARE_WITH_TIMEOUT(m_duo->focused(), QStringLiteral("photo.jpg"), kWaitMs);
+        m_duo->window.runFileAction(FileAction::Rename);
+        editor = m_duo->pane()->renameEditor();
+        QVERIFY(editor);
+        editor->selectAll();
+        QTest::keyClicks(editor, QStringLiteral("Photo.jpg"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QVERIFY(QDir(m_work).entryList(QDir::Files).contains(QStringLiteral("Photo.jpg")));
+    }
+
+    // A slow click on the extension in the "Ext" column: the extension selected. Not with Ctrl, not a
+    // double click.
+    void slowClickOnTheExtension()
+    {
+        FileListView *table = m_duo->pane()->listView();
+        m_duo->select({QStringLiteral("b.txt")});
+        table->setFocus();
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        const QModelIndex current = table->currentIndex();
+        const QRect ext = table->extTextRect(current);
+        QVERIFY(!ext.isEmpty());
+        QVERIFY(!table->extTextRect(current).intersects(table->nameTextRect(current)));
+        // With Ctrl: no editor.
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::ControlModifier, ext.center());
+        QTest::qWait(QApplication::doubleClickInterval() + 100);
+        QVERIFY(!m_duo->pane()->renameEditor());
+        m_duo->select({QStringLiteral("b.txt")});
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        // A double click: no editor (it opens the file).
+        QTest::mouseDClick(table->viewport(), Qt::LeftButton, {}, ext.center());
+        QTest::qWait(QApplication::doubleClickInterval() + 100);
+        QVERIFY(!m_duo->pane()->renameEditor());
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        // The slow click.
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->extTextRect(table->currentIndex()).center());
+        QTRY_VERIFY_WITH_TIMEOUT(m_duo->pane()->renameEditor(), kWaitMs);
+        QCOMPARE(m_duo->pane()->renameEditor()->text(), QStringLiteral("b.txt"));
+        QCOMPARE(m_duo->pane()->renameEditor()->selectedText(), QStringLiteral("txt"));
+        QTest::keyClick(m_duo->pane()->renameEditor(), Qt::Key_Escape);
     }
 
     void noFolderToCreateIn()
     {
         m_duo->pane()->openFolder(at("not there"));
         QTRY_COMPARE_WITH_TIMEOUT(m_duo->leftList.status(), PaneList::Status::Unavailable, kWaitMs);
-        m_duo->window.runFileAction(FileAction::NewTextFile);
+        m_duo->window.runFileAction(FileAction::NewFile);
         QCOMPARE(m_duo->window.statusMessage()->shownText(),
                  FileActionTexts::notCreated(FileActionTexts::noFolderReason(PaneList::Status::Unavailable), false));
     }
 
 private:
+    // The editor of a new file in its placeholder row (task 034).
+    RenameEditor *newFileEditor()
+    {
+        if (!QTest::qWaitFor([this] { return m_duo->pane()->renameEditor() != nullptr; }, kWaitMs))
+            return nullptr;
+        RenameEditor *editor = m_duo->pane()->renameEditor();
+        return editor->parentWidget()->objectName() == QLatin1String("placeholderRow") ? editor : nullptr;
+    }
+    QStringList files() const { return QDir(m_work).entryList(QDir::Files | QDir::Hidden, QDir::Name); }
     QString at(const char *name) const { return m_work + QLatin1Char('/') + QString::fromUtf8(name); }
     void open(const QStringList &paths)
     {

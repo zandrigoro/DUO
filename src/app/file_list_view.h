@@ -44,6 +44,13 @@ public:
     void restoreFocus();
     // The place of the drawn name of row `index` in the viewport (task 022).
     QRect nameTextRect(const QModelIndex &index) const;
+    // The place of the drawn extension of row `index` in the "Ext" column; empty when the column is
+    // hidden or the item has none (task 034: a slow click there changes the extension).
+    QRect extTextRect(const QModelIndex &index) const;
+    // Where the name goes in a placeholder row of `height` above the rows (task 034), in that row.
+    QRect placeholderNameRect(int height) const;
+    // The height of one row.
+    int oneRowHeight() const;
     // After a refresh by difference: the selection and the current row follow the model, without
     // scrolling (the rows above may have changed; the view keeps its place).
     void followRefresh();

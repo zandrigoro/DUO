@@ -536,6 +536,67 @@ QString TransferTexts::retryLink()
 
 // ---------------------------------------------------------------- the status bar
 
+QString TransferTexts::stillRunning(const QList<core::TransferTaskInfo> &tasks)
+{
+    QList<const core::TransferTaskInfo *> active;
+    qint64 done = 0;
+    qint64 total = 0;
+    for (const core::TransferTaskInfo &task : tasks) {
+        if (!core::isActiveTransferState(task.state))
+            continue;
+        active << &task;
+        if (task.totalBytes > 0 && !task.counting) {
+            done += task.doneBytes;
+            total += task.totalBytes;
+        }
+    }
+    if (active.isEmpty())
+        return {};
+    const QString bytes = total > 0 ? tr("%1 of %2", "bytes").arg(size(done), size(total)) : QString();
+    if (active.size() > 1) {
+        const int n = static_cast<int>(active.size());
+        return bytes.isEmpty()
+                   ? withCount(tr("%n task(s) are still running", "before DUO closes", n), n)
+                   : withCount(tr("%n task(s) are still running: %1", "before DUO closes; %1: 3.0 GB of 12.0 GB", n), n)
+                         .arg(bytes);
+    }
+    switch (active.first()->kind) {
+    case core::TransferKind::Copy:
+        return bytes.isEmpty() ? tr("Copying is still running")
+                               : tr("Copying is still running: %1", "%1: 3.0 GB of 12.0 GB").arg(bytes);
+    case core::TransferKind::Move:
+        return bytes.isEmpty() ? tr("Moving is still running")
+                               : tr("Moving is still running: %1", "%1: 3.0 GB of 12.0 GB").arg(bytes);
+    case core::TransferKind::Delete:
+        return tr("Deleting is still running");
+    case core::TransferKind::Undo:
+        return tr("Undoing is still running");
+    case core::TransferKind::Redo:
+        return tr("Redoing is still running");
+    }
+    return {};
+}
+
+QString TransferTexts::stopAndClose()
+{
+    return tr("Stop and close", "a button: stop the tasks and close DUO");
+}
+
+QString TransferTexts::stopAndCloseText()
+{
+    return tr("The tasks stop as with Cancel: an unfinished file is removed");
+}
+
+QString TransferTexts::doNotClose()
+{
+    return tr("Don't close", "a button: DUO stays open and the tasks go on");
+}
+
+QString TransferTexts::doNotCloseText()
+{
+    return tr("The tasks go on");
+}
+
 TransferTexts::Row TransferTexts::severalTasks(const QList<const core::TransferTaskInfo *> &active, int *progress)
 {
     // The one at work first; the others wait.
