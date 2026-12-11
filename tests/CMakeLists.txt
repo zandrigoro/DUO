@@ -43,6 +43,7 @@ duo_add_test(tst_clipboard)
 duo_add_test(tst_drag)
 duo_add_test(tst_selection)
 duo_add_test(tst_search)
+duo_add_test(tst_filters)
 # The texts of docs/TEXTS.md in every translations/duo_*.ts (task 033).
 duo_add_test(tst_texts)
 target_compile_definitions(tst_texts PRIVATE DUO_TRANSLATIONS_DIR="${PROJECT_SOURCE_DIR}/translations")

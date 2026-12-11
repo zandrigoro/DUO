@@ -1,10 +1,13 @@
 #include "duo/core/platform/directory_lister.h"
 
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QTimeZone>
 
 #include <utility>
+
+#include <sys/stat.h>
 
 namespace duo::core::platform {
 
@@ -75,6 +78,14 @@ ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int bat
             return ListOutcome::AccessDenied;
     }
     return ListOutcome::Done;
+}
+
+std::optional<quint64> folderDeviceId(const QString &path)
+{
+    struct stat info {};
+    if (::lstat(QFile::encodeName(path).constData(), &info) != 0)
+        return std::nullopt;
+    return static_cast<quint64>(info.st_dev);
 }
 
 } // namespace duo::core::platform

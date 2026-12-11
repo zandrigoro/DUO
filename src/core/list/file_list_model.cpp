@@ -298,6 +298,7 @@ void FileListModel::setListing(PreparedListing listing, const QString &focusName
     m_listing = std::move(listing);
     m_focusedItem = -1;
     m_folded.clear();
+    m_extKeys.clear();
     foldNames();
     rebuildRows();
     if (!focusName.isEmpty())
@@ -358,17 +359,8 @@ void FileListModel::setShowHidden(bool show)
 {
     if (m_showHidden == show)
         return;
-    beginResetModel();
     m_showHidden = show;
-    rebuildRows();
-    // The focused item may be hidden now: then the focus goes to the first row.
-    if (focusedRow() < 0)
-        m_focusedItem = m_rows.empty() ? -1 : m_rows.front();
-    const bool hadSelection = m_selection.items > 0;
-    keepShownSelected(); // nobody deletes what he does not see
-    endResetModel();
-    if (hadSelection)
-        emit selectionChanged();
+    refilter();
 }
 
 qsizetype FileListModel::hiddenNotShownCount() const
@@ -376,28 +368,48 @@ qsizetype FileListModel::hiddenNotShownCount() const
     return m_showHidden ? 0 : m_hiddenCount;
 }
 
-void FileListModel::foldNames()
+bool FileListModel::needsFolded() const
 {
-    if (m_nameFilter.isEmpty()) {
-        m_folded.clear();
-        return;
-    }
-    const auto count = static_cast<std::size_t>(m_listing.items.size());
-    if (m_folded.size() == count)
-        return;
-    m_folded.resize(count);
-    for (std::size_t i = 0; i < count; ++i)
-        m_folded[i] = NameMatcher::foldName(m_listing.items.at(static_cast<qsizetype>(i)).name);
+    return !m_nameFilter.isEmpty() || !m_columnFilters[FileListColumn::Name].without.isEmpty();
 }
 
-void FileListModel::setNameFilter(const NameMatcher &filter)
+bool FileListModel::needsExtKeys() const
 {
-    if (m_nameFilter.text() == filter.text())
-        return;
+    return m_columnFilters[FileListColumn::Ext].isSet();
+}
+
+void FileListModel::foldNames()
+{
+    const auto count = static_cast<std::size_t>(m_listing.items.size());
+    if (!needsFolded()) {
+        m_folded.clear();
+    } else if (m_folded.size() != count) {
+        m_folded.resize(count);
+        for (std::size_t i = 0; i < count; ++i)
+            m_folded[i] = NameMatcher::foldName(m_listing.items.at(static_cast<qsizetype>(i)).name);
+    }
+    if (needsExtKeys())
+        (void)extKeys();
+}
+
+const std::vector<QString> &FileListModel::extKeys() const
+{
+    const auto count = static_cast<std::size_t>(m_listing.items.size());
+    if (m_extKeys.size() != count) {
+        m_extKeys.resize(count);
+        for (std::size_t i = 0; i < count; ++i)
+            m_extKeys[i] = listKey(FileListColumn::Ext, m_listing.items.at(static_cast<qsizetype>(i)));
+    }
+    return m_extKeys;
+}
+
+void FileListModel::refilter()
+{
     beginResetModel();
-    m_nameFilter = filter;
     foldNames();
-    rebuildRows();
+    const FilterData data{&m_folded, needsExtKeys() ? &m_extKeys : nullptr};
+    m_rows = shownRows(m_listing, m_order, m_hiddenCount, m_filteredOut, data);
+    // The focused item may be left out now: then the focus goes to the first row.
     if (focusedRow() < 0)
         m_focusedItem = m_rows.empty() ? -1 : m_rows.front();
     const bool hadSelection = m_selection.items > 0;
@@ -405,6 +417,149 @@ void FileListModel::setNameFilter(const NameMatcher &filter)
     endResetModel();
     if (hadSelection)
         emit selectionChanged();
+}
+
+void FileListModel::setNameFilter(const NameMatcher &filter)
+{
+    if (m_nameFilter.text() == filter.text())
+        return;
+    m_nameFilter = filter;
+    refilter();
+}
+
+void FileListModel::setColumnFilters(const ColumnFilters &filters, const FilterClock &clock)
+{
+    const bool sameDay = clock.today == m_filterClock.today && clock.zone == m_filterClock.zone;
+    if (m_columnFilters == filters && sameDay)
+        return;
+    const bool rowsChange = m_columnFilters != filters || filters.any();
+    m_columnFilters = filters;
+    m_filterClock = clock;
+    m_filterMatcher = FilterMatcher(filters, clock);
+    if (rowsChange)
+        refilter(); // else only the counts of the date groups change
+}
+
+std::vector<FileListModel::FilterEntry> FileListModel::filterEntries(FileListColumn column) const
+{
+    const FilterKind kind = filterKind(column);
+    if (kind == FilterKind::Name)
+        return {};
+    const quint32 others = ~(1u << static_cast<int>(column));
+    const bool useFolded = needsFolded() && m_folded.size() == static_cast<std::size_t>(m_listing.items.size());
+    const bool useExt = kind == FilterKind::List && column == FileListColumn::Ext;
+    const std::vector<QString> *ext = useExt || needsExtKeys() ? &extKeys() : nullptr;
+    static const QString none;
+
+    std::vector<FilterEntry> entries;
+    QHash<QString, std::size_t> listIndex; // List: key -> entry
+    bool windows = false;
+    if (kind == FilterKind::Size || kind == FilterKind::Date) {
+        const int groups = kind == FilterKind::Size ? kSizeGroupCount : kDateGroupCount;
+        for (int g = 0; g < groups; ++g)
+            entries.push_back({QString::number(g), {}, 0});
+    } else if (kind == FilterKind::Attributes) {
+        for (const quint8 bit : {HiddenAttribute, ReadOnlyAttribute, SystemAttribute})
+            entries.push_back({QString::number(bit), {}, 0});
+    }
+
+    for (std::size_t i = 0; i < static_cast<std::size_t>(m_listing.items.size()); ++i) {
+        const FolderItem &item = m_listing.items.at(static_cast<qsizetype>(i));
+        if (!m_showHidden && item.isHidden)
+            continue;
+        const QString &folded = useFolded ? m_folded[i] : none;
+        if (!m_nameFilter.isEmpty() && useFolded && !m_nameFilter.matchesFolded(folded))
+            continue;
+        const QString &extKey = ext ? (*ext)[i] : none;
+        if ((m_filterMatcher.failures(item, folded, extKey) & others) != 0)
+            continue;
+        switch (kind) {
+        case FilterKind::List: {
+            const QString key = useExt ? extKey : item.folder;
+            const auto found = listIndex.constFind(key);
+            if (found != listIndex.cend()) {
+                ++entries[*found].count;
+            } else {
+                QString label;
+                if (useExt) {
+                    const qsizetype base = m_listing.baseLength[i];
+                    label = base < item.name.size() ? item.name.mid(base + 1) : QString();
+                } else {
+                    label = QDir::toNativeSeparators(item.folder);
+                }
+                listIndex.insert(key, entries.size());
+                entries.push_back({key, label, 1});
+            }
+            break;
+        }
+        case FilterKind::Size: {
+            const int group = FilterMatcher::sizeGroupOfItem(item);
+            if (group >= 0)
+                ++entries[static_cast<std::size_t>(group)].count;
+            break;
+        }
+        case FilterKind::Date: {
+            const int group = m_filterMatcher.dateGroupOfItem(item, column);
+            if (group >= 0)
+                ++entries[static_cast<std::size_t>(group)].count;
+            break;
+        }
+        case FilterKind::Attributes: {
+            const quint8 bits = FilterMatcher::attributesOf(item);
+            for (FilterEntry &entry : entries) {
+                if (bits & entry.key.toUInt())
+                    ++entry.count;
+            }
+            break;
+        }
+        case FilterKind::Name:
+            break;
+        }
+        windows = windows || item.attributes.kind == ItemAttributes::Kind::Windows;
+    }
+
+    if (kind == FilterKind::Attributes) {
+        // System only where the file system has it (Windows attributes), or while it is ticked.
+        if (!windows && !(m_columnFilters[column].attributes & SystemAttribute))
+            entries.pop_back();
+    }
+    if (kind == FilterKind::List) {
+        for (const QString &key : m_columnFilters[column].ticked) {
+            if (!listIndex.contains(key)) {
+                listIndex.insert(key, entries.size());
+                entries.push_back({key, column == FileListColumn::Folder ? QDir::toNativeSeparators(key) : key, 0});
+            }
+        }
+        QCollator collator(m_locale);
+        collator.setNumericMode(true);
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(entries.begin(), entries.end(), [&collator](const FilterEntry &a, const FilterEntry &b) {
+            if (a.key.isEmpty() != b.key.isEmpty())
+                return a.key.isEmpty();
+            const int order = collator.compare(a.label, b.label);
+            return order != 0 ? order < 0 : a.key < b.key;
+        });
+    }
+    return entries;
+}
+
+FileListModel::Place FileListModel::place() const
+{
+    return {m_focusedItem, m_anchorItem, m_selected};
+}
+
+void FileListModel::restorePlace(Place place)
+{
+    const auto count = static_cast<int>(m_listing.items.size());
+    if (place.selected.size() != static_cast<std::size_t>(count))
+        return;
+    m_selected = std::move(place.selected);
+    m_anchorItem = place.anchorItem < count ? place.anchorItem : -1;
+    if (place.focusedItem >= 0 && place.focusedItem < count && rowOfItem(place.focusedItem) >= 0)
+        m_focusedItem = place.focusedItem;
+    keepShownSelected();
+    emit selectionChanged();
+    emit focusMoved();
 }
 
 std::optional<NameMatcher::Part> FileListModel::matchedPart(int row) const
@@ -433,20 +588,26 @@ const FolderItem &FileListModel::itemAt(int row) const
 
 void FileListModel::rebuildRows()
 {
-    m_rows = sortedRows(m_listing, static_cast<std::size_t>(m_listing.items.size()), m_hiddenCount,
-                        m_filteredOut, m_folded);
+    const FilterData data{&m_folded, needsExtKeys() ? &extKeys() : nullptr};
+    m_rows = sortedRows(m_listing, static_cast<std::size_t>(m_listing.items.size()), m_order, m_hiddenCount,
+                        m_filteredOut, data);
 }
 
-std::vector<int> FileListModel::sortedRows(const PreparedListing &listing, std::size_t count,
+std::vector<int> FileListModel::sortedRows(const PreparedListing &listing, std::size_t count, std::vector<int> &order,
                                            qsizetype &hiddenCount, qsizetype &filteredOut,
-                                           const std::vector<QString> &folded) const
+                                           const FilterData &data) const
+{
+    order = sortedItems(listing, count);
+    return shownRows(listing, order, hiddenCount, filteredOut, data);
+}
+
+std::vector<int> FileListModel::sortedItems(const PreparedListing &listing, std::size_t count) const
 {
     const FileListColumn column =
         fileListColumnFromId(m_sort.column).value_or(FileListColumn::Name);
     const bool ascending = m_sort.direction == SortDirection::Ascending;
 
     std::vector<RowKey> keys(count);
-    hiddenCount = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const FolderItem &item = listing.items.at(static_cast<qsizetype>(i));
         RowKey &key = keys[i];
@@ -485,8 +646,6 @@ std::vector<int> FileListModel::sortedRows(const PreparedListing &listing, std::
             key.primary = i < listing.folderRank.size() ? listing.folderRank[i] : 0;
             break;
         }
-        if (item.isHidden)
-            ++hiddenCount;
     }
 
     std::sort(keys.begin(), keys.end(), [ascending](const RowKey &a, const RowKey &b) {
@@ -499,18 +658,47 @@ std::vector<int> FileListModel::sortedRows(const PreparedListing &listing, std::
         return a.nameRank < b.nameRank;
     });
 
-    const bool filtered = !m_nameFilter.isEmpty() && folded.size() >= count;
+    std::vector<int> order;
+    order.reserve(count);
+    for (const RowKey &key : keys)
+        order.push_back(key.item);
+    return order;
+}
+
+std::vector<int> FileListModel::shownRows(const PreparedListing &listing, const std::vector<int> &order,
+                                          qsizetype &hiddenCount, qsizetype &filteredOut,
+                                          const FilterData &data) const
+{
+    const std::size_t count = order.size();
+    const bool haveFolded = data.folded && data.folded->size() >= count;
+    const bool byName = !m_nameFilter.isEmpty() && haveFolded;
+    const bool byColumns = m_filterMatcher.any();
+    const bool haveExt = data.extKeys && data.extKeys->size() >= count;
+    static const QString none;
+    hiddenCount = 0;
     filteredOut = 0;
     std::vector<int> rows;
     rows.reserve(count);
-    for (const RowKey &key : keys) {
-        if (!m_showHidden && listing.items.at(key.item).isHidden)
-            continue;
-        if (filtered && !m_nameFilter.matchesFolded(folded[static_cast<std::size_t>(key.item)])) {
+    for (const int item : order) {
+        const FolderItem &folderItem = listing.items.at(item);
+        if (folderItem.isHidden) {
+            ++hiddenCount;
+            if (!m_showHidden)
+                continue;
+        }
+        const auto i = static_cast<std::size_t>(item);
+        if (byName && !m_nameFilter.matchesFolded((*data.folded)[i])) {
             ++filteredOut;
             continue;
         }
-        rows.push_back(key.item);
+        if (byColumns
+            && m_filterMatcher.failures(folderItem, haveFolded ? (*data.folded)[i] : none,
+                                        haveExt ? (*data.extKeys)[i] : none)
+                   != 0) {
+            ++filteredOut;
+            continue;
+        }
+        rows.push_back(item);
     }
     return rows;
 }
@@ -543,7 +731,7 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     // The folded names of the new items, while the name filter is set: the kept ones from
     // before (same name), the others folded now. (The removed ones are never shown.)
     std::vector<QString> mergedFolded;
-    if (!m_nameFilter.isEmpty()) {
+    if (needsFolded()) {
         mergedFolded.resize(newCount);
         for (std::size_t i = 0; i < newCount; ++i) {
             const FolderItem &item = merged.items.at(static_cast<qsizetype>(i));
@@ -581,9 +769,18 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     if (m_anchorItem >= static_cast<int>(newCount))
         m_anchorItem = -1;
 
+    std::vector<QString> mergedExt;
+    if (needsExtKeys()) {
+        mergedExt.resize(newCount);
+        for (std::size_t i = 0; i < newCount; ++i)
+            mergedExt[i] = listKey(FileListColumn::Ext, merged.items.at(static_cast<qsizetype>(i)));
+    }
+
     qsizetype hiddenCount = 0;
     qsizetype filteredOut = 0;
-    std::vector<int> after = sortedRows(merged, newCount, hiddenCount, filteredOut, mergedFolded);
+    std::vector<int> order;
+    std::vector<int> after =
+        sortedRows(merged, newCount, order, hiddenCount, filteredOut, FilterData{&mergedFolded, &mergedExt});
 
     std::vector<char> inBefore(mergedCount, 0);
     std::vector<char> inAfter(mergedCount, 0);
@@ -708,6 +905,8 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     m_hiddenCount = hiddenCount;
     m_filteredOut = filteredOut;
     m_folded = std::move(mergedFolded);
+    m_extKeys = std::move(mergedExt);
+    m_order = std::move(order);
     m_focusedItem = focusId >= 0 && static_cast<std::size_t>(focusId) < newCount ? focusId : -1;
     m_selected.resize(newCount);
     keepShownSelected();

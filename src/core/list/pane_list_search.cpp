@@ -6,6 +6,7 @@
 #include "duo/core/targets/target_comparer.h"
 
 #include <QDir>
+#include <QSet>
 #include <QFileInfo>
 #include <QPromise>
 #include <QThreadPool>
@@ -87,6 +88,7 @@ void PaneList::applySearch(bool restartNow)
         const bool left = showsResults();
         if (left)
             leaveResults();
+        applyFilters();
         emit searchChanged();
         if (filterChanges && !left)
             emit statusChanged(); // the counts ("Showing 3 of 120")
@@ -107,14 +109,17 @@ void PaneList::applySearch(bool restartNow)
         ++m_resultsGeneration;
         m_foundWaiting.clear();
         m_model.clear();
+        applyFilters();
         emit viewChanged(); // the Folder column
         emit canStopChanged();
+    } else {
+        applyFilters();
     }
     if (restartNow) {
         startSearch();
     } else {
         // Typing: the old search stops at once, the new one starts after a pause.
-        m_search.stop();
+        m_search->stop();
         if (m_searchState != SearchState::Running) {
             m_searchState = SearchState::Running;
             emit canStopChanged();
@@ -135,7 +140,8 @@ void PaneList::startSearch()
     m_model.clear();
     const bool wasRunning = m_searchState == SearchState::Running;
     m_searchState = SearchState::Running;
-    m_search.start(folderPath(), NameMatcher(search().text), m_settings.showHidden());
+    m_search->start(folderPath(), NameMatcher(search().text), m_settings.showHidden());
+    ++m_searchesStarted;
     if (!wasRunning)
         emit canStopChanged();
     emit searchChanged();
@@ -144,13 +150,14 @@ void PaneList::startSearch()
 
 void PaneList::leaveResults()
 {
-    m_search.stop();
+    m_search->stop();
     m_searchPause.stop();
     ++m_resultsGeneration;
     m_foundWaiting.clear();
     m_mergeWatcher.setFuture({});
     m_mergeFuture = {};
     m_searchState = SearchState::None;
+    applyFilters(); // the Folder filter goes with the results
     emit canStopChanged();
     emit viewChanged(); // the Folder column goes
     if (m_target) {
@@ -161,7 +168,7 @@ void PaneList::leaveResults()
 
 void PaneList::onSearchFound()
 {
-    m_foundWaiting.append(m_search.takeFound());
+    m_foundWaiting.append(m_search->takeFound());
     mergeFound();
 }
 
@@ -254,7 +261,7 @@ void PaneList::onMerged()
 
 void PaneList::onSearchFinished()
 {
-    m_foundWaiting.append(m_search.takeFound());
+    m_foundWaiting.append(m_search->takeFound());
     mergeFound();
     m_searchState = SearchState::Done;
     emit canStopChanged();
@@ -264,9 +271,9 @@ void PaneList::onSearchFinished()
 
 void PaneList::stopSearch()
 {
-    m_search.stop();
+    m_search->stop();
     m_searchPause.stop();
-    m_foundWaiting.append(m_search.takeFound());
+    m_foundWaiting.append(m_search->takeFound());
     mergeFound();
     m_searchState = SearchState::Stopped;
     emit canStopChanged();
@@ -288,6 +295,188 @@ void PaneList::resultRenamed(const QString &from, const QString &to)
     if (relativeFrom.isEmpty() || relativeTo_.isEmpty())
         return;
     recheckResults({{relativeFrom, relativeTo_}});
+}
+
+void PaneList::replaceSearch()
+{
+    if (m_search)
+        m_search->stop();
+    m_search = std::make_unique<SubfolderSearch>();
+    m_search->setDeviceId(m_deviceId);
+    connect(m_search.get(), &SubfolderSearch::found, this, &PaneList::onSearchFound);
+    connect(m_search.get(), &SubfolderSearch::finished, this, &PaneList::onSearchFinished);
+}
+
+void PaneList::setDeviceIdForSearch(SubfolderSearch::DeviceId deviceId)
+{
+    m_deviceId = std::move(deviceId);
+    m_search->setDeviceId(m_deviceId);
+}
+
+void PaneList::parkResults()
+{
+    TabSearch *tabSearch = activeSearch();
+    if (!tabSearch || !m_target)
+        return;
+    // What is being merged now joins the list first (else its items would be lost).
+    while (m_mergeFuture.isRunning() || (!m_foundWaiting.isEmpty() && m_searchState != SearchState::None)) {
+        if (!m_mergeFuture.isRunning()) {
+            mergeFound();
+            if (!m_mergeFuture.isRunning())
+                break;
+        }
+        m_mergeFuture.waitForFinished();
+        onMerged();
+    }
+    auto parked = std::make_shared<ParkedResults>(ParkedResults{*m_target, nullptr, {}, {}, 0, SearchState::Done});
+    parked->listing = m_model.listing();
+    parked->place = m_model.place();
+    parked->scrollOffset = m_scrollOffset;
+    // A search waiting for the end of the typing pause starts when the tab is shown again.
+    parked->state = m_searchPause.isActive() ? SearchState::Running : m_searchState;
+    if (!m_searchPause.isActive())
+        parked->search = std::exchange(m_search, nullptr);
+    if (parked->search)
+        disconnect(parked->search.get(), nullptr, this, nullptr); // it goes on, unheard
+    replaceSearch();
+    tabSearch->parked = std::move(parked);
+
+    m_searchPause.stop();
+    ++m_resultsGeneration;
+    m_foundWaiting.clear();
+    m_mergeWatcher.setFuture({});
+    m_mergeFuture = {};
+    m_searchState = SearchState::None;
+    emit canStopChanged();
+}
+
+bool PaneList::restoreParkedResults(const Tab &tab)
+{
+    TabSearch *tabSearch = activeSearch();
+    if (!tabSearch || !tabSearch->parked)
+        return false;
+    std::shared_ptr<ParkedResults> parked = std::exchange(tabSearch->parked, nullptr);
+    const bool wanted = tabSearch->inSubfolders && !tabSearch->text.isEmpty();
+    if (!wanted || !TargetComparer::standard().equals(parked->target, tab.target())) {
+        if (parked->search)
+            parked->search->stop();
+        return false;
+    }
+
+    // As applySearch() entering the results, with the kept rows at once.
+    cancelRead();
+    m_target = parked->target;
+    m_placeToAnnounce = false;
+    m_focusAfterRead.clear();
+    m_watcher.reset();
+    m_hintTimer.stop();
+    m_dirty = false;
+    m_firstHint.invalidate();
+    m_volumeRetryTimer.stop();
+    m_waitingForVolume = false;
+    m_reason.reset();
+    m_status = Status::Ready;
+    ++m_resultsGeneration;
+    m_foundWaiting.clear();
+    m_model.setNameFilter(NameMatcher(tabSearch->text));
+    m_searchState = parked->state;
+    applyFilters();
+    m_progress = parked->listing.items.size();
+    m_model.setListing(std::move(parked->listing));
+    m_model.restorePlace(std::move(parked->place));
+    m_scrollOffset = parked->scrollOffset;
+    m_scrollToRestore = parked->scrollOffset;
+
+    bool searchAgain = false;
+    if (parked->search) {
+        m_search->stop();
+        m_search = std::move(parked->search);
+        connect(m_search.get(), &SubfolderSearch::found, this, &PaneList::onSearchFound);
+        connect(m_search.get(), &SubfolderSearch::finished, this, &PaneList::onSearchFinished);
+    } else {
+        searchAgain = m_searchState == SearchState::Running; // it was waiting for the typing pause
+    }
+    emit viewChanged(); // the Folder column
+    emit canStopChanged();
+    emit searchChanged();
+    emit statusChanged();
+    if (searchAgain) {
+        startSearch();
+    } else if (m_searchState == SearchState::Running && !m_search->isRunning()) {
+        onSearchFinished(); // it ended while the tab was not shown
+    } else {
+        m_foundWaiting.append(m_search->takeFound());
+        mergeFound();
+        if (m_searchState != SearchState::Running)
+            recheckResults(); // DUO may have deleted or moved some meanwhile
+    }
+    return true;
+}
+
+void PaneList::dropClosedTabs()
+{
+    QSet<QUuid> open;
+    for (const TabSet &set : m_state.pane(m_side).tabSets) {
+        for (const Tab &tab : set.tabs)
+            open.insert(tab.id());
+    }
+    for (auto it = m_searches.begin(); it != m_searches.end();) {
+        if (open.contains(it.key())) {
+            ++it;
+            continue;
+        }
+        if (it->parked && it->parked->search)
+            it->parked->search->stop();
+        it = m_searches.erase(it);
+    }
+}
+
+void PaneList::applyFilters()
+{
+    if (!showsResults()) {
+        if (TabSearch *tabSearch = activeSearch())
+            tabSearch->filters[FileListColumn::Folder] = {}; // only with results
+    }
+    m_model.setColumnFilters(search().filters, FilterClock::now());
+}
+
+QList<FileListColumn> PaneList::filterColumns() const
+{
+    QList<FileListColumn> columns;
+    for (int c = 0; c < kFileListColumnCount; ++c) {
+        const auto column = static_cast<FileListColumn>(c);
+        if (column != FileListColumn::Folder || showsResults())
+            columns.append(column);
+    }
+    return columns;
+}
+
+void PaneList::setColumnFilter(FileListColumn column, const ColumnFilter &filter)
+{
+    TabSearch *tabSearch = activeSearch();
+    if (!tabSearch || (column == FileListColumn::Folder && !showsResults()) || tabSearch->filters[column] == filter)
+        return;
+    tabSearch->filters[column] = filter;
+    applyFilters();
+    emit searchChanged();
+    emit statusChanged(); // the counts ("Showing 3 of 120")
+}
+
+void PaneList::clearColumnFilters()
+{
+    TabSearch *tabSearch = activeSearch();
+    if (!tabSearch || !tabSearch->filters.any())
+        return;
+    tabSearch->filters = {};
+    applyFilters();
+    emit searchChanged();
+    emit statusChanged();
+}
+
+std::vector<FileListModel::FilterEntry> PaneList::filterEntries(FileListColumn column)
+{
+    m_model.setColumnFilters(m_model.columnFilters(), FilterClock::now()); // a new day: new groups
+    return m_model.filterEntries(column);
 }
 
 } // namespace duo::core

@@ -93,6 +93,16 @@ struct PreparedRead
 // resultRenamed()); other changes on the disk do not. Untick, clear the text or go to another
 // folder: the tab shows its folder again.
 //
+// Results stay per tab (task 036): when another tab becomes active, the results tab keeps its
+// list, focus, selection and scroll position, and a search that runs goes on (its finds wait
+// until the tab is shown again). Coming back shows them at once and does not search again;
+// only refresh(), new text or the tick start a new walk.
+//
+// Filters by column (task 036): each tab has one ColumnFilters (in memory, never saved). They
+// stay when the tab goes to another folder and narrow the folder list and the results alike
+// (FileListModel::setColumnFilters). The Folder filter exists only while results are shown:
+// leaving the results clears it.
+//
 // The window only shows it and passes the user's actions on.
 class PaneList : public QObject
 {
@@ -256,11 +266,27 @@ public:
     SearchState searchState() const { return m_searchState; }
     // Of the running or last search: folders looked through, items found, folders that could
     // not be read.
-    qint64 searchedFolders() const { return m_search.foldersRead(); }
-    qint64 foundCount() const { return m_search.foundCount(); }
-    qint64 unreadableFolders() const { return m_search.unreadable(); }
+    qint64 searchedFolders() const { return m_search->foldersRead(); }
+    qint64 foundCount() const { return m_search->foundCount(); }
+    qint64 unreadableFolders() const { return m_search->unreadable(); }
     // The search, for tests.
-    const SubfolderSearch &subfolderSearch() const { return m_search; }
+    const SubfolderSearch &subfolderSearch() const { return *m_search; }
+    // Walks started so far (all tabs). For tests.
+    int searchesStarted() const { return m_searchesStarted; }
+    // How every walk tells the device of a folder (default: platform::folderDeviceId). For tests.
+    void setDeviceIdForSearch(SubfolderSearch::DeviceId deviceId);
+
+    // --- Filters by column (task 036; see the class comment), of the active tab.
+
+    // The columns the Filters menu offers, in their order: Name, Ext, Size, Modified, Created,
+    // Accessed, Attributes, and Folder while results are shown.
+    QList<FileListColumn> filterColumns() const;
+    const ColumnFilters &columnFilters() const { return search().filters; }
+    void setColumnFilter(FileListColumn column, const ColumnFilter &filter);
+    void clearColumnFilters();
+    // The options of a column's filter with their counts (FileListModel::filterEntries), with
+    // today's date for the date groups.
+    std::vector<FileListModel::FilterEntry> filterEntries(FileListColumn column);
     // A task of the transfer queue has ended (DUO copied, moved or deleted something): search
     // results whose items are gone lose their rows. Nothing without results.
     void resultsMayHaveChanged();
@@ -291,14 +317,36 @@ signals:
     void placeShown(const duo::core::Target &target);
 
 private:
+    // The results of a tab while another tab is shown.
+    struct ParkedResults
+    {
+        Target target; // where the search started
+        std::unique_ptr<SubfolderSearch> search;
+        PreparedListing listing;
+        FileListModel::Place place;
+        int scrollOffset = 0;
+        SearchState state = SearchState::Done;
+    };
     struct TabSearch
     {
         bool rowShown = false;
         QString text;
         bool inSubfolders = false;
+        ColumnFilters filters;
+        std::shared_ptr<ParkedResults> parked;
     };
     const TabSearch &search() const;
     TabSearch *activeSearch();
+    // The filters of the tab as the model applies them (no Folder filter without results).
+    void applyFilters();
+    // A new walker, connected (the old one is stopped).
+    void replaceSearch();
+    // Keeps the shown results in the tab's TabSearch (keepLeavingTab).
+    void parkResults();
+    // Shows the kept results of `tab` when there are some for its target; true when it did.
+    bool restoreParkedResults(const Tab &tab);
+    // Forgets the searches of tabs that are gone.
+    void dropClosedTabs();
     // Puts the model and the search where the active tab's search says (filter or results).
     // `restartNow`: a running search starts again at once, not after the pause.
     void applySearch(bool restartNow);
@@ -409,7 +457,9 @@ private:
     // Search (task 035).
     QHash<QUuid, TabSearch> m_searches;
     SearchState m_searchState = SearchState::None;
-    SubfolderSearch m_search;
+    std::unique_ptr<SubfolderSearch> m_search;
+    SubfolderSearch::DeviceId m_deviceId;
+    int m_searchesStarted = 0;
     QTimer m_searchPause;
     QList<FolderItem> m_foundWaiting; // taken from the search, not in the model yet
     QFuture<PreparedRead> m_mergeFuture; // the model's items and the new ones, prepared

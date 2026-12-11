@@ -116,4 +116,9 @@ ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int bat
     return outcome;
 }
 
+std::optional<quint64> folderDeviceId(const QString &)
+{
+    return std::nullopt; // mount points and junctions are links in listDirectory
+}
+
 } // namespace duo::core::platform

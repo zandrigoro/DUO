@@ -39,6 +39,7 @@ add_library(duo_core STATIC
     folders/local_folder_source.cpp
 
     # File list of a pane: model (rows, sort, hidden filter), reading, settings
+    include/duo/core/list/file_list_column.h
     include/duo/core/list/file_list_model.h
     include/duo/core/list/file_list_columns.h
     include/duo/core/list/list_settings.h
@@ -53,8 +54,10 @@ add_library(duo_core STATIC
     list/pane_list_search.cpp
 
     # Search (task 035): the name filter and the search in subfolders
+    include/duo/core/search/column_filters.h
     include/duo/core/search/name_matcher.h
     include/duo/core/search/subfolder_search.h
+    search/column_filters.cpp
     search/name_matcher.cpp
     search/subfolder_search.cpp
 

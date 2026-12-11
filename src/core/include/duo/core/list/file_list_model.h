@@ -1,8 +1,10 @@
 #pragma once
 
 #include "duo/core/folders/folder_item.h"
+#include "duo/core/list/file_list_column.h"
 #include "duo/core/list/folder_refresh.h"
 #include "duo/core/model/view_state.h"
+#include "duo/core/search/column_filters.h"
 #include "duo/core/search/name_matcher.h"
 
 #include <QAbstractTableModel>
@@ -18,21 +20,6 @@
 
 namespace duo::core {
 
-// The columns of the table view (the model's column numbers). Which of them are shown, in
-// which order and how wide, is the tab's ViewState::columns (see file_list_columns.h).
-enum class FileListColumn {
-    Name = 0,
-    Ext,
-    Size,
-    Modified,
-    Created,
-    Accessed,
-    Attributes,
-    // Search results (task 035): the folder of the item, relative to the folder the search
-    // started in. Shown only with search results, right after Name.
-    Folder,
-};
-inline constexpr int kFileListColumnCount = 8;
 
 // Stable ids, as stored in SortState::column and ColumnState::id.
 QString fileListColumnId(FileListColumn column);
@@ -185,10 +172,45 @@ public:
     // still shown, else the first row is focused. Only shown items stay selected.
     const NameMatcher &nameFilter() const { return m_nameFilter; }
     void setNameFilter(const NameMatcher &filter);
-    // Items the name filter leaves out (of those the hidden filter shows).
+    // Items the name filter and the column filters leave out (of those the hidden filter shows).
     qsizetype filteredOutCount() const { return m_filteredOut; }
     // The part of the row's whole name the filter text was found in, to draw it marked.
     std::optional<NameMatcher::Part> matchedPart(int row) const;
+
+    // The column filters (task 036): only the items that pass all of them are shown (with the
+    // name filter and the hidden filter). Like the name filter, a change keeps the focused item
+    // when it is still shown and keeps only shown items selected; it does not sort again.
+    // The date groups count days back from `clock.today`.
+    const ColumnFilters &columnFilters() const { return m_columnFilters; }
+    void setColumnFilters(const ColumnFilters &filters, const FilterClock &clock = FilterClock::now());
+
+    // One entry of a column's filter options, with the number of items it would show: counted
+    // over the items shown before that column's own filter (the hidden filter, the name filter
+    // and the other columns' filters apply).
+    struct FilterEntry
+    {
+        QString key;   // List: listKey(); Size, Date: the group number; Attributes: the AttributeFilterBit
+        QString label; // List: the value as shown (Ext as written, Folder with the system's separators)
+        qsizetype count = 0;
+        bool operator==(const FilterEntry &) const = default;
+    };
+    // List: one entry per value in the list, ticked values that are not in it too (count 0),
+    // sorted by label (no extension and the start folder first). Size, Date: one per ready
+    // group, in order (Size counts files only). Attributes: hidden, read-only, and system when
+    // the items have Windows attributes. Name: none.
+    std::vector<FilterEntry> filterEntries(FileListColumn column) const;
+
+    // The focus, the anchor and the selection, to put back on the same listing later (a tab's
+    // search results while another tab is shown, task 036).
+    struct Place
+    {
+        int focusedItem = -1;
+        int anchorItem = -1;
+        std::vector<char> selected;
+    };
+    Place place() const;
+    // After setListing() with the listing the place was taken from.
+    void restorePlace(Place place);
 
     // The focused row, kept across sort and filter changes while its item is shown; -1 = none.
     int focusedRow() const;
@@ -248,14 +270,29 @@ signals:
 private:
     int shownItemNamed(const QString &name, Qt::CaseSensitivity nameCase) const;
     void rebuildRows();
-    // The shown rows of the first `count` items of `listing`, sorted; counts the hidden ones
-    // and those the name filter leaves out. `folded`: foldName() of each item of `listing`
-    // (needed only while the name filter is set).
-    std::vector<int> sortedRows(const PreparedListing &listing, std::size_t count,
-                                qsizetype &hiddenCount, qsizetype &filteredOut,
-                                const std::vector<QString> &folded) const;
-    // m_folded for the shown listing, while the name filter is set.
+    // What the filters need of each item of a listing: foldName() of its name (while the name
+    // filter or the Name column filter is set), listKey(Ext) (while the Ext filter is set or
+    // counted); empty when not needed.
+    struct FilterData
+    {
+        const std::vector<QString> *folded = nullptr;
+        const std::vector<QString> *extKeys = nullptr;
+    };
+    // The first `count` items of `listing`, sorted (all of them, also those not shown).
+    std::vector<int> sortedItems(const PreparedListing &listing, std::size_t count) const;
+    // The shown rows of `order`; counts the hidden ones and those the filters leave out.
+    std::vector<int> shownRows(const PreparedListing &listing, const std::vector<int> &order,
+                               qsizetype &hiddenCount, qsizetype &filteredOut, const FilterData &data) const;
+    // Sorted and shown: sortedItems() into `order`, then shownRows().
+    std::vector<int> sortedRows(const PreparedListing &listing, std::size_t count, std::vector<int> &order,
+                                qsizetype &hiddenCount, qsizetype &filteredOut, const FilterData &data) const;
+    bool needsFolded() const;
+    bool needsExtKeys() const;
+    // m_folded and m_extKeys for the shown listing, as far as they are needed now.
     void foldNames();
+    const std::vector<QString> &extKeys() const;
+    // After a filter changed: the rows again from m_order, the focus and the selection kept.
+    void refilter();
     QString formatTime(const QDateTime &utc) const;
     int rowOfItem(int item) const;
     // After m_selected changed.
@@ -286,6 +323,11 @@ private:
     NameMatcher m_nameFilter;
     qsizetype m_filteredOut = 0;
     std::vector<QString> m_folded; // NameMatcher::foldName() of each item; empty without a filter
+    mutable std::vector<QString> m_extKeys; // listKey(Ext) of each item; empty until needed
+    std::vector<int> m_order; // all items sorted (m_rows are those of them shown)
+    ColumnFilters m_columnFilters;
+    FilterClock m_filterClock = FilterClock::now();
+    FilterMatcher m_filterMatcher{ColumnFilters{}, m_filterClock};
     bool m_refreshing = false; // inside applyRefresh(): the views do not move the focus
     QLocale m_locale = QLocale();
     FileListTexts m_texts;
