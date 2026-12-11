@@ -43,6 +43,12 @@ Other translations may come later (author, 2026-12-11). So, from now on:
 9. After the colon, use a verb where the line would sound cut: "the copies were moved to the Trash", not "copies in Trash".
 10. Group headers inside Details stay short ("Not copied: you skipped"): there it is a list, not a sentence.
 
+11. **Colour covers the whole sentence.** When a line is coloured (orange: waiting for the user or failed not by the
+    user's will), the colour runs from the first word to the end of the sentence, including the part after the colon,
+    so a sentence is never half coloured. Not coloured: the links after "·" (link style) and the right-hand columns
+    (bytes, %, time left: grey). Colour is applied to the whole translated string in code, never with markup inside
+    the translation, so every language gets it the same way.
+
 ## How it is kept
 - `tests/tst_texts` reads every `translations/duo_*.ts` (English sources and each translation; per-language lists of
   quote marks and "I" phrases live in one table in the test) and fails on what a

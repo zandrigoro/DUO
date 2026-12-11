@@ -43,6 +43,9 @@ Seven small fixes, human texts for the status bar and a test that keeps them, in
      Several reasons → "з двох різних причин" (the count), the reasons only in "Подробиці". Never glue reasons with a comma.
    - What happened comes first and is true: the user cancelled → "Скасовано копіювання …" (no colour, rule of
      024-fix-1); something failed not by the user's will → orange accent.
+   - Colour covers the whole sentence (author, 2026-12-11): an orange line is orange from the first word to the end,
+     the part after the colon included; links after "·" keep the link style, bytes/%/time stay grey. Apply the colour
+     to the whole translated string in code, no markup inside translations. Item 1 follows this rule too.
    - DUO never says "I" ("не відкриваю", "рахую"): use the name of the action ("підрахунок файлів…") or the passive.
    - Thousands by language: 11,446 in English, 11 446 (thin space) in Ukrainian, here and in "Details".
    - Quotes by language: “…” in English, «…» in Ukrainian.
