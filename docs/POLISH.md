@@ -20,3 +20,10 @@ touches the same place.
   "ShellNew" of the Explorer "New" menu, e.g. .docx/.xlsx; Linux XDG Templates folder), the file is made from it so
   it opens without a "damaged file" error; otherwise empty. Template lookup goes behind the Platform layer. Taken
   name → "(2)" as now; Esc creates nothing; one Ctrl+Z step removes it (as in 027).
+- **Drop from Chrome's download list fails** (author, 2026-12-11, screenshot): dragging a .jpeg from chrome://downloads
+  into a pane gives "Не вдалося скопіювати «lug_…_3.jpeg» з «10» у «Instructions»: змінився під час копіювання"; the
+  file is not copied. Explorer takes the same drag. Likely cause: Chrome hands over a file it is still writing (a copy
+  in a temporary folder, here "10"), or a virtual file (`CFSTR_FILEDESCRIPTOR` / `FILECONTENTS`, or the async
+  `IDataObjectAsyncCapability`), so DUO's "changed while copying" check fires. Find which; then wait until the source
+  is complete (async drop, or read the stream) instead of failing. Also: a temporary folder of another program is not a
+  place the user knows, so the line should name the program or say "from Chrome" rather than «10».
