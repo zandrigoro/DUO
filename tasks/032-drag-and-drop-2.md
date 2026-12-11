@@ -1,6 +1,6 @@
 # 032: Drag and drop (part 2): tabs, folder tree, address segments, auto-scroll
 
-Status: open
+Status: done (PR #105, accepted 2026-12-11)
 Roadmap item: C7 Drag and drop (the rest after 031).
 Depends on: 031 (PR #102). Use `makeDraggedFiles()` for every drag (a drag must not carry "Preferred DropEffect").
 Branch: `task/032-drag-and-drop-2`, new pull request.

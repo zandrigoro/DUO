@@ -15,3 +15,4 @@ touches the same place.
   bytes and % stay grey. Mockup: `docs/design/mockups/status-no-bold.html` (author, 2026-12-10).
 - README picture (`docs/screenshots/016/1-few-tabs-both-panes.png`) is Ukrainian and old: replace it with a current one,
   English UI, dark theme, both panes with a few tabs and real-looking folders, at the laptop's built-in screen size.
+- CI time on Windows near the 20-minute limit (report 032).
