@@ -1,6 +1,6 @@
 # 034: Crash on quit, a new file by its name, and changing the extension
 
-Status: open
+Status: done (PR #111, accepted 2026-12-11)
 Roadmap item: bug fix + polish (author's rule: small fixes go as one batch).
 Depends on: 033 (PR #108).
 Branch: `task/034-quit-crash-and-new-file`, new pull request.

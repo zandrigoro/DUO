@@ -48,6 +48,8 @@ DUO is built around three things:
 - Drag and drop between the panes, onto folders, tabs, the folder tree and the address bar, and to and from Explorer and other programs (Ctrl copies, Shift moves).
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
 - Status bar lines written as plain sentences ("Copied 137 of 250 files from “Photos” to “Archive”: the other 113 are already there").
+- New file by typing its name in the pane (Shift+F7; the extension you type decides the type, with system templates such as .docx); change only the extension with Shift+F2 or a slow click on the Ext column.
+- Closing DUO during a copy asks first; the copy stops cleanly, nothing half-written is left.
 - English and Ukrainian interface. Start with `--lang en` (or `DUO_LANG=en`) for English on a Ukrainian system.
 
 The plan for the first release (more file operations, drag and drop, search,
