@@ -38,6 +38,7 @@
 #include "rename_editor.h"
 #include "status_message.h"
 #include "test_support.h"
+#include "transfer_windows.h"
 
 using namespace duo::core;
 using namespace duo::app;
@@ -410,6 +411,44 @@ private slots:
         QCOMPARE(m_duo->opened(1), QStringList{at("звіт.xyz")});
         QVERIFY(lastText().contains(QStringLiteral(".xyz")));
         QCOMPARE(m_duo->window.statusMessage()->shownText(), lastText());
+    }
+
+    // Several reasons are only counted in the line; "Details" lists them, one line per reason (task 035).
+    void detailsOfSeveralReasons()
+    {
+        QVERIFY(write(at("d.xyz")));
+        QVERIFY(write(at("x.no"))); // the fake system: the user said no
+        m_duo->leftList.refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(m_duo->model()->rowCount(), 7, kWaitMs);
+        m_duo->select({QStringLiteral("a.txt"), QStringLiteral("звіт.xyz"), QStringLiteral("d.xyz"),
+                       QStringLiteral("x.no")});
+        QTest::keyClick(m_duo->view(), Qt::Key_Return);
+        QCOMPARE(m_duo->opened(1).size(), 4);
+        StatusMessage *message = m_duo->window.statusMessage();
+        QCOMPARE(message->shownText(), lastText());
+        QVERIFY(lastText().contains(QStringLiteral("1")) && lastText().contains(QStringLiteral("4")));
+        QVERIFY(message->detailsLink()->isVisibleTo(message));
+        QVERIFY(!m_duo->window.notOpenedDetails());
+        message->detailsLink()->click();
+        ReasonsWindow *details = m_duo->window.notOpenedDetails();
+        QVERIFY(details && details->isVisible());
+        const QAbstractItemModel *model = details->tree()->model();
+        QCOMPARE(model->rowCount(), 2);
+        const QString first = model->index(0, 0).data().toString();
+        QVERIFY2(first.contains(QStringLiteral(".xyz")) && first.endsWith(QStringLiteral(": 2")), qPrintable(first));
+        QCOMPARE(model->rowCount(model->index(0, 0)), 2);
+        QCOMPARE(model->index(0, 0, model->index(0, 0)).data().toString(), QStringLiteral("d.xyz"));
+        QCOMPARE(model->index(0, 0, model->index(0, 0)).data(Qt::ToolTipRole).toString(),
+                 QDir::toNativeSeparators(at("d.xyz")));
+        QCOMPARE(model->rowCount(model->index(1, 0)), 1);
+        details->close();
+
+        // One reason is all in the line: no link.
+        m_duo->select({QStringLiteral("звіт.xyz"), QStringLiteral("b.txt")});
+        QTest::keyClick(m_duo->view(), Qt::Key_Return);
+        QCOMPARE(m_duo->opened(2).size(), 6);
+        QCOMPARE(message->shownText(), lastText());
+        QVERIFY(!message->detailsLink()->isVisibleTo(message));
     }
 
     // --- The window
