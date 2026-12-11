@@ -272,6 +272,36 @@ std::optional<SelectionAction> selectionActionFor(const QKeyEvent &event)
     return std::nullopt;
 }
 
+const QList<SearchKeyBinding> &searchKeyBindings()
+{
+    // F: Windows VK_F 0x46, macOS kVK_ANSI_F 0x03, XKB 41 (evdev KEY_F 33 + 8).
+    static const QList<SearchKeyBinding> bindings{
+        {SearchAction::ShowSearch, Qt::ControlModifier, Qt::Key_F, {0x46, 0x03, 41}},
+    };
+    return bindings;
+}
+
+std::optional<SearchAction> searchActionFor(const QKeyEvent &event)
+{
+    const Qt::KeyboardModifiers modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    for (const SearchKeyBinding &binding : searchKeyBindings()) {
+        if (modifiers != binding.modifiers)
+            continue;
+        if (event.key() == binding.key || samePhysicalKey(binding.physical, event))
+            return binding.action;
+    }
+    return std::nullopt;
+}
+
+QString searchShortcutText(SearchAction action)
+{
+    for (const SearchKeyBinding &binding : searchKeyBindings()) {
+        if (binding.action == action)
+            return QKeySequence(binding.modifiers | binding.key).toString(QKeySequence::NativeText);
+    }
+    return {};
+}
+
 QString fileActionName(FileAction action)
 {
     switch (action) {

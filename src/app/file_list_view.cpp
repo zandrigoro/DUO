@@ -54,6 +54,13 @@ public:
         const qreal opacity = painter->opacity();
         if (static_cast<const FileListModel *>(index.model())->isRowCut(index.row()))
             painter->setOpacity(opacity * kCutOpacity);
+        const auto *model = static_cast<const FileListModel *>(index.model());
+        const std::optional<QPair<qsizetype, qsizetype>> marked = markedPart(*model, index);
+        if (marked) {
+            paintMarked(painter, option, index, *marked);
+            painter->setOpacity(opacity);
+            return;
+        }
         m_cache.paint(painter, option, index, [&](QPainter *target) {
             QStyleOptionViewItem cell = option;
             initStyleOption(&cell, index);
@@ -63,6 +70,81 @@ public:
         });
         painter->setOpacity(opacity);
     }
+
+private:
+    // The part of the cell's text the search text was found in (task 035): the whole name is
+    // shown in two columns, the name without the extension and the extension.
+    static std::optional<QPair<qsizetype, qsizetype>> markedPart(const FileListModel &model, const QModelIndex &index)
+    {
+        const int column = index.column();
+        if (column != static_cast<int>(FileListColumn::Name) && column != static_cast<int>(FileListColumn::Ext))
+            return std::nullopt;
+        const std::optional<core::NameMatcher::Part> part = model.matchedPart(index.row());
+        if (!part)
+            return std::nullopt;
+        const qsizetype baseLength = index.siblingAtColumn(static_cast<int>(FileListColumn::Name)).data().toString().size();
+        qsizetype start = part->start;
+        qsizetype end = part->start + part->length;
+        if (column == static_cast<int>(FileListColumn::Ext)) {
+            start -= baseLength + 1; // after the dot
+            end -= baseLength + 1;
+        }
+        const qsizetype size = index.data().toString().size();
+        start = std::max<qsizetype>(start, 0);
+        end = std::min(end, size);
+        if (start >= end)
+            return std::nullopt;
+        return QPair<qsizetype, qsizetype>{start, end - start};
+    }
+
+    // The cell as the style draws it, without its text; then the text with the marked part in
+    // the accent colour, underlined (not cached: it changes with every key).
+    void paintMarked(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index,
+                     QPair<qsizetype, qsizetype> marked) const
+    {
+        QStyleOptionViewItem cell = option;
+        initStyleOption(&cell, index);
+        const QString text = cell.text;
+        cell.text.clear();
+        const QWidget *widget = option.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, widget);
+
+        cell.text = text;
+        QRect area = style->subElementRect(QStyle::SE_ItemViewItemText, &cell, widget);
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &cell, widget) + 1;
+        area.adjust(margin, 0, -margin, 0);
+        const QFontMetrics &metrics = cell.fontMetrics;
+        const QString shown = metrics.elidedText(text, Qt::ElideRight, area.width());
+        const bool selected = cell.state.testFlag(QStyle::State_Selected);
+        const QPalette::ColorGroup group = cell.state.testFlag(QStyle::State_Enabled) ? QPalette::Normal : QPalette::Disabled;
+        const QColor plain = cell.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
+        const QColor accent = selected ? plain : cell.palette.color(group, QPalette::Accent);
+        painter->save();
+        painter->setClipRect(area);
+        painter->setFont(cell.font);
+        int x = area.left();
+        const auto run = [&](qsizetype from, qsizetype to, bool mark) {
+            from = std::min(from, shown.size());
+            to = std::min(to, shown.size());
+            if (from >= to)
+                return;
+            const QString piece = shown.mid(from, to - from);
+            QFont font = cell.font;
+            font.setUnderline(mark);
+            painter->setFont(font);
+            painter->setPen(mark ? accent : plain);
+            const int width = QFontMetrics(font).horizontalAdvance(piece);
+            painter->drawText(QRect(x, area.top(), width + 1, area.height()), Qt::AlignLeft | Qt::AlignVCenter, piece);
+            x += width;
+        };
+        run(0, marked.first, false);
+        run(marked.first, marked.first + marked.second, true);
+        run(marked.first + marked.second, shown.size(), false);
+        painter->restore();
+    }
+
+public:
 
 protected:
     void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
@@ -223,7 +305,8 @@ FileListView::FileListView(core::PaneList &list, QWidget *parent)
     model->setTexts({{tr("Name"), tr("Ext", "column: file name extension"), tr("Size"),
                       tr("Modified"), tr("Created", "column: creation time"),
                       tr("Accessed", "column: last access time"),
-                      tr("Attributes", "column: file attributes or permissions")},
+                      tr("Attributes", "column: file attributes or permissions"),
+                      tr("Folder", "column of search results: where the item is")},
                      tr("%1 B", "file size under 1 KB, short unit as in KB and MB"),
                      tr("Size in bytes: %1")});
 
@@ -309,6 +392,8 @@ int FileListView::defaultColumnWidth(FileListColumn column) const
                + padding;
     case FileListColumn::Attributes:
         return metrics.horizontalAdvance(QStringLiteral("rwxr-xr-x")) + padding;
+    case FileListColumn::Folder:
+        return metrics.horizontalAdvance(QLatin1Char('x')) * 20 + padding;
     }
     return 100;
 }
@@ -360,6 +445,9 @@ int FileListView::measuredMinimumWidth(FileListColumn column) const
         break;
     case FileListColumn::Attributes:
         content = widest({QStringLiteral("rwxr-xr-x"), QStringLiteral("RHSA")});
+        break;
+    case FileListColumn::Folder:
+        content = metrics.averageCharWidth() * 8;
         break;
     }
 

@@ -197,4 +197,22 @@ struct SelectionKeyBinding
 const QList<SelectionKeyBinding> &selectionKeyBindings();
 std::optional<SelectionAction> selectionActionFor(const QKeyEvent &event);
 
+// The search of the active pane (task 035), wherever the keyboard is in the window.
+enum class SearchAction {
+    ShowSearch, // Ctrl+F: the search row of the active pane, the cursor in its field
+};
+
+struct SearchKeyBinding
+{
+    SearchAction action;
+    Qt::KeyboardModifiers modifiers;
+    Qt::Key key;
+    PhysicalKey physical;
+};
+
+const QList<SearchKeyBinding> &searchKeyBindings();
+std::optional<SearchAction> searchActionFor(const QKeyEvent &event);
+// "Ctrl+F"
+QString searchShortcutText(SearchAction action);
+
 } // namespace duo::app

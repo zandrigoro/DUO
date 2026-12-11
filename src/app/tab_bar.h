@@ -29,6 +29,7 @@ public:
     {
         QString title;
         QString toolTip;
+        bool search = false; // shows search results: a lens before the title (task 035)
         bool operator==(const Item &) const = default;
     };
 
