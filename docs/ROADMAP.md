@@ -14,7 +14,7 @@ Stack change 2026-12-06: Avalonia replaced by Qt 6 Widgets (C++). Items C0-C2 we
 - [x] C6 Transfer queue and file operations: copy, move, delete to trash, rename; conflicts shown in the task row; multi-level Ctrl+Z; "New" (folder, txt); "Copy as..."; base selection (task 020 queue, copy and move: done; 021 transfer panel: done; 022 delete, rename, new folder: done; 023 selection of several items: done; 024 status bar and results: done; 025 Ctrl+Z / Ctrl+Y: done; 026 clipboard and "Copy as…": done; 027 opening files in their program and "New file": done; 028 hardening part 1 (no freeze on 100k items, Recycle Bin limits, long paths, bad names): done; 029 hardening part 2 (cloud-only files, macOS metadata, fast copies, paste of 100k): done; 030 status rows polish: done)
 - [x] C7 Drag and drop: between panes, from and to other programs (effect Copy/Move, Ctrl/Shift, live highlight, tree node and tab hover expand) (task 031 panes, folders and other programs: done; 032 tabs, tree, address segments, auto-scroll: done; 033 polish batch: done)
 - [ ] 034 Crash on quit, new file by its name (Shift+F7), change the extension (Shift+F2)
-- [ ] C8 Search: live name filter; recursive search in a search tab (scan, no index); per-pane
+- [ ] C8 Search: live name filter; recursive search in a search tab (scan, no index; the tab is a normal list: sort, select, copy, delete; filters by size, date, type; refresh; saved later as a dynamic tab, the base of disk cleanup); per-pane
 - [ ] C9 Viewer: "View" button in the neighbour pane, images and text
 - [ ] C10 Foundation: localization (English, Ukrainian), flat settings, default hotkeys by physical key, menu, command catalog
 
@@ -23,6 +23,7 @@ Pinned tabs, tab colors, tab sets, several workspaces, bookmarks, history, colle
 
 ## Wave 3
 FTP/SFTP, folder sync, file content compare, update check.
+Disk cleanup (author's idea, 2026-12-11; after the core functions): what takes the space, like WizTree (folder sizes, a map of the disk, the biggest files and folders, by type), and candidates to remove (temporary files, caches, old downloads, duplicates of Wave 2). The user reviews a list; everything goes to the Trash, nothing is removed by itself. Fast scan of NTFS (reading the MFT, as WizTree does) needs administrator rights: decide then. Built on the search tab of C8 (author): a search tab is a live list ("dynamic tab") that can be sorted by size, filtered by size, age and type, refreshed and saved, so "files over 1 GB", "downloads older than a year" are just saved search tabs; the cleanup view adds the map and the candidates on top.
 
 ## Later
 Everything marked "Later" in the inventory rows.

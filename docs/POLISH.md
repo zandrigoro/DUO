@@ -11,3 +11,10 @@ touches the same place.
   when it did not answer for 100 ms or more. Run it again when the gap shows up.
 - "Opened 1 of 4 files, for three different reasons" (opening several files) has no "Подробиці" to list the reasons
   (task 033 counts them in the line, as for transfers).
+- **Drop from Chrome's download list fails** (author, 2026-12-11, screenshots): dragging a file from chrome://downloads
+  into a pane gives "Не вдалося скопіювати «dry-chopped-…876.avif» з «Нова папка» у «.tmpqCrfRE»: змінився під час
+  копіювання"; the file is not copied. It happens only for files the author had edited after the download; untouched
+  downloads copy fine. Nothing writes the file during the drop, so DUO must copy it. Likely cause: Chrome's drag
+  carries the size/date of its download record (file descriptor), DUO takes them as the source's expected state, and the
+  real file differs. Find the cause; compare "changed while copying" only against what DUO itself read from the disk
+  when the copy started, never against data from the drag. Explorer copies the same drag (author checked).
