@@ -21,8 +21,13 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove the items from
    - Fix the cause, not the symptom: no `_exit()`, no `TerminateProcess`, no skipping destructors.
    - The saved state (`state.json`: tabs, history, settings) is written before anything is torn down, and it is whole
      after a close in every case below.
-   - Quit while a copy of many files runs: the task stops (as Cancel does), DUO closes cleanly, nothing half-written
-     is left under the final name (the temporary file of the copy is removed).
+   - Quit while transfers run or wait (author, 2026-12-11): DUO asks first, in the style of the conflict card: "Copying
+     is still running: 3 of 12 GB" / "Копіювання ще триває: 3 з 12 ГБ" (several tasks: count them, by `docs/TEXTS.md`)
+     with "Stop and close" / "Зупинити й закрити" and "Don't close" / "Не закривати" (default; Esc = Don't close).
+     Stop and close stops the tasks as Cancel does, nothing half-written is left under the final name (the temporary
+     file of the copy is removed), then DUO closes cleanly. With nothing running, DUO closes at once with no question.
+     The same for a system shutdown or log-off (Windows `WM_QUERYENDSESSION`): the tasks stop, nothing is left
+     half-written.
    - A test that starts the real window, does a few actions (open a folder, start and finish a copy, paste, open the
      panel), closes it and checks the exit code is 0 on all three systems. Plus the same with a copy still running.
 2. **New file by its name** (author, 2026-12-11; replaces the "Новий файл" submenu of task 027):
@@ -69,7 +74,7 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove the items from
 
 ## Acceptance criteria
 1. Item 1: the cause is named in the report; the quit test passes on Windows, Linux and macOS (exit code 0), with and
-   without a running copy; `state.json` is whole after each.
+   without a running copy (the question, both answers); `state.json` is whole after each.
 2. Item 2: tests for the name rule (".txt" kept, changed, deleted → no extension; refused names; nothing on disk
    before Enter and after Esc; a typed taken name keeps the editor open; a hidden name), the template lookup
    (a fake template folder on Linux, a registry entry read on Windows if possible, empty fallback), "(2)", Esc, Ctrl+Z.
@@ -81,7 +86,7 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove the items from
 6. `reports/034.md` with "New and changed texts".
 
 ## Manual checks for the author
-1. Close DUO a few times (with the cross, Alt+F4, during a big copy): no error window, and the tabs come back at the
+1. Close DUO a few times (with the cross, Alt+F4; during a big copy it asks, both buttons work): no error window, and the tabs come back at the
    next start.
 2. Shift+F7, type "test.docx", Enter: Word opens it without an error. Shift+F7, type "нотатки", Enter: "нотатки.txt". Shift+F7, delete ".txt", Enter: a file with no extension.
 3. Shift+F2 on "a.txt", type "md", Enter: "a.md"; a slow click on "txt" in the Ext column does the same.
