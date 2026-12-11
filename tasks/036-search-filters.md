@@ -1,6 +1,6 @@
 # 036: Search part 2: filters by any column
 
-Status: waiting for 035
+Status: ready
 Roadmap item: C8 Search (part 2 of 2).
 Depends on: 035 (search row, search in subfolders, Folder column).
 Branch: `task/036-search-filters`, new pull request.
@@ -56,6 +56,14 @@ Source of truth for look and texts: the approved clickable mockup `docs/design/m
    same way; list counts are taken from the current list before that column's own filter.
 6. Speed: a filter change on 100,000 items updates the list without blocking the UI for more than 50 ms.
 7. English texts of the mockup first, Ukrainian in `duo_uk.ts`; "New and changed texts" in the report.
+8. **Ride along from the 035 review** (same place):
+   - **Results stay per tab.** Switching to another tab and back must not search again: the tab keeps its result
+     list, cursor, selection and scroll (and a search still running keeps running) while DUO runs. Only ↻, new text or
+     the tick start a new walk. A test that switches away and back and checks no new walk started.
+   - **Do not walk into another file system on macOS and Linux**: a folder whose device id (`st_dev`) differs from the
+     start folder's (a mount point, `/proc`, a network share) is listed but not entered, as Windows already does with
+     mount points. A test with a fake second device if possible, otherwise say how it was checked.
+   - The icon view marks the matched part of the name too, as the table does.
 
 ## Out of scope
 Several own ranges for one column (author agreed one range plus groups is enough). Saving filters. Filters on
@@ -72,7 +80,8 @@ tags/comments (later). Disk cleanup view.
 4. Screenshots (English, dark): the menu with the Size options open; chips; the ⌃⌄ list at 780 px.
 5. `duo_uk.ts` 0 unfinished, `tst_texts` passes; CI green on Windows, Linux and macOS (0 " error:", 0 "warning:",
    0 "not ok", true reasons for "# SKIP"); logs read before the report.
-6. `reports/036.md` with "New and changed texts".
+6. Item 8: the tests named there pass; the report says how the mount point rule was checked.
+7. `reports/036.md` with "New and changed texts".
 
 ## Manual checks for the author
 1. Search a folder with many file types, open Filters: tick two extensions, a size group and "1–12 months ago"; the chips

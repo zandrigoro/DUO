@@ -1,6 +1,6 @@
 # 035: Search part 1: name filter and search in subfolders
 
-Status: ready
+Status: done (PR #117, accepted 2026-12-12)
 Roadmap item: C8 Search (part 1 of 2; part 2 is task 036, the filter menu).
 Depends on: 034 (PR #111).
 Branch: `task/035-search`, new pull request.
