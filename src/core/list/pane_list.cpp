@@ -58,8 +58,19 @@ PaneList::PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settin
     });
     connect(&m_settings, &ListSettings::showHiddenChanged, this, [this](bool show) {
         m_model.setShowHidden(show);
+        if (showsResults() && m_searchState != SearchState::Stopped)
+            startSearch(); // hidden items follow the setting
         emit statusChanged(); // the counts changed
     });
+    m_searchPause.setSingleShot(true);
+    m_searchPause.setInterval(kSearchPauseMs);
+    connect(&m_searchPause, &QTimer::timeout, this, [this] {
+        if (showsResults())
+            startSearch();
+    });
+    connect(&m_search, &SubfolderSearch::found, this, &PaneList::onSearchFound);
+    connect(&m_search, &SubfolderSearch::finished, this, &PaneList::onSearchFinished);
+    connect(&m_mergeWatcher, &QFutureWatcher<PreparedRead>::finished, this, &PaneList::onMerged);
 
     syncWithTab();
 }
@@ -67,6 +78,7 @@ PaneList::PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settin
 PaneList::~PaneList()
 {
     cancelRead();
+    m_search.stop();
 }
 
 QString PaneList::folderPath() const
@@ -90,6 +102,22 @@ void PaneList::syncWithTab()
         return; // the same tab shows the same target: nothing to do
 
     const bool otherTab = tabId != m_tabId;
+    // Going to another folder in the same tab clears its search text (the tick stays). The
+    // results of the place being left are dropped (another tab searches again when shown).
+    if (tab && !otherTab) {
+        if (TabSearch *tabSearch = activeSearch())
+            tabSearch->text.clear();
+    }
+    if (showsResults()) {
+        m_search.stop();
+        m_searchPause.stop();
+        ++m_resultsGeneration;
+        m_foundWaiting.clear();
+        m_mergeWatcher.setFuture({});
+        m_mergeFuture = {};
+        m_searchState = SearchState::None;
+        emit canStopChanged();
+    }
     // Coming out of a folder in the same tab: focus the folder it came out of (the first one
     // below the new folder on the way back to the old one). Another tab: its own place.
     QString focus;
@@ -113,26 +141,31 @@ void PaneList::syncWithTab()
         m_model.clear(); // the other tab's sort is not applied to the rows being left
     applyTabView();
     if (tab) {
-        if (otherTab && showKeptListing(*tab))
+        if (otherTab && showKeptListing(*tab)) {
+            applySearch(true);
             return;
+        }
         // A tab shown after another one (also the first tab at start: a restored workspace)
         // whose folder is gone is handled as a re-read that finds it gone (task 017).
         startRead(tab->target(), otherTab || m_followVanishedNextMove);
         m_focusAfterRead = focus;
+        applySearch(true);
     } else {
         cancelRead();
         m_watcher.reset();
         m_target.reset();
         m_model.clear();
         m_status = Status::NoFolder;
+        m_model.setNameFilter({});
         emit statusChanged();
+        emit searchChanged();
     }
 }
 
 void PaneList::keepLeavingTab()
 {
-    if (!m_tabId)
-        return;
+    if (!m_tabId || showsResults())
+        return; // search results are not kept: they are searched again
     const int row = m_model.focusedRow();
     const QString focused = row >= 0 ? m_model.itemAt(row).name : QString();
     m_state.rememberTabPlace(*m_tabId, focused, m_scrollOffset);
@@ -424,7 +457,7 @@ bool PaneList::applyVanished(const PreparedRead &prepared)
 
 void PaneList::rememberShownPlace()
 {
-    if (!m_tabId || m_status != Status::Ready)
+    if (!m_tabId || m_status != Status::Ready || showsResults())
         return; // while reading there is no focused row yet: the kept place stays
     const int row = m_model.focusedRow();
     const QString focused = row >= 0 ? m_model.itemAt(row).name : QString();
@@ -433,6 +466,10 @@ void PaneList::rememberShownPlace()
 
 void PaneList::refresh()
 {
+    if (showsResults()) {
+        startSearch(); // searches again
+        return;
+    }
     if (!m_target || isReading())
         return;
     if (m_status == Status::Ready || m_waitingForVolume) {
@@ -447,6 +484,10 @@ void PaneList::refresh()
 
 void PaneList::refreshAfterChange()
 {
+    if (showsResults()) {
+        recheckResults();
+        return;
+    }
     if (isReading()) {
         onHint(); // what this read finds may be older: one more follows
         return;
@@ -456,6 +497,10 @@ void PaneList::refreshAfterChange()
 
 void PaneList::itemRenamed(const QString &oldName, const QString &newName)
 {
+    if (showsResults()) {
+        recheckResults({{oldName, newName}});
+        return;
+    }
     m_renames.append({oldName, newName});
     refreshAfterChange();
 }
@@ -510,6 +555,10 @@ void PaneList::setHeldFolders(const PathSet &paths)
 
 void PaneList::stop()
 {
+    if (m_searchState == SearchState::Running) {
+        stopSearch();
+        return;
+    }
     if (!m_running)
         return;
     const ReadKind kind = *m_running;
@@ -534,7 +583,7 @@ void PaneList::setWatcherFactory(platform::FolderWatcherFactory factory)
 void PaneList::watchFolder()
 {
     const QString path = folderPath();
-    if (path.isEmpty() || !m_watcherFactory || isHeld())
+    if (path.isEmpty() || !m_watcherFactory || isHeld() || showsResults())
         return;
     if (m_watcher && m_watcher->isWatching() && !m_watcherFailed)
         return;
@@ -556,6 +605,8 @@ void PaneList::watchFolder()
 
 void PaneList::onHint()
 {
+    if (showsResults())
+        return; // other changes on the disk do not update the results
     if (!m_dirty)
         m_firstHint.start();
     m_dirty = true;
@@ -625,7 +676,10 @@ void PaneList::sortBy(FileListColumn column)
 
 QList<ColumnState> PaneList::columns() const
 {
-    return completeFileListColumns(currentView().columns);
+    QList<ColumnState> all = completeFileListColumns(currentView().columns);
+    // Folder: shown with search results only (task 035).
+    all[fileListColumnPosition(all, FileListColumn::Folder)].visible = showsResults();
+    return all;
 }
 
 bool PaneList::isColumnVisible(FileListColumn column) const
@@ -651,7 +705,7 @@ void PaneList::changeColumns(const std::function<void(QList<ColumnState> &)> &ch
 
 void PaneList::setColumnVisible(FileListColumn column, bool visible)
 {
-    if (column == FileListColumn::Name)
+    if (column == FileListColumn::Name || column == FileListColumn::Folder)
         return;
     changeColumns([&](QList<ColumnState> &all) {
         all[fileListColumnPosition(all, column)].visible = visible;
@@ -660,11 +714,11 @@ void PaneList::setColumnVisible(FileListColumn column, bool visible)
 
 void PaneList::moveColumn(FileListColumn column, int position)
 {
-    if (column == FileListColumn::Name)
+    if (column == FileListColumn::Name || column == FileListColumn::Folder)
         return;
     changeColumns([&](QList<ColumnState> &all) {
         const int from = fileListColumnPosition(all, column);
-        all.move(from, std::clamp(position, 1, static_cast<int>(all.size()) - 1));
+        all.move(from, std::clamp(position, 2, static_cast<int>(all.size()) - 1)); // after Name and Folder
     });
 }
 

@@ -3,6 +3,7 @@
 #include "duo/core/folders/folder_item.h"
 #include "duo/core/list/folder_refresh.h"
 #include "duo/core/model/view_state.h"
+#include "duo/core/search/name_matcher.h"
 
 #include <QAbstractTableModel>
 #include <QList>
@@ -27,8 +28,11 @@ enum class FileListColumn {
     Created,
     Accessed,
     Attributes,
+    // Search results (task 035): the folder of the item, relative to the folder the search
+    // started in. Shown only with search results, right after Name.
+    Folder,
 };
-inline constexpr int kFileListColumnCount = 7;
+inline constexpr int kFileListColumnCount = 8;
 
 // Stable ids, as stored in SortState::column and ColumnState::id.
 QString fileListColumnId(FileListColumn column);
@@ -47,6 +51,9 @@ struct PreparedListing
     std::vector<int> extRank;
     // Length of the shown name of each item; the extension (if any) starts after it and a dot.
     std::vector<qsizetype> baseLength;
+    // Position of the item's folder (FolderItem::folder) in collation order, its parts compared
+    // one by one; 0 for the shown folder itself (all items of an ordinary listing).
+    std::vector<int> folderRank;
 };
 
 // A file name split as Total Commander shows it: the shown name and the last extension, as
@@ -114,6 +121,7 @@ public:
         FullNameRole,                    // the whole name with its extension (QString), any column
         IsFolderRole,
         IsHiddenRole,
+        RelativePathRole,                // FolderItem::relativePath() (QString), any column
     };
 
     // What a click or a cursor key does with the row it comes to.
@@ -171,6 +179,16 @@ public:
     // Counts: all items, rows shown, hidden items not shown (0 while "Show hidden" is on).
     qsizetype totalCount() const { return m_listing.items.size(); }
     qsizetype hiddenNotShownCount() const;
+
+    // The name filter (task 035): only the items whose names match are shown (with the hidden
+    // filter on top). Like a sort it resets the model; the focused item stays when it is
+    // still shown, else the first row is focused. Only shown items stay selected.
+    const NameMatcher &nameFilter() const { return m_nameFilter; }
+    void setNameFilter(const NameMatcher &filter);
+    // Items the name filter leaves out (of those the hidden filter shows).
+    qsizetype filteredOutCount() const { return m_filteredOut; }
+    // The part of the row's whole name the filter text was found in, to draw it marked.
+    std::optional<NameMatcher::Part> matchedPart(int row) const;
 
     // The focused row, kept across sort and filter changes while its item is shown; -1 = none.
     int focusedRow() const;
@@ -230,9 +248,14 @@ signals:
 private:
     int shownItemNamed(const QString &name, Qt::CaseSensitivity nameCase) const;
     void rebuildRows();
-    // The shown rows of the first `count` items of `listing`, sorted; counts the hidden ones.
+    // The shown rows of the first `count` items of `listing`, sorted; counts the hidden ones
+    // and those the name filter leaves out. `folded`: foldName() of each item of `listing`
+    // (needed only while the name filter is set).
     std::vector<int> sortedRows(const PreparedListing &listing, std::size_t count,
-                                qsizetype &hiddenCount) const;
+                                qsizetype &hiddenCount, qsizetype &filteredOut,
+                                const std::vector<QString> &folded) const;
+    // m_folded for the shown listing, while the name filter is set.
+    void foldNames();
     QString formatTime(const QDateTime &utc) const;
     int rowOfItem(int item) const;
     // After m_selected changed.
@@ -260,6 +283,9 @@ private:
     QList<RowRun> m_bandRuns;
     QSet<QString> m_cutNames;
     qsizetype m_hiddenCount = 0;
+    NameMatcher m_nameFilter;
+    qsizetype m_filteredOut = 0;
+    std::vector<QString> m_folded; // NameMatcher::foldName() of each item; empty without a filter
     bool m_refreshing = false; // inside applyRefresh(): the views do not move the focus
     QLocale m_locale = QLocale();
     FileListTexts m_texts;

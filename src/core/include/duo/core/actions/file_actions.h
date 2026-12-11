@@ -74,7 +74,8 @@ public:
     void setAsks(bool withoutTrash, bool forGood);
 
     // `names` of the shown folder `folder`: what would be deleted. "..", the folder itself and
-    // anything that is not a name in it are left out. `folders`: how many of them are folders, when
+    // anything that is not a name in it or a path below it ("a/b.txt", search results) are left
+    // out. `folders`: how many of them are folders, when
     // the list knows it; otherwise each is looked at.
     DeleteRequest prepareDelete(const QString &folder, const QStringList &names, bool forGood,
                                 std::optional<qint64> folders = {});

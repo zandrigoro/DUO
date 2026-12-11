@@ -77,8 +77,11 @@ DeleteRequest FileActions::prepareDelete(const QString &folder, const QStringLis
     request.paths.reserve(names.size());
     const QString in = QDir(folder).filePath(QStringLiteral("x")).chopped(1);
     for (const QString &name : names) {
-        if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")
-            || name.contains(QLatin1Char('/')) || name.contains(QDir::separator()))
+        // A name, or a path below the folder ("Reports/2025/a.pdf": search results, task 035).
+        if (name.isEmpty() || (QDir::separator() != QLatin1Char('/') && name.contains(QDir::separator()))
+            || QDir::isAbsolutePath(name)
+            || QDir::cleanPath(name) != name || name == QLatin1String(".") || name == QLatin1String("..")
+            || name.startsWith(QLatin1String("../")))
             continue;
         if (!folders) { // a list that has counted its folders gives each name once
             const qsizetype before = seen.size();
@@ -225,7 +228,11 @@ void FileActions::followRename(const QString &from, const QString &to, bool isFo
 {
     const QFileInfo before(from);
     for (const Pane &pane : std::as_const(m_panes)) {
-        if (pane.list && TargetComparer::standard().pathsEqual(pane.list->folderPath(), before.absolutePath()))
+        if (!pane.list)
+            continue;
+        if (pane.list->showsResults())
+            pane.list->resultRenamed(from, to); // anywhere below the folder searched
+        else if (TargetComparer::standard().pathsEqual(pane.list->folderPath(), before.absolutePath()))
             pane.list->itemRenamed(before.fileName(), QFileInfo(to).fileName());
     }
     if (!isFolder)
@@ -408,6 +415,12 @@ void FileActions::onTaskStarting(quint64 id)
 
 void FileActions::onTaskFinished(quint64 id)
 {
+    // Search results show items of many folders, none of them watched: each task of the queue
+    // may have taken some of them away (task 035).
+    for (const Pane &pane : std::as_const(m_panes)) {
+        if (pane.list)
+            pane.list->resultsMayHaveChanged();
+    }
     if (m_held.remove(id) == 0)
         return; // another kind, or it never started
     const std::optional<TransferTaskInfo> task = m_queue.task(id);

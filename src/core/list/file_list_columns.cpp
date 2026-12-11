@@ -15,6 +15,7 @@ bool isDefaultFileListColumn(FileListColumn column)
     case FileListColumn::Created:
     case FileListColumn::Accessed:
     case FileListColumn::Attributes:
+    case FileListColumn::Folder:
         break;
     }
     return false;
@@ -37,6 +38,19 @@ QList<ColumnState> completeFileListColumns(const QList<ColumnState> &stored)
     }
     columns.append(name);
     seen[static_cast<std::size_t>(FileListColumn::Name)] = true;
+
+    // Folder right after it, with its stored width; never shown in a stored layout (the pane
+    // shows it with search results only).
+    const QString folderId = fileListColumnId(FileListColumn::Folder);
+    ColumnState folder{folderId, 0, false};
+    for (const ColumnState &state : stored) {
+        if (state.id == folderId) {
+            folder.width = qMax(0, state.width);
+            break;
+        }
+    }
+    columns.append(folder);
+    seen[static_cast<std::size_t>(FileListColumn::Folder)] = true;
 
     for (const ColumnState &state : stored) {
         const std::optional<FileListColumn> column = fileListColumnFromId(state.id);

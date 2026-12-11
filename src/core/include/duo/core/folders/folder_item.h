@@ -45,6 +45,17 @@ struct FolderItem
     QDateTime createdUtc;       // invalid when the source or the file system does not know
     QDateTime lastAccessUtc;    // invalid when the source does not know
     ItemAttributes attributes;
+    // Search results (task 035): the folder the item is in, relative to the folder the search
+    // started in, with "/" between the parts ("Reports/2025"); empty for that folder itself and
+    // for every item of an ordinary listing.
+    QString folder;
+
+    // The item's path relative to the shown folder: its name, or "folder/name". What the list
+    // knows an item by (names are unique in a folder; such paths among search results).
+    QString relativePath() const
+    {
+        return folder.isEmpty() ? name : folder + QLatin1Char('/') + name;
+    }
 };
 
 } // namespace duo::core

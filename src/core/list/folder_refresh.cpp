@@ -12,7 +12,7 @@ namespace {
 
 bool sameShownItem(const FolderItem &a, const FolderItem &b)
 {
-    return a.name == b.name && a.isFolder == b.isFolder && a.isHidden == b.isHidden
+    return a.name == b.name && a.folder == b.folder && a.isFolder == b.isFolder && a.isHidden == b.isHidden
            && a.isSymbolicLink == b.isSymbolicLink && a.size == b.size
            && a.lastModifiedUtc == b.lastModifiedUtc && a.createdUtc == b.createdUtc
            && a.lastAccessUtc == b.lastAccessUtc && a.attributes == b.attributes;
@@ -23,7 +23,7 @@ QHash<QString, int> indexByName(const QList<FolderItem> &items)
     QHash<QString, int> index;
     index.reserve(items.size());
     for (int i = 0; i < items.size(); ++i)
-        index.insert(items[i].name, i);
+        index.insert(items[i].relativePath(), i);
     return index;
 }
 
@@ -37,11 +37,12 @@ ListingDiff diffListings(const QList<FolderItem> &before, const QList<FolderItem
     diff.previous.assign(count, -1);
     diff.changed.assign(count, 0);
 
-    // Names are unique in a folder listing, exactly as written on disk.
+    // Names are unique in a folder listing, exactly as written on disk (relative paths among
+    // search results).
     const QHash<QString, int> beforeByName = indexByName(before);
     std::vector<char> matched(static_cast<std::size_t>(before.size()), 0);
     for (std::size_t i = 0; i < count; ++i) {
-        const auto found = beforeByName.constFind(after[static_cast<qsizetype>(i)].name);
+        const auto found = beforeByName.constFind(after[static_cast<qsizetype>(i)].relativePath());
         if (found == beforeByName.cend())
             continue;
         diff.previous[i] = *found;
