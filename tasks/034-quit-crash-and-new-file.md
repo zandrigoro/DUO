@@ -1,4 +1,4 @@
-# 034: Crash on quit, and a new file by its name
+# 034: Crash on quit, a new file by its name, and changing the extension
 
 Status: open
 Roadmap item: bug fix + polish (author's rule: small fixes go as one batch).
@@ -6,8 +6,9 @@ Depends on: 033 (PR #108).
 Branch: `task/034-quit-crash-and-new-file`, new pull request.
 
 ## Goal
-DUO must close cleanly every time, and a new file is made by typing its name in the pane. Two items, one pull request.
-Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove both items from `docs/POLISH.md` when done.
+DUO must close cleanly every time, a new file is made by typing its name in the pane, and the extension is quick to
+change. Three items, one pull request.
+Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove the items from `docs/POLISH.md` when done.
 
 ## Items
 1. **Crash on quit** (report 033): DUO ends with 0xC0000005 (Windows) / exit 139 after the shots probe, the bulk probe
@@ -42,17 +43,31 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove both items fro
    - Status line by `docs/TEXTS.md`: "Created the file “report.md”" / "Створено файл «report.md»"; a failure "Could not
      create the file: reason".
 
+3. **Change the extension** (author, 2026-12-11). The same rename editor of 022, with the whole name in it, but only
+   the extension selected (without the dot), so typing "md" + Enter turns "a.txt" into "a.md":
+   - **Shift+F2** (F2 renames with the part before the extension selected, as now; physical key, command catalog,
+     shown in the Menu next to "Rename").
+   - A **slow click on the extension** in the "Ext" column, by the same rules as the slow click on the name (not a
+     double click, not with Ctrl/Shift, not while dragging).
+   - A file with no extension: the cursor at the end of the name, after the dot is typed it becomes the extension;
+     a folder: as F2.
+   - No warning dialog: Esc changes nothing, Ctrl+Z brings the old extension back. Status line "Renamed “a.txt” to
+     “a.md”" as any rename.
+
 ## Acceptance criteria
 1. Item 1: the cause is named in the report; the quit test passes on Windows, Linux and macOS (exit code 0), with and
    without a running copy; `state.json` is whole after each.
 2. Item 2: tests for the name rule (".txt" kept, changed, deleted → no extension; refused names), the template lookup
    (a fake template folder on Linux, a registry entry read on Windows if possible, empty fallback), "(2)", Esc, Ctrl+Z.
-3. The old submenu and its texts are gone; `duo_uk.ts` has 0 unfinished; `tst_texts` passes.
-4. CI green on Windows, Linux and macOS: 0 " error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP". Read the logs
+3. Item 3: tests for Shift+F2 and the slow click on the extension (what is selected; a file without extension; a
+   folder; Esc; Ctrl+Z); a probe scene in the real window.
+4. The old submenu and its texts are gone; `duo_uk.ts` has 0 unfinished; `tst_texts` passes.
+5. CI green on Windows, Linux and macOS: 0 " error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP". Read the logs
    before handing in the report.
-5. `reports/034.md` with "New and changed texts".
+6. `reports/034.md` with "New and changed texts".
 
 ## Manual checks for the author
 1. Close DUO a few times (with the cross, Alt+F4, during a big copy): no error window, and the tabs come back at the
    next start.
 2. Shift+F7, type "test.docx", Enter: Word opens it without an error. Shift+F7, type "нотатки", Enter: "нотатки.txt". Shift+F7, delete ".txt", Enter: a file with no extension.
+3. Shift+F2 on "a.txt", type "md", Enter: "a.md"; a slow click on "txt" in the Ext column does the same.
