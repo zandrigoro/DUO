@@ -113,7 +113,7 @@ QList<Text> readTs(const QString &path)
 QStringList problems(const QString &text, const Language &language)
 {
     QStringList found;
-    for (const QString arrow : {QStringLiteral("→"), QStringLiteral("->"), QStringLiteral("⇒")}) {
+    for (const QString &arrow : {QStringLiteral("→"), QStringLiteral("->"), QStringLiteral("⇒")}) {
         if (text.contains(arrow))
             found << QStringLiteral("an arrow");
     }
