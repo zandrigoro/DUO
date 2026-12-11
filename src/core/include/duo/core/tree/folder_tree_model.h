@@ -217,7 +217,7 @@ private:
 
     const FolderSourceRegistry &m_registry;
     Texts m_texts;
-    QLocale m_collationLocale = QLocale::system();
+    QLocale m_collationLocale = QLocale();
     bool m_showHidden = false;
     std::vector<std::unique_ptr<Node>> m_roots;
     std::vector<Node *> m_rootRows;

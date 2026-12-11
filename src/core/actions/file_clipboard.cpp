@@ -5,7 +5,10 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QFuture>
 #include <QHash>
+#include <QPromise>
+#include <QThreadPool>
 
 #include <algorithm>
 
@@ -181,9 +184,34 @@ bool FileClipboard::putText(const QString &text)
 
 PasteResult FileClipboard::paste(const QString &folder)
 {
-    const PasteResult result = placeFiles(m_queue, folder.isEmpty() ? ClipboardFiles() : files(), folder, true);
-    if (result.cut && result.state == PasteResult::State::Started) {
-        m_clipboard.clear(); // as Explorer does: they are not there for a second paste
+    const QMimeData *data = folder.isEmpty() ? nullptr : m_clipboard.data();
+    std::optional<platform::ClipboardBytes> bytes = data ? platform::clipboardBytes(*data) : std::nullopt;
+    if (!bytes || bytes->windowsList.size() < kReadAsideBytes)
+        return finishPaste(placeFiles(m_queue, data ? files() : ClipboardFiles(), folder, true), data);
+
+    // 100,000 names take ~50 ms to read; the window goes on meanwhile. The queue is the window's thread's.
+    PasteResult reading;
+    reading.state = PasteResult::State::Reading;
+    reading.cut = bytes->cut;
+    auto promise = std::make_shared<QPromise<ClipboardFiles>>();
+    QFuture<ClipboardFiles> future = promise->future();
+    promise->start();
+    QThreadPool::globalInstance()->start([promise, read = std::move(*bytes)] {
+        promise->addResult(platform::readClipboardBytes(read));
+        promise->finish();
+    });
+    future.then(this, [this, folder, data](const ClipboardFiles &files) {
+        emit pasted(finishPaste(placeFiles(m_queue, files, folder, true), data));
+    });
+    return reading;
+}
+
+PasteResult FileClipboard::finishPaste(const PasteResult &result, const QMimeData *data)
+{
+    // As Explorer does: they are not there for a second paste. Unless the clipboard got something else
+    // while they were read.
+    if (result.cut && result.state == PasteResult::State::Started && m_clipboard.data() == data) {
+        m_clipboard.clear();
         setCut({});
     }
     return result;

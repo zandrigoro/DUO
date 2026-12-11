@@ -9,7 +9,7 @@ jobs:
   build-test:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # A normal run takes about 3-6 minutes. A hung job fails after 20 instead of running for hours.
+    # A normal run takes about 8-15 minutes. A hung job fails after 20 instead of running for hours.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -48,8 +48,29 @@ jobs:
         run: qmake -query QT_VERSION
 
       - name: Configure
-        if: runner.os != 'Linux'
+        if: runner.os == 'macOS'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      # Windows: the build took 10-14 of the 20 minutes (task 033). Ninja compiles the files of all
+      # targets side by side (MSBuild compiled the files of one target one after another), and sccache
+      # keeps the compiled files between runs. The Release flags have no /Zi, which sccache needs.
+      - name: Set up MSVC for Ninja
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Compiler cache
+        if: runner.os == 'Windows'
+        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+        with:
+          variant: sccache
+          key: ${{ matrix.os }}-${{ matrix.qt }}
+          max-size: 1G
+
+      - name: Configure (Windows, Ninja and sccache)
+        if: runner.os == 'Windows'
+        run: |
+          ninja --version
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       # Linux: libstdc++ checks every index (as Apple's libc++ does on macOS), so an
       # out-of-range operator[] or front() on an empty container fails here too (task 018-fix-1).

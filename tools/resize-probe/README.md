@@ -19,13 +19,23 @@ Options: `--out DIR` (default `resize-probe-out`), `--runs N` (default 3),
 (time between mouse moves, default 8), `--app-args "ARGS"` (added to the program's command
 line, for example `--app-args "--left C:\Big"`; also in maximize mode).
 
+The screen (task 033): `--screen builtin` (the default) works on the computer's own screen, the
+laptop panel (Windows reports it as an internal or embedded display output); without one it takes
+the primary screen. `--screen primary` takes the primary screen, `--screen N` the N-th screen of
+the list the probe prints at the start (`screen 1: \\.\DISPLAY2 2560x1440 at 0,0, primary` …
+`<- used`). The magenta backdrop, the window (500,60 from the screen's corner, or in the middle when it is
+too wide for that; a warning says when the edge has less room than `--distance`), the mouse and the
+captures are all on that screen. In `--start` mode the captures are of that screen, but DUO opens
+its window where it wants (the primary screen, or the place in a saved state given with
+`--app-args "--state FILE"`).
+
 Output: one line per run on the console, `results.csv`, and for every run two captures:
 `*-middle.bmp` (when the edge is farthest out) and `*-worst.bmp` (the most mismatched capture).
 
 ## What it does
 
-1. Starts the program, puts a full-screen magenta window behind it and makes the program
-   window topmost at 500,60.
+1. Starts the program, puts a magenta window over the whole chosen screen behind it and makes
+   the program window topmost at 500,60 from the screen's corner.
 2. For each edge (right, then left), each step size and each run: presses the left mouse
    button just outside the visible frame (in the Windows resize border), moves the cursor
    `distance` px outwards in steps of 2 px (slow, ~210 px/s), 10 px (hand speed, ~1050 px/s)

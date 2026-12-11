@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -43,10 +44,32 @@ struct Options
     int watchMs = 1000;    // how long captures are taken after a maximize
     int delayMs = 1000;    // --delay: wait between the window appearing and the first maximize
     std::wstring appArgs;  // --app-args: extra command line for the app (e.g. --left DIR)
+    std::wstring screen = L"builtin"; // --screen builtin|primary|N (task 033)
 };
 
-constexpr int kWindowX = 500;
-constexpr int kWindowY = 60;
+// The screen the probe works on, in physical pixels of the virtual desktop: the laptop's own
+// (built-in) screen unless --screen says otherwise (WORKFLOW rule, task 033).
+RECT g_screen{};
+
+void pumpFor(int ms);
+
+// Puts the window on that screen, topmost: 500,60 from its corner, or in the middle with room for
+// `distance` px (and a margin) on both sides on a small screen (a laptop), where it may be made
+// narrower and lower for that. First moved there: on a screen with another scale its size changes.
+void placeWindow(HWND window, int distance)
+{
+    SetWindowPos(window, HWND_TOPMOST, g_screen.left + 40, g_screen.top + 60, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+    pumpFor(300);
+    RECT rect{};
+    GetWindowRect(window, &rect);
+    const LONG screenW = g_screen.right - g_screen.left;
+    const LONG screenH = g_screen.bottom - g_screen.top;
+    const LONG width = std::min(rect.right - rect.left, screenW - 2 * (distance + 80L));
+    const LONG height = std::min(rect.bottom - rect.top, screenH - 120L);
+    const LONG x = g_screen.left + std::clamp((screenW - width) / 2, 0L, 500L);
+    SetWindowPos(window, HWND_TOPMOST, x, g_screen.top + 60, width, height, SWP_SHOWWINDOW);
+    pumpFor(300);
+}
 constexpr int kCaptionRow = 12;     // px below the frame top, inside the title bar
 constexpr int kTemplateWidth = 120; // px of the top row used for matching
 constexpr int kTemplateInset = 8;   // px between the frame and the template
@@ -372,11 +395,9 @@ HWND createBackdrop()
     wc.hbrBackground = CreateSolidBrush(RGB(255, 0, 255));
     wc.lpszClassName = L"DuoResizeProbeBackdrop";
     RegisterClassW(&wc);
-    const int w = GetSystemMetrics(SM_CXSCREEN);
-    const int h = GetSystemMetrics(SM_CYSCREEN);
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName,
-                                L"", WS_POPUP | WS_VISIBLE, 0, 0, w, h, nullptr, nullptr,
-                                wc.hInstance, nullptr);
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"",
+                                WS_POPUP | WS_VISIBLE, g_screen.left, g_screen.top, g_screen.right - g_screen.left,
+                                g_screen.bottom - g_screen.top, nullptr, nullptr, wc.hInstance, nullptr);
     pumpFor(200);
     return hwnd;
 }
@@ -523,9 +544,8 @@ RunResult runCase(HWND hwnd, RECT restWindow, Edge edge, int step, int run, cons
     pumpFor(700);
 
     const RECT frame = frameBounds(hwnd);
-    const int screenW = GetSystemMetrics(SM_CXSCREEN);
-    RECT area{std::max(0L, frame.left - options.distance - 60L), frame.top,
-              std::min(static_cast<LONG>(screenW), frame.right + options.distance + 60L), frame.bottom};
+    RECT area{std::max(g_screen.left, frame.left - options.distance - 60L), frame.top,
+              std::min(g_screen.right, frame.right + options.distance + 60L), frame.bottom};
 
     POINT clientOrigin{0, 0};
     ClientToScreen(hwnd, &clientOrigin);
@@ -714,7 +734,7 @@ MaximizeResult measureMaximize(HWND hwnd, Method method, const Options& options)
 {
     MaximizeResult result;
     const RECT oldFrame = frameBounds(hwnd);
-    const RECT screen{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    const RECT screen = g_screen;
 
     std::vector<std::pair<double, Image>> captures;
     std::atomic<bool> running{true};
@@ -845,7 +865,7 @@ int runMaximizeMode(const Options& options)
             }
             const HWND window = waitForMainWindow(pi.dwProcessId, 15000);
             if (window) {
-                SetWindowPos(window, HWND_TOPMOST, kWindowX, kWindowY, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+                placeWindow(window, options.distance);
                 pumpFor(options.delayMs);
                 for (int pass = 1; pass <= 2; ++pass) {
                     const MaximizeResult r = measureMaximize(window, method, options);
@@ -896,7 +916,7 @@ int runMaximizeMode(const Options& options)
 // nor the settled window is dark: a black first frame.
 int runStartMode(const Options& options)
 {
-    const RECT screen{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    const RECT screen = g_screen;
     std::ofstream csv(options.out / "start-results.csv");
     csv << "start,captures,captures_with_window,bad,worst_dark_pct,first_bad_ms,maximized,foreground\n";
     int exitCode = 0;
@@ -1014,6 +1034,101 @@ int runStartMode(const Options& options)
     return exitCode;
 }
 
+// ---------------------------------------------------------------- the screen (task 033)
+
+struct Monitor
+{
+    RECT rect{};
+    std::wstring device; // "\\.\DISPLAY1"
+    bool primary = false;
+    bool builtIn = false;
+};
+
+// The GDI device names of the screens built into the computer (a laptop's own panel).
+std::vector<std::wstring> builtInDevices()
+{
+    std::vector<std::wstring> devices;
+    UINT32 pathCount = 0;
+    UINT32 modeCount = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS)
+        return devices;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr)
+        != ERROR_SUCCESS)
+        return devices;
+    for (UINT32 i = 0; i < pathCount; ++i) {
+        const DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY technology = paths[i].targetInfo.outputTechnology;
+        if (technology != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+            && technology != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+            && technology != DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED)
+            continue;
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+        source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        source.header.size = sizeof(source);
+        source.header.adapterId = paths[i].sourceInfo.adapterId;
+        source.header.id = paths[i].sourceInfo.id;
+        if (DisplayConfigGetDeviceInfo(&source.header) == ERROR_SUCCESS)
+            devices.emplace_back(source.viewGdiDeviceName);
+    }
+    return devices;
+}
+
+std::vector<Monitor> monitors()
+{
+    std::vector<Monitor> list;
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+            MONITORINFOEXW info{};
+            info.cbSize = sizeof(info);
+            if (GetMonitorInfoW(monitor, &info)) {
+                Monitor entry;
+                entry.rect = info.rcMonitor;
+                entry.device = info.szDevice;
+                entry.primary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+                reinterpret_cast<std::vector<Monitor>*>(data)->push_back(entry);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&list));
+    const std::vector<std::wstring> builtIn = builtInDevices();
+    for (Monitor& monitor : list)
+        monitor.builtIn = std::find(builtIn.begin(), builtIn.end(), monitor.device) != builtIn.end();
+    return list;
+}
+
+// Picks the screen of --screen: "builtin" (the built-in one, else the primary one), "primary",
+// or its number in the list the probe prints. False when there is no such screen.
+bool chooseScreen(const std::wstring& wanted)
+{
+    const std::vector<Monitor> list = monitors();
+    int chosen = -1;
+    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+        if ((wanted == L"builtin" && list[i].builtIn) || (wanted == L"primary" && list[i].primary))
+            chosen = chosen < 0 ? i : chosen;
+    }
+    if (chosen < 0 && wanted == L"builtin") {
+        for (int i = 0; i < static_cast<int>(list.size()); ++i)
+            chosen = list[i].primary ? i : chosen;
+    }
+    if (chosen < 0 && !wanted.empty() && std::iswdigit(wanted.front())) {
+        const int number = std::stoi(wanted);
+        if (number >= 1 && number <= static_cast<int>(list.size()))
+            chosen = number - 1;
+    }
+    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+        const RECT& r = list[i].rect;
+        std::printf("screen %d: %ls %ldx%ld at %ld,%ld%s%s%s\n", i + 1, list[i].device.c_str(), r.right - r.left,
+                    r.bottom - r.top, r.left, r.top, list[i].primary ? ", primary" : "",
+                    list[i].builtIn ? ", built-in" : "", i == chosen ? "  <- used" : "");
+    }
+    if (chosen < 0)
+        return false;
+    g_screen = list[static_cast<std::size_t>(chosen)].rect;
+    return true;
+}
+
 // ---------------------------------------------------------------- main
 
 bool parseArgs(int argc, wchar_t** argv, Options& options)
@@ -1041,6 +1156,8 @@ bool parseArgs(int argc, wchar_t** argv, Options& options)
             options.watchMs = std::stoi(next());
         } else if (arg == L"--app-args") {
             options.appArgs = next();
+        } else if (arg == L"--screen") {
+            options.screen = next();
         } else if (arg == L"--steps") {
             options.steps.clear();
             std::wstring list = next();
@@ -1066,7 +1183,7 @@ int wmain(int argc, wchar_t** argv)
     Options options;
     if (!parseArgs(argc, argv, options)) {
         std::fprintf(stderr,
-                     "usage: resize-probe <path to duo.exe> [--out DIR] [--runs N] [--distance PX]\n"
+                     "usage: resize-probe <path to duo.exe> [--screen builtin|primary|N] [--out DIR] [--runs N] [--distance PX]\n"
                      "                    [--interval MS] [--steps 2,10,25] [--app-args \"ARGS\"]\n"
                      "       resize-probe <path to duo.exe> --maximize [--out DIR] [--starts N] [--watch MS]\n"
                      "                    [--delay MS] [--app-args \"ARGS\"]\n"
@@ -1075,6 +1192,10 @@ int wmain(int argc, wchar_t** argv)
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (!chooseScreen(options.screen)) {
+        std::fprintf(stderr, "no screen \"%ls\"\n", options.screen.c_str());
+        return 2;
+    }
     timeBeginPeriod(1);
     fs::create_directories(options.out);
     if (options.start) {
@@ -1110,7 +1231,7 @@ int wmain(int argc, wchar_t** argv)
         return 1;
     }
     const HWND backdrop = createBackdrop();
-    SetWindowPos(window, HWND_TOPMOST, kWindowX, kWindowY, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+    placeWindow(window, options.distance);
     pumpFor(500);
     RECT restWindow{};
     GetWindowRect(window, &restWindow);
@@ -1120,6 +1241,10 @@ int wmain(int argc, wchar_t** argv)
                 frame.right - frame.left, frame.bottom - frame.top, frame.left, frame.top,
                 GetDpiForWindow(window), options.distance, options.intervalMs, options.captureMs,
                 options.tolerance);
+    const LONG room = std::min(frame.left - g_screen.left, g_screen.right - frame.right);
+    if (room < options.distance)
+        std::printf("warning: the screen has room for only %ld px beside the window, not %d (--distance)\n", room,
+                    options.distance);
 
     std::ofstream csv(options.out / "results.csv");
     csv << "edge,step_px,run,captures,mismatched,mismatched_pct,worst_px,other_edge_worst_px,"

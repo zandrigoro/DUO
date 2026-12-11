@@ -123,15 +123,21 @@ private:
 };
 
 // A DROPFILES block: where the names begin (DWORD), a point, a flag, whether they are UTF-16 (DWORD);
-// then the names, each with a zero after it, and one more zero. False: it is not one.
-bool readWindowsList(const QByteArray &block, Reader &reader)
+// then the names, each with a zero after it, and one more zero. -1: it is not one.
+qsizetype namesBegin(const QByteArray &block)
 {
     constexpr qsizetype kHeader = 20;
     constexpr qsizetype kIsWide = 16;
     if (block.size() < kHeader || qFromLittleEndian<quint32>(block.constData() + kIsWide) == 0)
-        return false; // the old 8-bit names are left to Qt
+        return -1; // the old 8-bit names are left to Qt
     const qsizetype begin = qFromLittleEndian<quint32>(block.constData());
-    if (begin < kHeader || begin > block.size())
+    return begin < kHeader || begin > block.size() ? -1 : begin;
+}
+
+bool readWindowsList(const QByteArray &block, Reader &reader)
+{
+    const qsizetype begin = namesBegin(block);
+    if (begin < 0)
         return false;
     QString names((block.size() - begin) / 2, Qt::Uninitialized);
     qFromLittleEndian<char16_t>(block.constData() + begin, names.size(), names.data());
@@ -229,6 +235,26 @@ ClipboardFiles readClipboardFiles(const QMimeData &data, PlatformOs os)
     }
     ClipboardFiles files = std::move(reader.files);
     files.cut = !files.isEmpty() && saysCut(data, os);
+    return files;
+}
+
+std::optional<ClipboardBytes> clipboardBytes(const QMimeData &data, PlatformOs os)
+{
+    if (os != PlatformOs::Windows || dynamic_cast<const OwnFiles *>(&data))
+        return std::nullopt;
+    ClipboardBytes bytes{data.data(QLatin1String(kWindowsFileList)), false};
+    if (namesBegin(bytes.windowsList) < 0)
+        return std::nullopt;
+    bytes.cut = saysCut(data, os);
+    return bytes;
+}
+
+ClipboardFiles readClipboardBytes(const ClipboardBytes &bytes)
+{
+    Reader reader;
+    readWindowsList(bytes.windowsList, reader);
+    ClipboardFiles files = std::move(reader.files);
+    files.cut = !files.isEmpty() && bytes.cut;
     return files;
 }
 

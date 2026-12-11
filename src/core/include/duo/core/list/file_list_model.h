@@ -261,7 +261,7 @@ private:
     QSet<QString> m_cutNames;
     qsizetype m_hiddenCount = 0;
     bool m_refreshing = false; // inside applyRefresh(): the views do not move the focus
-    QLocale m_locale = QLocale::system();
+    QLocale m_locale = QLocale();
     FileListTexts m_texts;
 };
 

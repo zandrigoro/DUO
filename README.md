@@ -10,7 +10,7 @@
 > **Early development.** DUO can already browse folders, but it cannot copy, move or delete
 > files yet. There are no releases. Build it from source if you want to try it.
 
-![DUO with tabs in both panes](docs/screenshots/016/1-few-tabs-both-panes.png)
+![DUO: two panes with tabs, dark theme](docs/screenshots/readme/duo-two-panes-tabs-dark.png)
 
 <sub>An early build with the Ukrainian interface. The top rows are placeholders for features that are still to come.</sub>
 

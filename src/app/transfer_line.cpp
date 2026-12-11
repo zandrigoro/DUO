@@ -14,15 +14,11 @@ namespace {
 
 constexpr int kColumnGap = 12;
 
-// The verb and what it is about: one text. The verb belongs to what is cut last.
+// One sentence (task 033). A coloured one is in the accent from the first word to the end, in the
+// usual font.
 TextToFit textOf(const TransferTexts::Row &row)
 {
-    const qsizetype before = row.kind.size() + 1; // the verb and the space
-    return {.text = row.text(),
-            .head = row.kind.size(),
-            .places = row.places > 0 ? before + row.places : 0,
-            .tail = row.tail,
-            .names = row.names};
+    return {.text = row.text, .head = row.accent(), .places = row.places, .tail = row.tail, .names = row.names};
 }
 
 } // namespace
@@ -45,9 +41,6 @@ TransferLine::TransferLine(int buttonHeight, QWidget *parent)
     auto *text = new QHBoxLayout;
     text->setSpacing(0);
     m_text = new ElidedLabel(this);
-    QFont bold = font();
-    bold.setBold(true);
-    m_text->setHeadFont(bold);
     text->addWidget(m_text);
     m_details = new TextLink(TransferTexts::detailsLink(), this);
     m_details->hide();
@@ -157,11 +150,8 @@ void TransferLine::resizeEvent(QResizeEvent *event)
 
 void TransferLine::applyColors()
 {
-    using Tone = TransferTexts::Row::Tone;
     const TransferColors colors(palette());
-    m_text->setHeadColor(m_row.tone == Tone::Bad       ? colors.bad
-                         : m_row.tone == Tone::Waiting ? colors.waiting
-                                                       : QColor());
+    m_text->setHeadColor(m_row.coloured ? colors.waiting : QColor());
 }
 
 void TransferLine::changeEvent(QEvent *event)

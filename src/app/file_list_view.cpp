@@ -298,13 +298,13 @@ int FileListView::defaultColumnWidth(FileListColumn column) const
     case FileListColumn::Name:
         return metrics.horizontalAdvance(QLatin1Char('x')) * 28 + 16 + padding;
     case FileListColumn::Size:
-        return metrics.horizontalAdvance(QLocale::system().toString(Q_INT64_C(999999999))) + padding;
+        return metrics.horizontalAdvance(QLocale().toString(Q_INT64_C(999999999))) + padding;
     case FileListColumn::Ext:
         return metrics.horizontalAdvance(QStringLiteral("xxxxx")) + padding; // about 5 characters
     case FileListColumn::Modified:
     case FileListColumn::Created:
     case FileListColumn::Accessed:
-        return metrics.horizontalAdvance(QLocale::system().toString(
+        return metrics.horizontalAdvance(QLocale().toString(
                    QDateTime(QDate(2000, 12, 28), QTime(23, 59)), QLocale::ShortFormat))
                + padding;
     case FileListColumn::Attributes:
@@ -317,7 +317,7 @@ int FileListView::measuredMinimumWidth(FileListColumn column) const
 {
     const QFontMetrics metrics = fontMetrics();
     const QFontMetrics headerMetrics = header()->fontMetrics();
-    const QLocale locale = QLocale::system();
+    const QLocale locale = QLocale();
     // Text margins of a cell and of a header section (style margins, a little room).
     const int cellPadding = 2 * (style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, this) + 1) + 10;
     const int headerPadding = 2 * style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header()) + 10;

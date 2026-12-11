@@ -51,10 +51,14 @@ int main(int argc, char* argv[])
     const std::unique_ptr<QApplication> app = duo::app::createApplication(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("DUO"));
 
-    // The UI follows the system UI language; English when no translation matches.
+    // The UI follows the system UI language; English when no translation matches. --lang
+    // (or DUO_LANG) chooses another one, also for the numbers and dates (start_workspace.h).
+    const duo::app::StartFolders start =
+        duo::app::parseStartFolders(QCoreApplication::arguments());
+    if (!start.language.isEmpty())
+        QLocale::setDefault(QLocale(start.language));
     QTranslator translator;
-    if (translator.load(QLocale::system(), QStringLiteral("duo"), QStringLiteral("_"),
-                        QStringLiteral(":/i18n"))) {
+    if (translator.load(start.language.isEmpty() ? QLocale::system() : QLocale(), QStringLiteral("duo"), QStringLiteral("_"), QStringLiteral(":/i18n"))) {
         QCoreApplication::installTranslator(&translator);
     }
 
@@ -65,8 +69,6 @@ int main(int argc, char* argv[])
 
     // The state lives in Core; the window only shows it. The saved state (task 017) is read
     // before anything is created; without one (or with a broken one) DUO starts as before.
-    const duo::app::StartFolders start =
-        duo::app::parseStartFolders(QCoreApplication::arguments());
     const QString stateFile = duo::app::stateFilePath(start);
     duo::core::StateStore stateStore(stateFile);
     duo::core::SavedState defaults;

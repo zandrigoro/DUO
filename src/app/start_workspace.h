@@ -28,6 +28,9 @@ struct StartFolders
     bool noState = false;
     // Any of the start folder or view options above was given.
     bool startOptions = false;
+    // --lang <code> (else the DUO_LANG environment variable): the UI language, "en" for English
+    // without any translation, for pictures and probes (task 033). Empty: the system language.
+    QString language;
 };
 StartFolders parseStartFolders(const QStringList &arguments);
 

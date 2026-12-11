@@ -64,6 +64,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_drag(drag)
 {
     setWindowTitle(tr("DUO"));
+    connect(&m_clipboard, &core::FileClipboard::pasted, this, &MainWindow::showPasteResult);
 
     auto *central = new QWidget(this);
     auto *layout = new QVBoxLayout(central);
@@ -446,7 +447,7 @@ void MainWindow::runTransfer(TransferAction action)
     case core::PaneTransfer::NoTarget:
         return;
     case core::PaneTransfer::SameFolder:
-        showNotice(TransferTexts::notMoved(TransferTexts::sameFolder()), kNotDoneNoticeMs,
+        showNotice(TransferTexts::nothingMoved(TransferTexts::sameFolder()), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
         return;
     case core::PaneTransfer::AskName:
@@ -506,7 +507,7 @@ void MainWindow::putFiles(bool cut)
     const PaneWidget *from = pane(m_state.activePane());
     const QStringList names = from->selectedNames();
     if (!names.isEmpty() && !m_clipboard.putFiles(from->shownFolder(), names, cut, from->selectedFolders()))
-        showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
+        showNotice(FileActionTexts::clipboardRefused(), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
 }
 
@@ -523,25 +524,30 @@ void MainWindow::copyAs(core::CopyAs as)
     if (m_clipboard.putText(text))
         showNotice(FileActionTexts::copiedAs(as, paths.size(), text), kDoneNoticeMs);
     else
-        showNotice(TransferTexts::notCopied(FileActionTexts::clipboardRefused()), kNotDoneNoticeMs,
+        showNotice(FileActionTexts::clipboardRefused(), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
 }
 
 void MainWindow::paste()
 {
-    using State = core::PasteResult::State;
     finishRename();
+    showPasteResult(m_clipboard.paste(pane(m_state.activePane())->shownFolder()));
+}
+
+void MainWindow::showPasteResult(const core::PasteResult &result)
+{
+    using State = core::PasteResult::State;
     PaneWidget *into = pane(m_state.activePane());
-    const core::PasteResult result = m_clipboard.paste(into->shownFolder());
     switch (result.state) {
     case State::NoFolder:
     case State::Started:
+    case State::Reading: // pasted() follows
         break;
     case State::NoFiles:
         showNotice(FileActionTexts::noFilesToPaste(), kDoneNoticeMs);
         break;
     case State::SameFolder:
-        showNotice(TransferTexts::notMoved(FileActionTexts::alreadyInFolder()), kNotDoneNoticeMs,
+        showNotice(TransferTexts::nothingMoved(FileActionTexts::alreadyInFolder()), kNotDoneNoticeMs,
                    TransferTexts::State::Failed);
         break;
     case State::AskName:

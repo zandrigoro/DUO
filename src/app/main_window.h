@@ -105,6 +105,7 @@ private:
     void startDelete(const core::DeleteRequest &request, bool doNotAskAgain);
     void putFiles(bool cut);
     void paste();
+    void showPasteResult(const core::PasteResult &result);
     void showAlreadyQueued(bool move);
     // An open rename ends, as with a click elsewhere.
     void finishRename();

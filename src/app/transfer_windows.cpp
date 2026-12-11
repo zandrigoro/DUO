@@ -412,7 +412,7 @@ public:
             const core::ResultGroup group = m_groups.at(index.row());
             if (role == Qt::DisplayRole)
                 return QString(TransferTexts::groupTitle(m_task, group) + QStringLiteral(": ")
-                               + QString::number(m_task.group(group).objects()));
+                               + TransferTexts::count(m_task.group(group).objects()));
             if (role == Qt::ForegroundRole && !core::isDoneGroup(group))
                 return m_notDone;
             return {};
@@ -478,7 +478,7 @@ DetailsWindow::DetailsWindow(core::WindowLayoutState &state, const core::Transfe
     // Which task it is: more than one of these windows can be open.
     auto *head = new ElidedLabel(this);
     const TransferTexts::Row row = TransferTexts::row(task);
-    head->setText(row.text());
+    head->setText(row.text);
     head->setToolTip(row.toolTip);
     layout->addWidget(head);
     m_tree = new DetailsTree(this);
