@@ -755,13 +755,11 @@ QString TransferTexts::reason(const core::TransferTaskInfo &task, ResultGroup gr
         return one ? tr("1 is already in this place") : tr("%1 are already in this place").arg(number);
     case ResultGroup::NotRegular:
         return one ? tr("1 is not a regular file") : tr("%1 are not regular files").arg(number);
-    case ResultGroup::IntoItself: {
-        const QStringList &paths = task.group(group).paths;
+    case ResultGroup::IntoItself:
         if (one)
-            return intoItself(task, paths.size() == 1 ? core::folderName(paths.first()) : itemName(task));
+            return intoItself(task, nameIn(task, group));
         return isCopy(task) ? tr("%1 folders cannot be copied into themselves").arg(number)
                             : tr("%1 folders cannot be moved into themselves").arg(number);
-    }
     case ResultGroup::Cancelled:
         return youCancelled();
     case ResultGroup::Failed:

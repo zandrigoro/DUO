@@ -46,6 +46,18 @@ QStringList foldersOf(const ClipboardFiles &files);
 // are no local files and whole drives are left out.
 ClipboardFiles readClipboardFiles(const QMimeData &data, PlatformOs os = currentOs());
 
+// The list of the system that another program put in `data` (Windows), with its copy or cut, to read
+// later with readClipboardBytes(): on another thread, as the QMimeData of the clipboard belongs to the
+// window's thread (task 033). nullopt: `data` has no such list; readClipboardFiles() reads it.
+struct ClipboardBytes
+{
+    QByteArray windowsList;
+    bool cut = false;
+};
+std::optional<ClipboardBytes> clipboardBytes(const QMimeData &data, PlatformOs os = currentOs());
+// The files in `bytes`, as readClipboardFiles() gives them. On any thread.
+ClipboardFiles readClipboardBytes(const ClipboardBytes &bytes);
+
 // `path` in double quotes, as a command line of `os` takes it. `path` is native already.
 QString quotedPath(const QString &path, PlatformOs os = currentOs());
 

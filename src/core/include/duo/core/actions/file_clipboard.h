@@ -46,6 +46,7 @@ struct PasteResult
         AskName,       // a copy of `source` into its own folder: under which name?
         AlreadyQueued, // the same task waits or runs
         Started,
+        Reading,       // a long list of another program is read on another thread: FileClipboard::pasted() follows
     };
     State state = State::NoFiles;
     bool cut = false;
@@ -85,6 +86,8 @@ public:
     bool putText(const QString &text);
 
     bool hasFiles() const;
+    // Ctrl+V. A long list of another program (Windows) is read on another thread, not on the window's
+    // (task 033): then the state is Reading, and pasted() gives the result.
     PasteResult paste(const QString &folder);
 
     // Esc in a pane that shows `folder`: the files cut there stay, also after Ctrl+V.
@@ -93,7 +96,14 @@ public:
     // The system says that the clipboard has changed.
     void followClipboard();
 
+    // From this size on (bytes, about 1,000 names) the list of another program is read aside.
+    static constexpr qsizetype kReadAsideBytes = 64 * 1024;
+
+signals:
+    void pasted(const duo::core::PasteResult &result); // after Reading
+
 private:
+    PasteResult finishPaste(const PasteResult &result, const QMimeData *data);
     platform::ClipboardFiles files() const;
     bool holds(const platform::ClipboardFiles &expected) const;
     void setCut(const platform::ClipboardFiles &files);

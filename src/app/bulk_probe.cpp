@@ -7,6 +7,7 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QMetaEnum>
 #include <QMimeData>
 #include <QTextStream>
 #include <QUrl>
@@ -111,6 +112,41 @@ private:
 
 BulkClipboard *clipboard = nullptr;
 
+// DUO_BULK_PROBE_SLOW: in which event the window was when it did not answer for 100 ms or more (task 033).
+// While a task works, the probe's 5 ms timer keeps events coming; a longer pause is the event before it.
+class SlowEvents : public QObject
+{
+public:
+    explicit SlowEvents(std::function<void(const QString &)> log) : m_log(std::move(log)) {}
+
+    void start()
+    {
+        m_since.start();
+        qApp->installEventFilter(this);
+    }
+    void stop() { qApp->removeEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        const qint64 ms = m_since.restart();
+        if (ms >= 100)
+            m_log(QStringLiteral("  slow: %1 ms in %2 to %3")
+                      .arg(ms)
+                      .arg(QLatin1String(QMetaEnum::fromType<QEvent::Type>().valueToKey(m_type)),
+                           QLatin1String(m_receiver)));
+        m_type = event->type();
+        m_receiver = receiver->metaObject()->className();
+        return false;
+    }
+
+private:
+    std::function<void(const QString &)> m_log;
+    QElapsedTimer m_since;
+    int m_type = 0;
+    const char *m_receiver = "";
+};
+
 class BulkProbe : public QObject
 {
 public:
@@ -143,12 +179,14 @@ private:
     void run()
     {
         const int files = qEnvironmentVariable("DUO_BULK_PROBE_FILES", QStringLiteral("100000")).toInt();
+        // "paste": only the scenes from Paste on, with the files made where F5 would have put them (task 033).
+        const bool pasteOnly = qEnvironmentVariable("DUO_BULK_PROBE_SCENES") == QLatin1String("paste");
         for (const char *name : {"source", "copied", "moved", "trash", "cut", "retried", "dropped"})
             QDir().mkpath(path(name));
         for (int i = 0; i < files; ++i) {
             if (i % 200 == 0)
                 QCoreApplication::processEvents(); // the window goes on answering the system
-            QFile file(path("source") + QStringLiteral("/file %1.txt").arg(i, 6, 10, QLatin1Char('0')));
+            QFile file(path(pasteOnly ? "copied" : "source") + QStringLiteral("/file %1.txt").arg(i, 6, 10, QLatin1Char('0')));
             if (!file.open(QIODevice::WriteOnly) || file.write("DUO") != 3)
                 log(QStringLiteral("cannot write %1").arg(file.fileName()));
         }
@@ -156,12 +194,14 @@ private:
             show("source", "copied", files);
             return;
         }
-        show("source", "copied", files);
-        measure(QStringLiteral("F5"), [this] { m_window.runTransfer(TransferAction::CopyToOtherPane); });
-        show("source", "moved", files);
-        measure(QStringLiteral("F6"), [this] { m_window.runTransfer(TransferAction::MoveToOtherPane); });
-        show("moved", "source", files);
-        measure(QStringLiteral("Delete"), [this] { m_window.runFileAction(FileAction::Delete); });
+        if (!pasteOnly) {
+            show("source", "copied", files);
+            measure(QStringLiteral("F5"), [this] { m_window.runTransfer(TransferAction::CopyToOtherPane); });
+            show("source", "moved", files);
+            measure(QStringLiteral("F6"), [this] { m_window.runTransfer(TransferAction::MoveToOtherPane); });
+            show("moved", "source", files);
+            measure(QStringLiteral("Delete"), [this] { m_window.runFileAction(FileAction::Delete); });
+        }
         const auto paste = [this] { m_window.runClipboardAction(ClipboardAction::Paste); };
         show("copied", "moved", files);
         m_window.runClipboardAction(ClipboardAction::Copy);
@@ -178,7 +218,7 @@ private:
         copiesFail = true;
         measure(QStringLiteral("F5, all refused"), [this] { m_window.runTransfer(TransferAction::CopyToOtherPane); });
         copiesFail = false;
-        measure(QStringLiteral("Retry"), [this] { m_queue.retryFailed(m_queue.tasks().constLast().id); });
+        measure(QStringLiteral("Retry"), [this] { m_queue.retryFailed(m_queue.tasks().constLast().id); }, false);
         show("copied", "dropped", files);
         QList<QUrl> urls;
         for (const QString &name : QDir(path("copied")).entryList(QDir::Files))
@@ -229,8 +269,10 @@ private:
             log(QStringLiteral("selected %1 of %2").arg(left->selectedNames().size()).arg(files));
     }
 
-    void measure(const QString &what, const std::function<void()> &press)
+    // `adds`: the key adds a task (Retry runs the same one again).
+    void measure(const QString &what, const std::function<void()> &press, bool adds = true)
     {
+        const quint64 before = m_queue.tasks().isEmpty() ? 0 : m_queue.tasks().constLast().id;
         m_lineMs = -1;
         m_longest = 0;
         m_tick.start();
@@ -238,8 +280,13 @@ private:
         m_longest = 0;
         m_gap.start();
         m_clock.start();
+        if (m_slowOn)
+            m_slow.start();
         press();
         const qint64 keyMs = m_clock.elapsed();
+        // A long list of another program is read aside: its task comes a moment after the key (task 033).
+        for (int i = 0; adds && i < 2000 && (m_queue.tasks().isEmpty() || m_queue.tasks().constLast().id == before); ++i)
+            wait(1);
         const quint64 id = m_queue.tasks().isEmpty() ? 0 : m_queue.tasks().constLast().id;
         const auto until = [this, id](const auto &reached) {
             while (m_queue.task(id) && !reached(*m_queue.task(id)))
@@ -250,6 +297,7 @@ private:
         const qint64 preparedMs = m_clock.elapsed();
         const qint64 working = until([](const core::TransferTaskInfo &task) { return core::isFinishedTransferState(task.state); });
         const qint64 doneMs = m_clock.elapsed();
+        m_slow.stop();
         wait(3000);
         m_tick.stop();
         const auto task = m_queue.task(id);
@@ -276,6 +324,8 @@ private:
     QElapsedTimer m_clock;
     qint64 m_longest = 0;
     qint64 m_lineMs = -1;
+    const bool m_slowOn = qEnvironmentVariableIsSet("DUO_BULK_PROBE_SLOW");
+    SlowEvents m_slow{[this](const QString &line) { log(line); }};
 };
 
 bool isOn()

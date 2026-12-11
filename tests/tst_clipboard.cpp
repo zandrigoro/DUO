@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <QtEndian>
 
 #include <memory>
 
@@ -39,6 +40,21 @@ QString at(const QString &rest)
 QByteArray url(const QString &rest)
 {
     return QUrl::fromLocalFile(at(rest)).toEncoded();
+}
+
+// A DROPFILES block as Explorer makes it.
+QByteArray windowsList(const QStringList &paths)
+{
+    QByteArray block(20, '\0');
+    qToLittleEndian<quint32>(20, block.data());
+    qToLittleEndian<quint32>(1, block.data() + 16);
+    QString names;
+    for (const QString &path : paths)
+        names += QString(path).replace(QLatin1Char('/'), QLatin1Char('\\')) + QChar(u'\0');
+    names += QChar(u'\0');
+    QByteArray text(names.size() * 2, '\0');
+    qToLittleEndian<char16_t>(names.utf16(), names.size(), text.data());
+    return block + text;
 }
 
 class FakeClipboard : public SystemClipboard
@@ -308,6 +324,66 @@ private slots:
         QCOMPARE(other.fileCount, 200);
         QCOMPARE(other.items.size(), 200);
         s.queue.cancelAllAndWait();
+    }
+
+    // A long list of another program is read on another thread, the window goes on (task 033).
+    void longListIsReadAside()
+    {
+        if (!duo::tests::isWindows())
+            QSKIP("The list of the system (CF_HDROP) is Windows' own; elsewhere the URLs are read on the spot.");
+        DESK(s);
+        QStringList paths;
+        for (int i = 0; i < 3000; ++i)
+            paths << QDir(s.a).filePath(QStringLiteral("not there %1").arg(i));
+        QVERIFY(windowsList(paths).size() >= FileClipboard::kReadAsideBytes);
+        const auto put = [&](bool cut) {
+            auto data = std::make_unique<QMimeData>();
+            data->setData(QLatin1String(kWindowsFileList), windowsList(paths));
+            QByteArray effect(4, '\0');
+            qToLittleEndian<quint32>(cut ? 2 : 1, effect.data());
+            data->setData(kDropEffect, effect);
+            s.clipboard.setData(std::move(data));
+        };
+        QList<PasteResult> pasted;
+        QObject::connect(&s.files, &FileClipboard::pasted, &s.files,
+                         [&pasted](const PasteResult &result) { pasted << result; });
+
+        put(false);
+        PasteResult result = s.files.paste(s.b);
+        QCOMPARE(result.state, State::Reading);
+        QVERIFY(!result.cut);
+        QTRY_COMPARE_WITH_TIMEOUT(pasted.size(), 1, kWaitMs);
+        QCOMPARE(pasted.last().state, State::Started);
+        QCOMPARE(s.queue.tasks().constLast().kind, TransferKind::Copy);
+        QCOMPARE(s.queue.tasks().constLast().items.size(), 3000);
+        QVERIFY(s.files.hasFiles()); // a copy can be pasted again
+        s.queue.cancelAllAndWait();
+
+        put(true);
+        result = s.files.paste(s.b);
+        QCOMPARE(result.state, State::Reading);
+        QVERIFY(result.cut);
+        QTRY_COMPARE_WITH_TIMEOUT(pasted.size(), 2, kWaitMs);
+        QCOMPARE(pasted.last().state, State::Started);
+        QCOMPARE(s.queue.tasks().constLast().kind, TransferKind::Move);
+        QVERIFY(!s.files.hasFiles()); // as after any paste of a cut
+        s.queue.cancelAllAndWait();
+
+        // The clipboard got something else while the names were read: that stays.
+        put(true);
+        QCOMPARE(s.files.paste(s.b).state, State::Reading);
+        QVERIFY(s.files.putText(QStringLiteral("text")));
+        QTRY_COMPARE_WITH_TIMEOUT(pasted.size(), 3, kWaitMs);
+        QCOMPARE(pasted.last().state, State::Started);
+        QCOMPARE(s.clipboard.data()->text(), QStringLiteral("text"));
+        s.queue.cancelAllAndWait();
+
+        // A short list is read on the spot, as before.
+        paths = paths.mid(0, 10);
+        put(false);
+        QCOMPARE(s.files.paste(s.b).state, State::Started);
+        s.queue.cancelAllAndWait();
+        QCOMPARE(pasted.size(), 3);
     }
 
     void cutAndPaste()

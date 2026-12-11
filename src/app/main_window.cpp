@@ -64,6 +64,7 @@ MainWindow::MainWindow(core::WindowLayoutState &state, core::ListSettings &listS
     , m_drag(drag)
 {
     setWindowTitle(tr("DUO"));
+    connect(&m_clipboard, &core::FileClipboard::pasted, this, &MainWindow::showPasteResult);
 
     auto *central = new QWidget(this);
     auto *layout = new QVBoxLayout(central);
@@ -529,13 +530,18 @@ void MainWindow::copyAs(core::CopyAs as)
 
 void MainWindow::paste()
 {
-    using State = core::PasteResult::State;
     finishRename();
+    showPasteResult(m_clipboard.paste(pane(m_state.activePane())->shownFolder()));
+}
+
+void MainWindow::showPasteResult(const core::PasteResult &result)
+{
+    using State = core::PasteResult::State;
     PaneWidget *into = pane(m_state.activePane());
-    const core::PasteResult result = m_clipboard.paste(into->shownFolder());
     switch (result.state) {
     case State::NoFolder:
     case State::Started:
+    case State::Reading: // pasted() follows
         break;
     case State::NoFiles:
         showNotice(FileActionTexts::noFilesToPaste(), kDoneNoticeMs);
