@@ -47,7 +47,8 @@ DUO is built around three things:
 - Files that are only in OneDrive (or another cloud) are not downloaded while counting; the status bar says when they are downloaded. On macOS copies keep Finder tags; on Linux and macOS copies use the fast copy of the disk.
 - Drag and drop between the panes, onto folders, tabs, the folder tree and the address bar, and to and from Explorer and other programs (Ctrl copies, Shift moves).
 - The workspace is saved: tabs, views, the tree and the window come back after a restart. Saving history can be turned off.
-- English and Ukrainian interface.
+- Status bar lines written as plain sentences ("Copied 137 of 250 files from “Photos” to “Archive”: the other 113 are already there").
+- English and Ukrainian interface. Start with `--lang en` (or `DUO_LANG=en`) for English on a Ukrainian system.
 
 The plan for the first release (more file operations, drag and drop, search,
 a viewer, settings) is in [docs/ROADMAP.md](docs/ROADMAP.md).
