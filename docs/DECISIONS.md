@@ -64,3 +64,4 @@ The Size column shows compact units from the system locale ("121 KB", "4.5 MB");
 2026-12-10 Small fixes are batched (author): collected in docs/POLISH.md, given as one task or with the next bigger task in the same place, never one by one.
 2026-12-10 Status bar and panel rows (author, mockup status-no-bold): no bold verbs; a task waiting for a decision shows the verb and its description in orange, the numbers stay grey. Batched in docs/POLISH.md.
 2026-12-10 Screenshots in the repository (author): English UI and dark theme; Ukrainian or light ones only when a task checks them. Rule in docs/WORKFLOW.md; README picture to be replaced (docs/POLISH.md).
+2026-12-11 Result lines (author, mockup status-no-bold): what happened · з «звідки» у «куди» · numbers · one reason (several → "N причини") · Подробиці. The user's cancel says "Скасовано …" without colour; never an arrow for places; thousands separated. Task 033 item 8.
