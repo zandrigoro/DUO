@@ -27,10 +27,11 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove both items fro
 2. **New file by its name** (author, 2026-12-11; replaces the "Новий файл" submenu of task 027):
    - One command "New file" ("Новий файл") in the Menu, key **Shift+F7** (pairs with F7 = new folder; this is the key
      shown in the Menu) and **Shift+F4** too (Total Commander users). Physical keys, from the command catalog.
-   - It opens the name editor right in the pane (the rename editor of 022) on an empty name or "New file.txt" with all
-     of it selected (your choice; say which). What the user types decides the type: "report.md", "list.csv".
-   - No extension typed → ".txt" is added (author's choice). A name ending in a dot or of spaces only is refused with
-     the reason, as rename does.
+   - It opens the name editor right in the pane (the rename editor of 022) with "New file.txt" / "Новий файл.txt" in it
+     and only the part before ".txt" selected. Typing replaces that part, so "нотатки" gives "нотатки.txt".
+   - The name in the box is taken exactly as it is (author, 2026-12-11): the user may change ".txt" to any extension
+     ("report.md", "list.csv"), and a user who deletes ".txt" gets a file with no extension. DUO never adds an
+     extension by itself. A name ending in a dot or of spaces only is refused with the reason, as rename does.
    - If the system has a template for the extension, the file is made from it, so it opens without a "damaged file"
      error: Windows "ShellNew" of the Explorer "New" menu (`HKCR\.ext\...\ShellNew`: `NullFile`, `FileName`, `Data`),
      Linux the XDG Templates folder (`xdg-user-dir TEMPLATES`, a file of the same extension), macOS none. Otherwise the
@@ -44,7 +45,7 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove both items fro
 ## Acceptance criteria
 1. Item 1: the cause is named in the report; the quit test passes on Windows, Linux and macOS (exit code 0), with and
    without a running copy; `state.json` is whole after each.
-2. Item 2: tests for the name → type rule (with/without extension, ".txt" added, refused names), the template lookup
+2. Item 2: tests for the name rule (".txt" kept, changed, deleted → no extension; refused names), the template lookup
    (a fake template folder on Linux, a registry entry read on Windows if possible, empty fallback), "(2)", Esc, Ctrl+Z.
 3. The old submenu and its texts are gone; `duo_uk.ts` has 0 unfinished; `tst_texts` passes.
 4. CI green on Windows, Linux and macOS: 0 " error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP". Read the logs
@@ -54,4 +55,4 @@ Run only the probe scenes they touch (`docs/WORKFLOW.md`). Remove both items fro
 ## Manual checks for the author
 1. Close DUO a few times (with the cross, Alt+F4, during a big copy): no error window, and the tabs come back at the
    next start.
-2. Shift+F7, type "test.docx", Enter: Word opens it without an error. Shift+F7, type "нотатки", Enter: "нотатки.txt".
+2. Shift+F7, type "test.docx", Enter: Word opens it without an error. Shift+F7, type "нотатки", Enter: "нотатки.txt". Shift+F7, delete ".txt", Enter: a file with no extension.
