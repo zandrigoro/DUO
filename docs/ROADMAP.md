@@ -23,6 +23,7 @@ Pinned tabs, tab colors, tab sets, several workspaces, bookmarks, history, colle
 
 ## Wave 3
 FTP/SFTP, folder sync, file content compare, update check.
+Disk cleanup (author's idea, 2026-12-11; after the core functions): what takes the space, like WizTree (folder sizes, a map of the disk, the biggest files and folders, by type), and candidates to remove (temporary files, caches, old downloads, duplicates of Wave 2). The user reviews a list; everything goes to the Trash, nothing is removed by itself. Fast scan of NTFS (reading the MFT, as WizTree does) needs administrator rights: decide then.
 
 ## Later
 Everything marked "Later" in the inventory rows.
