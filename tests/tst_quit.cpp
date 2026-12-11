@@ -62,15 +62,13 @@ private slots:
         QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("src")));
         QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("dst")));
         QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("panel")));
-        for (const char *name : {"slow-a.bin", "slow-b.bin"}) { // for the panel: about 1.4 s each
-            QFile file(src(name));
-            QVERIFY(file.open(QIODevice::WriteOnly) && file.resize(3 * 1024 * 1024));
-        }
+        // Real bytes, not a sparse file: the copy of Linux skips holes, and a hole is copied at once.
+        const QByteArray filled(3 * 1024 * 1024, 'd');
+        for (const char *name : {"slow-a.bin", "slow-b.bin"}) // for the panel: about 1.4 s each
+            QVERIFY(write(src(name), filled));
         QVERIFY(write(src("small.txt"), "small"));
         QVERIFY(write(src("paste.txt"), "paste"));
-        QFile slow(src("slow.bin"));
-        QVERIFY(slow.open(QIODevice::WriteOnly));
-        QVERIFY(slow.resize(kSlowBytes));
+        QVERIFY(write(src("slow.bin"), filled + filled));
     }
 
     void plainClose()
