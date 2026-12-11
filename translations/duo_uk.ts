@@ -12,52 +12,52 @@
 <context>
     <name>duo::app::ConflictListWindow</name>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="205"/>
+        <location filename="../src/app/transfer_windows.cpp" line="206"/>
         <source>Filter by name</source>
         <translation>Фільтр за назвою</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="216"/>
+        <location filename="../src/app/transfer_windows.cpp" line="217"/>
         <source>Name</source>
         <translation>Назва</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="216"/>
+        <location filename="../src/app/transfer_windows.cpp" line="217"/>
         <source>New</source>
         <comment>the version being copied</comment>
         <translation>Новий</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="217"/>
+        <location filename="../src/app/transfer_windows.cpp" line="218"/>
         <source>Existing</source>
         <comment>the version already there</comment>
         <translation>Наявний</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="217"/>
+        <location filename="../src/app/transfer_windows.cpp" line="218"/>
         <source>Replace</source>
         <comment>a column</comment>
         <translation>Замінити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="218"/>
+        <location filename="../src/app/transfer_windows.cpp" line="219"/>
         <source>Skip</source>
         <comment>a column</comment>
         <translation>Пропустити</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="218"/>
+        <location filename="../src/app/transfer_windows.cpp" line="219"/>
         <source>Both</source>
         <comment>a column: keep both</comment>
         <translation>Обидва</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="256"/>
+        <location filename="../src/app/transfer_windows.cpp" line="257"/>
         <source>Cancel</source>
         <translation>Скасувати</translation>
     </message>
     <message>
-        <location filename="../src/app/transfer_windows.cpp" line="258"/>
+        <location filename="../src/app/transfer_windows.cpp" line="259"/>
         <source>Done</source>
         <comment>the list of files</comment>
         <translation>Готово</translation>
@@ -112,32 +112,32 @@
 <context>
     <name>duo::app::FileAction</name>
     <message>
-        <location filename="../src/app/navigation_keys.cpp" line="279"/>
+        <location filename="../src/app/navigation_keys.cpp" line="309"/>
         <source>Delete</source>
         <translation>Видалити</translation>
     </message>
     <message>
-        <location filename="../src/app/navigation_keys.cpp" line="281"/>
+        <location filename="../src/app/navigation_keys.cpp" line="311"/>
         <source>Delete for good</source>
         <translation>Видалити назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/navigation_keys.cpp" line="283"/>
+        <location filename="../src/app/navigation_keys.cpp" line="313"/>
         <source>Rename</source>
         <translation>Перейменувати</translation>
     </message>
     <message>
-        <location filename="../src/app/navigation_keys.cpp" line="285"/>
+        <location filename="../src/app/navigation_keys.cpp" line="315"/>
         <source>Change extension</source>
         <translation>Змінити розширення</translation>
     </message>
     <message>
-        <location filename="../src/app/navigation_keys.cpp" line="287"/>
+        <location filename="../src/app/navigation_keys.cpp" line="317"/>
         <source>Create a folder</source>
         <translation>Створити папку</translation>
     </message>
     <message>
-        <location filename="../src/app/navigation_keys.cpp" line="289"/>
+        <location filename="../src/app/navigation_keys.cpp" line="319"/>
         <source>Create a file</source>
         <translation>Створити файл</translation>
     </message>
@@ -145,150 +145,151 @@
 <context>
     <name>duo::app::FileActionTexts</name>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="19"/>
+        <location filename="../src/app/file_action_texts.cpp" line="21"/>
         <source>The folder “%1”</source>
         <comment>… will be deleted for good</comment>
         <translation>Папку «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="20"/>
+        <location filename="../src/app/file_action_texts.cpp" line="22"/>
         <source>The file “%1”</source>
         <comment>… will be deleted for good</comment>
         <translation>Файл «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="29"/>
+        <location filename="../src/app/file_action_texts.cpp" line="31"/>
         <source>%1 does not fit in the Trash and will be &lt;b&gt;deleted for good&lt;/b&gt;.</source>
         <comment>one file or folder</comment>
         <translation>%1 не вміщається в Кошик і буде &lt;b&gt;видалено назавжди&lt;/b&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="30"/>
+        <location filename="../src/app/file_action_texts.cpp" line="32"/>
         <source>%1 do not fit in the Trash and will be &lt;b&gt;deleted for good&lt;/b&gt;.</source>
         <comment>several files or folders</comment>
         <translation>%1 не вміщаються в Кошик і буде &lt;b&gt;видалено назавжди&lt;/b&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="33"/>
+        <location filename="../src/app/file_action_texts.cpp" line="35"/>
         <source>%1 has too long a path for the Trash and will be &lt;b&gt;deleted for good&lt;/b&gt;.</source>
         <comment>one file or folder</comment>
         <translation>%1 має задовгий шлях для Кошика і буде &lt;b&gt;видалено назавжди&lt;/b&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="35"/>
+        <location filename="../src/app/file_action_texts.cpp" line="37"/>
         <source>%1 have too long a path for the Trash and will be &lt;b&gt;deleted for good&lt;/b&gt;.</source>
         <comment>several files or folders</comment>
         <translation>%1 мають задовгий шлях для Кошика і буде &lt;b&gt;видалено назавжди&lt;/b&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="38"/>
+        <location filename="../src/app/file_action_texts.cpp" line="40"/>
         <source>%1 do not fit in the Trash or have too long a path for it and will be &lt;b&gt;deleted for good&lt;/b&gt;.</source>
         <comment>several files or folders</comment>
         <translation>%1 не вміщаються в Кошик або мають задовгий для нього шлях і буде &lt;b&gt;видалено назавжди&lt;/b&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="42"/>
+        <location filename="../src/app/file_action_texts.cpp" line="44"/>
         <source>The rest will go to the Trash.</source>
         <translation>Решта потрапить у Кошик.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="44"/>
+        <location filename="../src/app/file_action_texts.cpp" line="46"/>
         <source>%1 will be &lt;b&gt;deleted for good&lt;/b&gt;.</source>
         <translation>%1 буде &lt;b&gt;видалено назавжди&lt;/b&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="46"/>
+        <location filename="../src/app/file_action_texts.cpp" line="48"/>
         <source>This cannot be undone.</source>
         <translation>Це не можна скасувати.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="48"/>
+        <location filename="../src/app/file_action_texts.cpp" line="50"/>
         <source>This disk has no Trash.</source>
         <translation>На цьому диску немає Кошика.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="48"/>
+        <location filename="../src/app/file_action_texts.cpp" line="50"/>
         <source>“%1” has no Trash.</source>
         <translation>На «%1» немає Кошика.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="58"/>
+        <location filename="../src/app/file_action_texts.cpp" line="60"/>
         <source>A name cannot be empty</source>
         <translation>Назва не може бути порожньою</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="61"/>
+        <location filename="../src/app/file_action_texts.cpp" line="63"/>
         <source>This character cannot be used in a name on this disk</source>
         <translation>Цей символ не можна використати в назві на цьому диску</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="62"/>
+        <location filename="../src/app/file_action_texts.cpp" line="64"/>
         <source>The character “%1” cannot be used in a name on this disk</source>
         <translation>Символ «%1» не можна використати в назві на цьому диску</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="64"/>
+        <location filename="../src/app/file_action_texts.cpp" line="66"/>
         <source>The system keeps this name for itself</source>
         <translation>Цю назву система залишає для себе</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="66"/>
+        <location filename="../src/app/file_action_texts.cpp" line="68"/>
         <source>A name cannot end with a dot or a space on this disk</source>
         <translation>На цьому диску назва не може закінчуватися крапкою або пробілом</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="68"/>
+        <location filename="../src/app/file_action_texts.cpp" line="70"/>
         <source>The name is too long</source>
         <translation>Назва задовга</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="70"/>
+        <location filename="../src/app/file_action_texts.cpp" line="72"/>
         <source>That name is already used in this folder</source>
         <translation>Така назва вже є в цій папці</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="72"/>
+        <location filename="../src/app/file_action_texts.cpp" line="74"/>
         <source>A file name cannot contain “/” or “\”: folders are not created here</source>
         <translation>Назва файлу не може містити «/» або «\»: папки тут не створюються</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="80"/>
+        <location filename="../src/app/file_action_texts.cpp" line="82"/>
         <source>New file</source>
         <comment>the first name of a new file, before its extension .txt</comment>
         <translation>Новий файл</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="105"/>
+        <location filename="../src/app/file_action_texts.cpp" line="107"/>
         <source>Created the file “%1”: it is hidden</source>
         <translation>Створено файл «%1»: він прихований</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="110"/>
+        <location filename="../src/app/file_action_texts.cpp" line="112"/>
         <source>“%1” already exists in this folder</source>
         <translation>«%1» уже є в цій папці</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="203"/>
+        <location filename="../src/app/file_action_texts.cpp" line="205"/>
         <source>no program opens files without an extension</source>
         <translation>немає програми для файлів без розширення</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="204"/>
+        <location filename="../src/app/file_action_texts.cpp" line="206"/>
         <source>no program opens .%1 files</source>
         <translation>немає програми для файлів .%1</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="227"/>
+        <location filename="../src/app/file_action_texts.cpp" line="249"/>
         <source>Could not open “%1”: %2</source>
         <translation>Не вдалося відкрити «%1»: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="237"/>
+        <location filename="../src/app/file_action_texts.cpp" line="233"/>
+        <location filename="../src/app/file_action_texts.cpp" line="259"/>
         <source>DUO opens at most %1 at once</source>
         <translation>більше %1 за раз DUO не відкриває</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/file_action_texts.cpp" line="243"/>
+        <location filename="../src/app/file_action_texts.cpp" line="265"/>
         <source>Opened %n of %1 file(s)</source>
         <comment>Opened 10 of 25 files</comment>
         <translation>
@@ -298,60 +299,60 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="247"/>
+        <location filename="../src/app/file_action_texts.cpp" line="269"/>
         <source>%1: %2</source>
         <comment>Opened 10 of 25 files: DUO opens at most 10 at once</comment>
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="248"/>
+        <location filename="../src/app/file_action_texts.cpp" line="270"/>
         <source>%1, %2</source>
         <comment>Opened 3 of 25 files, for two different reasons</comment>
         <translation>%1, %2</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="81"/>
+        <location filename="../src/app/file_action_texts.cpp" line="83"/>
         <source>New folder</source>
         <comment>the name of a folder just created</comment>
         <translation>Нова папка</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="121"/>
+        <location filename="../src/app/file_action_texts.cpp" line="123"/>
         <source>the folder “%1” no longer exists</source>
         <translation>папки «%1» вже немає</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="123"/>
+        <location filename="../src/app/file_action_texts.cpp" line="125"/>
         <source>no access to “%1”</source>
         <translation>немає доступу до «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="125"/>
+        <location filename="../src/app/file_action_texts.cpp" line="127"/>
         <source>the disk is full</source>
         <translation>на диску немає місця</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="151"/>
+        <location filename="../src/app/file_action_texts.cpp" line="153"/>
         <source>it is open in another program</source>
         <translation>він відкритий в іншій програмі</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="153"/>
+        <location filename="../src/app/file_action_texts.cpp" line="155"/>
         <source>no access to it</source>
         <translation>немає доступу до нього</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="161"/>
+        <location filename="../src/app/file_action_texts.cpp" line="163"/>
         <source>Copied the name “%1”</source>
         <translation>Скопійовано ім&apos;я «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="161"/>
+        <location filename="../src/app/file_action_texts.cpp" line="163"/>
         <source>Copied the path “%1”</source>
         <translation>Скопійовано шлях «%1»</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/file_action_texts.cpp" line="162"/>
+        <location filename="../src/app/file_action_texts.cpp" line="164"/>
         <source>Copied %n name(s)</source>
         <translation>
             <numerusform>Скопійовано %n ім&apos;я</numerusform>
@@ -360,7 +361,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/file_action_texts.cpp" line="163"/>
+        <location filename="../src/app/file_action_texts.cpp" line="165"/>
         <source>Copied %n path(s)</source>
         <translation>
             <numerusform>Скопійовано %n шлях</numerusform>
@@ -369,117 +370,118 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="179"/>
+        <location filename="../src/app/file_action_texts.cpp" line="181"/>
         <source>Could not copy: another program is using the clipboard, try again</source>
         <translation>Не вдалося скопіювати: буфер обміну зайнятий іншою програмою, спробуйте ще раз</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="188"/>
+        <location filename="../src/app/file_action_texts.cpp" line="190"/>
         <source>Copy</source>
         <comment>what a drop does</comment>
         <translation>Копіювати</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="188"/>
+        <location filename="../src/app/file_action_texts.cpp" line="190"/>
         <source>Copy to “%1”</source>
         <comment>what a drop does</comment>
         <translation>Копіювати в «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="190"/>
+        <location filename="../src/app/file_action_texts.cpp" line="192"/>
         <source>Move</source>
         <comment>what a drop does</comment>
         <translation>Перемістити</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="190"/>
+        <location filename="../src/app/file_action_texts.cpp" line="192"/>
         <source>Move to “%1”</source>
         <comment>what a drop does</comment>
         <translation>Перемістити в «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="207"/>
+        <location filename="../src/app/file_action_texts.cpp" line="209"/>
         <source>the file is no longer there</source>
         <translation>файла вже немає</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="209"/>
+        <location filename="../src/app/file_action_texts.cpp" line="211"/>
         <source>no access to the file</source>
         <translation>немає доступу до файла</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="215"/>
+        <location filename="../src/app/file_action_texts.cpp" line="217"/>
         <source>the system did not say why</source>
         <translation>система не пояснила чому</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="229"/>
+        <location filename="../src/app/file_action_texts.cpp" line="251"/>
         <source>%1 (“%2”)</source>
         <comment>why, then the file it is about</comment>
         <translation>%1 («%2»)</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="239"/>
+        <location filename="../src/app/file_action_texts.cpp" line="236"/>
+        <location filename="../src/app/file_action_texts.cpp" line="261"/>
         <source>folders open one at a time</source>
         <translation>папки відкриваються по одній</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="86"/>
+        <location filename="../src/app/file_action_texts.cpp" line="88"/>
         <source>Renamed “%1” to “%2”</source>
         <translation>Перейменовано «%1» на «%2»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="95"/>
+        <location filename="../src/app/file_action_texts.cpp" line="97"/>
         <source>Could not rename “%1”: %2</source>
         <translation>Не вдалося перейменувати «%1»: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="100"/>
+        <location filename="../src/app/file_action_texts.cpp" line="102"/>
         <source>Created the folder “%1”</source>
         <translation>Створено папку «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="100"/>
+        <location filename="../src/app/file_action_texts.cpp" line="102"/>
         <source>Created the file “%1”</source>
         <translation>Створено файл «%1»</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="115"/>
+        <location filename="../src/app/file_action_texts.cpp" line="117"/>
         <source>Could not create the folder: %1</source>
         <translation>Не вдалося створити папку: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="115"/>
+        <location filename="../src/app/file_action_texts.cpp" line="117"/>
         <source>Could not create the file: %1</source>
         <translation>Не вдалося створити файл: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="133"/>
+        <location filename="../src/app/file_action_texts.cpp" line="135"/>
         <source>the folder is still being read</source>
         <translation>папка ще читається</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="135"/>
+        <location filename="../src/app/file_action_texts.cpp" line="137"/>
         <source>the reading of the folder was stopped</source>
         <translation>читання папки зупинено</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="137"/>
+        <location filename="../src/app/file_action_texts.cpp" line="139"/>
         <source>the folder in the pane is unavailable</source>
         <translation>папка в панелі недоступна</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="142"/>
+        <location filename="../src/app/file_action_texts.cpp" line="144"/>
         <source>no folder is open in the pane</source>
         <translation>у панелі не відкрито папку</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="169"/>
+        <location filename="../src/app/file_action_texts.cpp" line="171"/>
         <source>There are no files on the clipboard</source>
         <translation>У буфері обміну немає файлів</translation>
     </message>
     <message>
-        <location filename="../src/app/file_action_texts.cpp" line="174"/>
+        <location filename="../src/app/file_action_texts.cpp" line="176"/>
         <source>the files are already in this folder</source>
         <translation>файли вже в цій папці</translation>
     </message>
@@ -487,58 +489,64 @@
 <context>
     <name>duo::app::FileListView</name>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="163"/>
+        <location filename="../src/app/file_list_view.cpp" line="245"/>
         <source>Columns</source>
         <translation>Стовпці</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="223"/>
+        <location filename="../src/app/file_list_view.cpp" line="305"/>
         <source>Name</source>
         <translation>Ім&apos;я</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="223"/>
+        <location filename="../src/app/file_list_view.cpp" line="305"/>
         <source>Size</source>
         <translation>Розмір</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="223"/>
+        <location filename="../src/app/file_list_view.cpp" line="305"/>
         <source>Ext</source>
         <comment>column: file name extension</comment>
         <translation>Розш.</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="224"/>
+        <location filename="../src/app/file_list_view.cpp" line="306"/>
         <source>Modified</source>
         <translation>Змінено</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="224"/>
+        <location filename="../src/app/file_list_view.cpp" line="306"/>
         <source>Created</source>
         <comment>column: creation time</comment>
         <translation>Створено</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="225"/>
+        <location filename="../src/app/file_list_view.cpp" line="307"/>
         <source>Accessed</source>
         <comment>column: last access time</comment>
         <translation>Доступ</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="226"/>
+        <location filename="../src/app/file_list_view.cpp" line="308"/>
         <source>Attributes</source>
         <comment>column: file attributes or permissions</comment>
         <translation>Атрибути</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="227"/>
-        <location filename="../src/app/file_list_view.cpp" line="342"/>
+        <location filename="../src/app/file_list_view.cpp" line="309"/>
+        <source>Folder</source>
+        <comment>column of search results: where the item is</comment>
+        <translation>Папка</translation>
+    </message>
+    <message>
+        <location filename="../src/app/file_list_view.cpp" line="310"/>
+        <location filename="../src/app/file_list_view.cpp" line="427"/>
         <source>%1 B</source>
         <comment>file size under 1 KB, short unit as in KB and MB</comment>
         <translation>%1 Б</translation>
     </message>
     <message>
-        <location filename="../src/app/file_list_view.cpp" line="228"/>
+        <location filename="../src/app/file_list_view.cpp" line="311"/>
         <source>Size in bytes: %1</source>
         <translation>Розмір у байтах: %1</translation>
     </message>
@@ -622,191 +630,198 @@
 <context>
     <name>duo::app::MainWindow</name>
     <message>
-        <location filename="../src/app/main_window.cpp" line="67"/>
+        <location filename="../src/app/main_window.cpp" line="68"/>
         <source>DUO</source>
         <translation>DUO</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="226"/>
+        <location filename="../src/app/main_window.cpp" line="241"/>
         <source>Menu</source>
         <translation>Меню</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="236"/>
+        <location filename="../src/app/main_window.cpp" line="251"/>
         <source>Switch between side by side and one above the other</source>
         <translation>Перемкнути: поруч або одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="246"/>
+        <location filename="../src/app/main_window.cpp" line="261"/>
         <source>Show only the active pane</source>
         <translation>Показати лише активну панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="284"/>
+        <location filename="../src/app/main_window.cpp" line="299"/>
         <source>Rename</source>
         <translation>Перейменувати</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="285"/>
+        <location filename="../src/app/main_window.cpp" line="300"/>
         <location filename="../src/app/transfer_probe.cpp" line="2150"/>
         <source>Change extension</source>
         <translation>Змінити розширення</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="780"/>
+        <location filename="../src/app/main_window.cpp" line="811"/>
         <source>Side by side</source>
         <translation>Поруч</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="251"/>
+        <location filename="../src/app/main_window.cpp" line="266"/>
         <source>Swap</source>
         <translation>Обмін</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="230"/>
+        <location filename="../src/app/main_window.cpp" line="245"/>
         <source>Search commands</source>
         <translation>Пошук команд</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="252"/>
+        <location filename="../src/app/main_window.cpp" line="267"/>
         <source>Exchange the content of the two panes</source>
         <translation>Поміняти вміст двох панелей місцями</translation>
     </message>
     <message>
         <location filename="../src/app/history_probe.cpp" line="503"/>
-        <location filename="../src/app/main_window.cpp" line="259"/>
+        <location filename="../src/app/main_window.cpp" line="274"/>
         <source>Settings</source>
         <translation>Налаштування</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="345"/>
+        <location filename="../src/app/main_window.cpp" line="367"/>
         <source>As in the system</source>
         <translation>Як у системі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="346"/>
+        <location filename="../src/app/main_window.cpp" line="368"/>
         <source>Light</source>
         <translation>Світла</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="347"/>
+        <location filename="../src/app/main_window.cpp" line="369"/>
         <source>Dark</source>
         <translation>Темна</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="350"/>
+        <location filename="../src/app/main_window.cpp" line="372"/>
         <source>Show hidden</source>
         <translation>Показувати приховані</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="352"/>
+        <location filename="../src/app/main_window.cpp" line="374"/>
         <source>Show hidden and system objects in both panes</source>
         <translation>Показувати приховані та системні об&apos;єкти в обох панелях</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="357"/>
+        <location filename="../src/app/main_window.cpp" line="379"/>
         <source>Save history</source>
         <translation>Зберігати історію</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="359"/>
+        <location filename="../src/app/main_window.cpp" line="381"/>
         <source>Keep the visited places and the closed tabs between runs</source>
         <translation>Зберігати відвідані місця й закриті вкладки між запусками</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="363"/>
+        <location filename="../src/app/main_window.cpp" line="385"/>
         <source>History cleared and no longer saved</source>
         <translation>Історію очищено, вона більше не зберігається</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="367"/>
+        <location filename="../src/app/main_window.cpp" line="389"/>
         <source>Ask before deleting for good</source>
         <translation>Питати перед видаленням назавжди</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="382"/>
+        <location filename="../src/app/main_window.cpp" line="404"/>
         <source>Action bar (acts on the active pane)</source>
         <translation>Панель дій (діє на активну панель)</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="435"/>
+        <location filename="../src/app/main_window.cpp" line="461"/>
         <source>Open another folder in the other pane</source>
         <translation>Відкрийте іншу папку в другій панелі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="408"/>
-        <location filename="../src/app/main_window.cpp" line="466"/>
-        <location filename="../src/app/main_window.cpp" line="568"/>
+        <location filename="../src/app/main_window.cpp" line="430"/>
+        <location filename="../src/app/main_window.cpp" line="492"/>
+        <location filename="../src/app/main_window.cpp" line="594"/>
         <location filename="../src/app/transfer_probe.cpp" line="733"/>
         <source>This copy is already in the queue</source>
         <translation>Це копіювання вже в черзі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="281"/>
+        <location filename="../src/app/main_window.cpp" line="296"/>
         <source>New folder</source>
         <translation>Нова папка</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="282"/>
+        <location filename="../src/app/main_window.cpp" line="297"/>
         <location filename="../src/app/transfer_probe.cpp" line="2147"/>
         <source>New file</source>
         <translation>Новий файл</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="291"/>
+        <location filename="../src/app/main_window.cpp" line="303"/>
+        <source>Search</source>
+        <comment>menu</comment>
+        <extracomment>Menu: shows the search row of the active pane.</extracomment>
+        <translation>Пошук</translation>
+    </message>
+    <message>
+        <location filename="../src/app/main_window.cpp" line="313"/>
         <source>Copy</source>
         <translation>Копіювати</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="292"/>
+        <location filename="../src/app/main_window.cpp" line="314"/>
         <source>Cut</source>
         <translation>Вирізати</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="293"/>
-        <location filename="../src/app/main_window.cpp" line="311"/>
+        <location filename="../src/app/main_window.cpp" line="315"/>
+        <location filename="../src/app/main_window.cpp" line="333"/>
         <source>Paste</source>
         <translation>Вставити</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="294"/>
+        <location filename="../src/app/main_window.cpp" line="316"/>
         <source>Copy as…</source>
         <translation>Копіювати як…</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="295"/>
+        <location filename="../src/app/main_window.cpp" line="317"/>
         <source>Name</source>
         <comment>copy as</comment>
         <translation>Ім&apos;я</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="296"/>
+        <location filename="../src/app/main_window.cpp" line="318"/>
         <source>Full path</source>
         <translation>Повний шлях</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="297"/>
+        <location filename="../src/app/main_window.cpp" line="319"/>
         <source>Path in quotes</source>
         <translation>Шлях у лапках</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="466"/>
-        <location filename="../src/app/main_window.cpp" line="568"/>
+        <location filename="../src/app/main_window.cpp" line="492"/>
+        <location filename="../src/app/main_window.cpp" line="594"/>
         <source>This move is already in the queue</source>
         <translation>Це переміщення вже в черзі</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="630"/>
+        <location filename="../src/app/main_window.cpp" line="656"/>
         <source>This is already being deleted</source>
         <translation>Це вже видаляється</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="780"/>
+        <location filename="../src/app/main_window.cpp" line="811"/>
         <source>One above the other</source>
         <translation>Одна над одною</translation>
     </message>
     <message>
-        <location filename="../src/app/main_window.cpp" line="244"/>
+        <location filename="../src/app/main_window.cpp" line="259"/>
         <source>One pane</source>
         <translation>Одна панель</translation>
     </message>
@@ -819,81 +834,140 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="771"/>
+        <location filename="../src/app/pane_widget.cpp" line="824"/>
         <source>Left pane</source>
         <translation>Ліва панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="771"/>
+        <location filename="../src/app/pane_widget.cpp" line="824"/>
         <source>Right pane</source>
         <translation>Права панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1240"/>
+        <location filename="../src/app/pane_widget.cpp" line="1408"/>
         <source>(no folder)</source>
         <translation>(немає папки)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="778"/>
+        <location filename="../src/app/pane_widget.cpp" line="831"/>
         <source>%1: Places | Mine</source>
         <translation>%1: Місця | Мої</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="177"/>
-        <location filename="../src/app/pane_widget.cpp" line="178"/>
+        <location filename="../src/app/pane_widget.cpp" line="182"/>
+        <location filename="../src/app/pane_widget.cpp" line="183"/>
         <source>All tabs</source>
         <translation>Усі вкладки</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="212"/>
+        <location filename="../src/app/pane_widget.cpp" line="217"/>
         <source>Back (%1)</source>
         <translation>Назад (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="214"/>
+        <location filename="../src/app/pane_widget.cpp" line="219"/>
         <source>Forward (%1)</source>
         <translation>Вперед (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="215"/>
+        <location filename="../src/app/pane_widget.cpp" line="220"/>
         <source>Up (%1)</source>
         <translation>Вгору (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="220"/>
+        <location filename="../src/app/pane_widget.cpp" line="225"/>
         <source>Address</source>
         <translation>Адреса</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="224"/>
-        <location filename="../src/app/pane_widget.cpp" line="225"/>
+        <location filename="../src/app/pane_widget.cpp" line="229"/>
+        <location filename="../src/app/pane_widget.cpp" line="230"/>
         <source>History</source>
         <translation>Історія</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="289"/>
-        <location filename="../src/app/pane_widget.cpp" line="290"/>
-        <location filename="../src/app/pane_widget.cpp" line="1312"/>
+        <location filename="../src/app/pane_widget.cpp" line="331"/>
+        <location filename="../src/app/pane_widget.cpp" line="332"/>
+        <location filename="../src/app/pane_widget.cpp" line="1481"/>
         <source>Close</source>
         <translation>Закрити</translation>
     </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="899"/>
+        <source>Searching: %Ln folder(s) looked through, %1 found</source>
+        <extracomment>The pane status line while the search in subfolders runs. %n: folders read so far, %1: items found.</extracomment>
+        <translation>
+            <numerusform>Пошук: переглянуто %Ln папку, знайдено %1</numerusform>
+            <numerusform>Пошук: переглянуто %Ln папки, знайдено %1</numerusform>
+            <numerusform>Пошук: переглянуто %Ln папок, знайдено %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="902"/>
+        <source>Found %1 in %Ln folder(s)</source>
+        <extracomment>The pane status line when the search in subfolders is done. %1: items found, %n: folders read.</extracomment>
+        <translation>
+            <numerusform>Знайдено %1 у %Ln папці</numerusform>
+            <numerusform>Знайдено %1 у %Ln папках</numerusform>
+            <numerusform>Знайдено %1 у %Ln папках</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="906"/>
+        <source>Search stopped: %1 found, %Ln folder(s) looked through</source>
+        <extracomment>The pane status line when the user stopped the search. %1: items found, %n: folders read.</extracomment>
+        <translation>
+            <numerusform>Пошук зупинено: знайдено %1, переглянуто %Ln папку</numerusform>
+            <numerusform>Пошук зупинено: знайдено %1, переглянуто %Ln папки</numerusform>
+            <numerusform>Пошук зупинено: знайдено %1, переглянуто %Ln папок</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="912"/>
+        <source>%Ln folder(s) could not be read</source>
+        <extracomment>The end of the search status line: folders the search could not read.</extracomment>
+        <translation>
+            <numerusform>%Ln папку не вдалося прочитати</numerusform>
+            <numerusform>%Ln папки не вдалося прочитати</numerusform>
+            <numerusform>%Ln папок не вдалося прочитати</numerusform>
+        </translation>
+    </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="801"/>
+        <location filename="../src/app/pane_widget.cpp" line="914"/>
+        <source>%1, %2</source>
+        <comment>search status, folders not read</comment>
+        <extracomment>The search status line: %1 what was found, %2 how many folders could not be read.</extracomment>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="931"/>
+        <source>Nothing named “%1” in “%2” and its subfolders.</source>
+        <extracomment>In place of the list: the search in subfolders found nothing. %1: the search text, %2: the folder.</extracomment>
+        <translation>Нічого не знайдено за «%1» у «%2» і підпапках.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="936"/>
+        <source>No names with “%1” in this folder. Tick “in subfolders” (Ins) to look deeper.</source>
+        <extracomment>In place of the list: no name in the folder has the text. %1: the search text.</extracomment>
+        <translation>У цій папці немає назв із «%1». Позначте «у підпапках» (Ins), щоб шукати глибше.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="947"/>
         <source>Folder %1 no longer exists, opened %2</source>
         <translation>Папки %1 більше немає, відкрито %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="941"/>
+        <location filename="../src/app/pane_widget.cpp" line="1087"/>
         <source>Folder not found</source>
         <translation>Папку не знайдено</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1008"/>
+        <location filename="../src/app/pane_widget.cpp" line="1154"/>
         <source>No folder</source>
         <translation>Немає папки</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1011"/>
+        <location filename="../src/app/pane_widget.cpp" line="1157"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Читання... %n об&apos;єкт</numerusform>
@@ -901,8 +975,14 @@
             <numerusform>Читання... %n об&apos;єктів</numerusform>
         </translation>
     </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="1172"/>
+        <source>Showing %1 of %2</source>
+        <extracomment>The pane status line while the name filter narrows the folder. %1: rows shown, %2: all of them.</extracomment>
+        <translation>Показано %1 з %2</translation>
+    </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1019"/>
+        <location filename="../src/app/pane_widget.cpp" line="1177"/>
         <location filename="../src/app/transfer_probe.cpp" line="1044"/>
         <source>%n object(s)</source>
         <translation>
@@ -912,13 +992,13 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1022"/>
+        <location filename="../src/app/pane_widget.cpp" line="1180"/>
         <source>%1, %2</source>
         <comment>objects, hidden</comment>
         <translation>%1, %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1022"/>
+        <location filename="../src/app/pane_widget.cpp" line="1180"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n прихований</numerusform>
@@ -927,82 +1007,82 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1026"/>
+        <location filename="../src/app/pane_widget.cpp" line="1184"/>
         <source>Unavailable</source>
         <translation>Недоступно</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1029"/>
+        <location filename="../src/app/pane_widget.cpp" line="1187"/>
         <source>Reading stopped</source>
         <translation>Читання зупинено</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1045"/>
+        <location filename="../src/app/pane_widget.cpp" line="1203"/>
         <source>This folder does not exist.</source>
         <translation>Цієї папки не існує.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1048"/>
+        <location filename="../src/app/pane_widget.cpp" line="1206"/>
         <source>Access to this folder is denied.</source>
         <translation>Доступ до цієї папки заборонено.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1051"/>
+        <location filename="../src/app/pane_widget.cpp" line="1209"/>
         <source>Drive unavailable</source>
         <translation>Диск недоступний</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1052"/>
+        <location filename="../src/app/pane_widget.cpp" line="1210"/>
         <source>The device is not ready.</source>
         <translation>Пристрій не готовий.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1055"/>
+        <location filename="../src/app/pane_widget.cpp" line="1213"/>
         <source>This location is offline.</source>
         <translation>Це розташування поза мережею.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1058"/>
+        <location filename="../src/app/pane_widget.cpp" line="1216"/>
         <source>This folder cannot be read.</source>
         <translation>Цю папку неможливо прочитати.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1302"/>
+        <location filename="../src/app/pane_widget.cpp" line="1471"/>
         <source>New tab</source>
         <translation>Нова вкладка</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1308"/>
+        <location filename="../src/app/pane_widget.cpp" line="1477"/>
         <source>Duplicate to other pane</source>
         <translation>Дублювати в іншу панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1313"/>
+        <location filename="../src/app/pane_widget.cpp" line="1482"/>
         <source>Close other tabs</source>
         <translation>Закрити інші вкладки</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1319"/>
+        <location filename="../src/app/pane_widget.cpp" line="1488"/>
         <source>Reopen closed tab</source>
         <translation>Відкрити закриту вкладку</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1392"/>
+        <location filename="../src/app/pane_widget.cpp" line="1561"/>
         <source>Clear history</source>
         <translation>Очистити історію</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1393"/>
+        <location filename="../src/app/pane_widget.cpp" line="1562"/>
         <source>Clear the history of visited places?</source>
         <translation>Очистити історію відвіданих місць?</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1397"/>
+        <location filename="../src/app/pane_widget.cpp" line="1566"/>
         <source>Yes</source>
         <translation>Так</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1398"/>
+        <location filename="../src/app/pane_widget.cpp" line="1567"/>
         <source>No</source>
         <translation>Ні</translation>
     </message>
@@ -1048,14 +1128,49 @@
 <context>
     <name>duo::app::RefreshButton</name>
     <message>
-        <location filename="../src/app/refresh_button.cpp" line="28"/>
+        <location filename="../src/app/refresh_button.cpp" line="30"/>
+        <location filename="../src/app/refresh_button.cpp" line="41"/>
+        <location filename="../src/app/refresh_button.cpp" line="61"/>
         <source>Stop</source>
         <translation>Зупинити</translation>
     </message>
     <message>
-        <location filename="../src/app/refresh_button.cpp" line="28"/>
+        <location filename="../src/app/refresh_button.cpp" line="30"/>
         <source>Refresh (%1)</source>
         <translation>Оновити (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>duo::app::SearchButton</name>
+    <message>
+        <location filename="../src/app/search_row.cpp" line="46"/>
+        <source>Hide search</source>
+        <translation>Сховати пошук</translation>
+    </message>
+    <message>
+        <location filename="../src/app/search_row.cpp" line="46"/>
+        <source>Search (%1)</source>
+        <translation>Пошук (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>duo::app::SearchRow</name>
+    <message>
+        <location filename="../src/app/search_row.cpp" line="73"/>
+        <location filename="../src/app/search_row.cpp" line="74"/>
+        <source>Filter by name</source>
+        <translation>Фільтр за назвою</translation>
+    </message>
+    <message>
+        <location filename="../src/app/search_row.cpp" line="81"/>
+        <source>in subfolders</source>
+        <extracomment>The tick next to the search field: look for the name in all subfolders too.</extracomment>
+        <translation>у підпапках</translation>
+    </message>
+    <message>
+        <location filename="../src/app/search_row.cpp" line="84"/>
+        <source>Look in all subfolders too (Ins in the field)</source>
+        <translation>Шукати також в усіх підпапках (Ins у полі)</translation>
     </message>
 </context>
 <context>
@@ -1087,7 +1202,7 @@
         <translation>Прибрати повідомлення</translation>
     </message>
     <message>
-        <location filename="../src/app/status_message.cpp" line="185"/>
+        <location filename="../src/app/status_message.cpp" line="190"/>
         <source>Cancel all tasks</source>
         <translation>Скасувати всі завдання</translation>
     </message>
@@ -1095,12 +1210,12 @@
 <context>
     <name>duo::app::TabBar</name>
     <message>
-        <location filename="../src/app/tab_bar.cpp" line="37"/>
+        <location filename="../src/app/tab_bar.cpp" line="41"/>
         <source>Tabs</source>
         <translation>Вкладки</translation>
     </message>
     <message>
-        <location filename="../src/app/tab_bar.cpp" line="272"/>
+        <location filename="../src/app/tab_bar.cpp" line="284"/>
         <source>Close tab</source>
         <translation>Закрити вкладку</translation>
     </message>

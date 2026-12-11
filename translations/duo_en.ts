@@ -4,7 +4,7 @@
 <context>
     <name>duo::app::FileActionTexts</name>
     <message numerus="yes">
-        <location filename="../src/app/file_action_texts.cpp" line="162"/>
+        <location filename="../src/app/file_action_texts.cpp" line="164"/>
         <source>Copied %n name(s)</source>
         <translation>
             <numerusform>Copied %n name</numerusform>
@@ -12,7 +12,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/file_action_texts.cpp" line="163"/>
+        <location filename="../src/app/file_action_texts.cpp" line="165"/>
         <source>Copied %n path(s)</source>
         <translation>
             <numerusform>Copied %n path</numerusform>
@@ -20,7 +20,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/file_action_texts.cpp" line="243"/>
+        <location filename="../src/app/file_action_texts.cpp" line="265"/>
         <source>Opened %n of %1 file(s)</source>
         <comment>Opened 10 of 25 files</comment>
         <translation>
@@ -32,7 +32,43 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1011"/>
+        <location filename="../src/app/pane_widget.cpp" line="899"/>
+        <source>Searching: %Ln folder(s) looked through, %1 found</source>
+        <extracomment>The pane status line while the search in subfolders runs. %n: folders read so far, %1: items found.</extracomment>
+        <translation>
+            <numerusform>Searching: %Ln folder looked through, %1 found</numerusform>
+            <numerusform>Searching: %Ln folders looked through, %1 found</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="902"/>
+        <source>Found %1 in %Ln folder(s)</source>
+        <extracomment>The pane status line when the search in subfolders is done. %1: items found, %n: folders read.</extracomment>
+        <translation>
+            <numerusform>Found %1 in %Ln folder</numerusform>
+            <numerusform>Found %1 in %Ln folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="906"/>
+        <source>Search stopped: %1 found, %Ln folder(s) looked through</source>
+        <extracomment>The pane status line when the user stopped the search. %1: items found, %n: folders read.</extracomment>
+        <translation>
+            <numerusform>Search stopped: %1 found, %Ln folder looked through</numerusform>
+            <numerusform>Search stopped: %1 found, %Ln folders looked through</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="912"/>
+        <source>%Ln folder(s) could not be read</source>
+        <extracomment>The end of the search status line: folders the search could not read.</extracomment>
+        <translation>
+            <numerusform>%Ln folder could not be read</numerusform>
+            <numerusform>%Ln folders could not be read</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/pane_widget.cpp" line="1157"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Reading... %n object</numerusform>
@@ -40,7 +76,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1019"/>
+        <location filename="../src/app/pane_widget.cpp" line="1177"/>
         <location filename="../src/app/transfer_probe.cpp" line="1044"/>
         <source>%n object(s)</source>
         <translation>
@@ -49,7 +85,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1022"/>
+        <location filename="../src/app/pane_widget.cpp" line="1180"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n hidden</numerusform>
