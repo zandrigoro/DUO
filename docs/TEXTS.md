@@ -13,7 +13,18 @@ Approved examples: `docs/design/mockups/status-texts.html` (43 lines; Ukrainian 
 - Quotes: “…” in English, «…» in Ukrainian. Thousands: 11,446 in English, 11 446 (thin space) in Ukrainian.
   Plurals through `tr()` with %n (1 file / 2 files; 1 файл / 2 файли / 5 файлів).
 
-## Rules (both languages)
+## Ready for more languages
+Other translations may come later (author, 2026-12-11). So, from now on:
+- One whole sentence per `tr()` with %1, %2 placeholders; never build a sentence from pieces in code, never put
+  grammar (endings, "з … у …") in code. Each language may reorder the placeholders.
+- Quote marks are part of the translatable string, not added in code (“…”, «…», „…“ differ per language).
+- Numbers, sizes, dates and times through `QLocale` of the UI language; plurals through %n.
+- Give the translator context: a `//:` comment above `tr()` when a word alone is ambiguous (for example "Copy" the
+  verb or the noun), and say what %1 and %2 are.
+- Layouts take texts up to about 40 % longer than English without clipping (German, Polish); no text inside pictures.
+- Adding a language means only a new `translations/duo_xx.ts`; no code changes.
+
+## Rules (every language)
 1. A line reads as one plain sentence: **what happened**, then **from “where” to “where”**, then after a colon
    **what exactly or why**. "Copied 137 of 250 files from “Photos” to “Archive”: the other 113 are already there · Details";
    "Скопійовано з «Фото» у «Архів» 137 файлів з 250: решта 113 там уже є · Подробиці".
@@ -33,7 +44,8 @@ Approved examples: `docs/design/mockups/status-texts.html` (43 lines; Ukrainian 
 10. Group headers inside Details stay short ("Not copied: you skipped"): there it is a list, not a sentence.
 
 ## How it is kept
-- `tests/tst_texts` reads `translations/duo_uk.ts` (English sources and Ukrainian translations) and fails on what a
+- `tests/tst_texts` reads every `translations/duo_*.ts` (English sources and each translation; per-language lists of
+  quote marks and "I" phrases live in one table in the test) and fails on what a
   machine can see: arrows, "I"/"we" phrases, ASCII quotes around names, a double space, a "·" not followed by a link,
   unfinished translations.
 - Every report that adds or changes a text the user reads has a section **New and changed texts**: a table with

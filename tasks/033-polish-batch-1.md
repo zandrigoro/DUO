@@ -32,8 +32,9 @@ Seven small fixes, human texts for the status bar and a test that keeps them, in
 8. **Human texts for every line of the status bar and the panel** (author, 2026-12-11; approved list in
    `docs/design/mockups/status-texts.html`, which replaces the lower part of `status-no-bold.html`). Change the
    **English source texts first** (English is DUO's main language; author, 2026-12-11: it must read naturally, never as
-   a translation from Ukrainian), then the Ukrainian translations in `translations/duo_uk.ts`, and, where the line is
-   built in code, the order of its parts (the code must allow a different word order per language). Rules
+   a translation from Ukrainian), then the Ukrainian translations in `translations/duo_uk.ts`. Where a line is built from pieces in code, make it one
+   `tr()` sentence with placeholders, quotes inside the string and numbers through `QLocale` (other languages may come
+   later; `docs/TEXTS.md`, "Ready for more languages"). Rules
    (full list in `docs/TEXTS.md`; examples below are Ukrainian, the English column has the matching source text):
    - The line reads as one plain sentence: what happened, then "з «звідки» у «куди»", then after a colon what exactly
      or why. The dot separator "·" is used only before links ("Подробиці", "Повторити дію").
@@ -129,7 +130,8 @@ Seven small fixes, human texts for the status bar and a test that keeps them, in
 
 
 9. **A test that guards the texts** (author, 2026-12-11: "control these status bar moments in the future"). Add
-   `tests/tst_texts` that reads `translations/duo_uk.ts` (English sources and Ukrainian translations) and fails, naming the context and the source text, on:
+   `tests/tst_texts` that reads every `translations/duo_*.ts` (English sources and each translation; more languages
+   may come later, so per-language lists sit in one table and a new language needs only a new row) and fails, naming the context and the source text, on:
    an arrow (→, ->, ⇒); a first-person phrase from lists kept in the test (English: "I ", "I'm", "we "; Ukrainian:
    відкриваю, рахую, копіюю, переміщую, видаляю, не можу, не знаю); ASCII quotes "…" around a name (English source must use “…”, Ukrainian «…»); a double space; "·"
    followed by anything other than a link word ("Details", "Retry", "Cancel" and their Ukrainian translations); an unfinished or empty
