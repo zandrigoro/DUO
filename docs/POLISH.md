@@ -20,3 +20,7 @@ touches the same place.
   "Копіювання з «Відео» у «Архів»: 4 папки, 24 файли". Go through all lines of the status bar and the panel for more of
   this kind. Also a grammar slip seen: "1 папка · чекає: ці папки вже в роботі" (plural for one folder); a waiting task
   should say what it waits for, for example "чекає, поки закінчиться копіювання в «Архів»".
+  Second example (author): "Не скасовано: створити папку «Рахунки» · у папці вже є файли" → one sentence, the colon
+  before the reason, not after the verb: "Не вдалося скасувати створення папки «Рахунки»: у ній уже є файли".
+  Rule of thumb: the line reads as one plain sentence; a colon introduces what/why, the dot separates only the link
+  "Подробиці".
