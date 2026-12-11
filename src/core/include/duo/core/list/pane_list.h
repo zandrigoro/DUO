@@ -276,7 +276,7 @@ private:
     ListSettings &m_settings;
     const FolderSourceRegistry &m_registry;
     FileListModel m_model;
-    QLocale m_collationLocale = QLocale::system();
+    QLocale m_collationLocale = QLocale();
     std::array<int, kFileListColumnCount> m_minimumWidths{};
 
     // What is loaded: the tab and its target when the read started.

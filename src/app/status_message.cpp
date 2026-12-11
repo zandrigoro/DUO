@@ -192,9 +192,7 @@ void StatusMessage::showStatus()
                                .head = line.head.size(),
                                .names = notice ? QStringList() : m_status.names});
     m_label->setToolTip(notice ? QString() : m_status.toolTip);
-    m_label->setHeadColor(state == State::Failed    ? colors.bad
-                          : state == State::Waiting ? colors.waiting
-                                                    : QColor());
+    m_label->setHeadColor(state == State::Failed || state == State::Waiting ? colors.waiting : QColor());
     showStepLinks(notice);
     m_details->setVisible(!notice && m_status.details);
     m_retry->setVisible(!notice && m_status.retry);

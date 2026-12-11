@@ -52,7 +52,8 @@ StartFolders parseStartFolders(const QStringList &arguments)
     const QCommandLineOption tabs(QStringLiteral("tabs"), QString(), QStringLiteral("count"));
     const QCommandLineOption state(QStringLiteral("state"), QString(), QStringLiteral("file"));
     const QCommandLineOption noState(QStringLiteral("no-state"));
-    parser.addOptions({left, right, leftView, rightView, allColumns, tree, tabs, state, noState});
+    const QCommandLineOption language(QStringLiteral("lang"), QString(), QStringLiteral("code"));
+    parser.addOptions({left, right, leftView, rightView, allColumns, tree, tabs, state, noState, language});
     // parse(), not process(): unknown options are ignored, no message box, no exit.
     parser.parse(arguments);
     const auto absolute = [](const QString &path) {
@@ -72,6 +73,7 @@ StartFolders parseStartFolders(const QStringList &arguments)
     result.tabs = std::clamp(parser.value(tabs).toInt(), 1, 500);
     result.stateFile = absolute(parser.value(state));
     result.noState = parser.isSet(noState);
+    result.language = parser.isSet(language) ? parser.value(language) : qEnvironmentVariable("DUO_LANG");
     for (const QCommandLineOption *option :
          {&left, &right, &leftView, &rightView, &allColumns, &tree, &tabs}) {
         result.startOptions = result.startOptions || parser.isSet(*option);

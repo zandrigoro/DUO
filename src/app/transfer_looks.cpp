@@ -206,7 +206,7 @@ void ElidedLabel::setHeadColor(const QColor &color)
 
 QFont ElidedLabel::headFont() const
 {
-    return m_headFont.value_or(strongFont(font()));
+    return m_headFont.value_or(font()); // nothing bold in a line (task 033)
 }
 
 void ElidedLabel::setHeadFont(const QFont &font)

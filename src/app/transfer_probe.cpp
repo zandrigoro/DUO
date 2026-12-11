@@ -625,7 +625,7 @@ private:
         waitFor([this, failed] { return finished(failed); });
         const auto failedTask = m_queue.task(failed);
         check(QStringLiteral("a failure: the reason in words"),
-              failedTask && TransferTexts::failureSummary(*failedTask).startsWith(QLatin1Char('2'))
+              failedTask && failedTask->failures.size() == 2 && !TransferTexts::failureReasons(*failedTask, false).isEmpty()
                   && failedTask->canRetry(),
               failedTask ? TransferTexts::result(*failedTask) : QString());
         statusShot(QStringLiteral("failed-objects"), State::Failed);

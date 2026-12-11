@@ -11,7 +11,7 @@ namespace duo::app {
 struct TextToFit
 {
     QString text;
-    qsizetype head = 0;   // the first characters, in the strong font
+    qsizetype head = 0;   // the first characters, in the accent (their own font and colour)
     qsizetype places = 0; // the first characters say from where and where to: cut last
     qsizetype tail = 0;   // the last characters (a reason) stay whole, if they fit
     QStringList names{};  // parts of the text, with their quotation marks, that may lose their middle

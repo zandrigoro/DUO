@@ -110,7 +110,7 @@ private:
 
     const FolderSourceRegistry &m_registry;
     ListSettings &m_settings;
-    QLocale m_collationLocale = QLocale::system();
+    QLocale m_collationLocale = QLocale();
 
     QString m_folderPath;
     Status m_status = Status::Ready;

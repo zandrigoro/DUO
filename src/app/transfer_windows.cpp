@@ -412,7 +412,7 @@ public:
             const core::ResultGroup group = m_groups.at(index.row());
             if (role == Qt::DisplayRole)
                 return QString(TransferTexts::groupTitle(m_task, group) + QStringLiteral(": ")
-                               + QString::number(m_task.group(group).objects()));
+                               + TransferTexts::count(m_task.group(group).objects()));
             if (role == Qt::ForegroundRole && !core::isDoneGroup(group))
                 return m_notDone;
             return {};

@@ -89,14 +89,14 @@ QString TransferTexts::size(qint64 bytes)
 {
     if (bytes < 1024)
         return tr("%1 B").arg(bytes);
-    return QLocale::system().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+    return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
 }
 
 QString TransferTexts::dateTime(const QDateTime &utc)
 {
     if (!utc.isValid())
         return {};
-    const QLocale locale = QLocale::system();
+    const QLocale locale = QLocale();
     QString format = locale.dateFormat(QLocale::ShortFormat);
     if (!format.contains(QLatin1String("yyyy")))
         format.replace(QLatin1String("yy"), QLatin1String("yyyy"));
@@ -132,10 +132,41 @@ int TransferTexts::percent(const core::TransferTaskInfo &task)
 
 // ---------------------------------------------------------------- the task row
 
+QString TransferTexts::count(qint64 number)
+{
+    QString digits = QString::number(number < 0 ? -number : number);
+    for (qsizetype at = digits.size() - 3; at > 0; at -= 3)
+        digits.insert(at, QChar(0x2009)); // THIN SPACE
+    return number < 0 ? QLatin1Char('-') + digits : digits;
+}
+
+QString TransferTexts::withCount(QString text, qint64 number)
+{
+    if (number > -1000 && number < 1000)
+        return text;
+    const QString plain = QString::number(number);
+    const qsizetype at = text.indexOf(plain);
+    return at < 0 ? text : text.replace(at, plain.size(), count(number));
+}
+
+qsizetype TransferTexts::Row::accent() const
+{
+    switch (tone) {
+    case Tone::Normal:
+        return 0;
+    case Tone::Waiting:
+        return text().size();
+    case Tone::Bad:
+        return what.isEmpty() ? kind.size() : kind.size() + 1 + places;
+    }
+    return 0;
+}
+
 QString TransferTexts::objects(const core::TransferTaskInfo &task)
 {
-    const QString folders = tr("%n folder(s)", "what is copied", static_cast<int>(task.folderCount));
-    const QString files = tr("%n file(s)", "what is copied", static_cast<int>(task.fileCount));
+    const QString folders =
+        withCount(tr("%n folder(s)", "what is copied", static_cast<int>(task.folderCount)), task.folderCount);
+    const QString files = withCount(tr("%n file(s)", "what is copied", static_cast<int>(task.fileCount)), task.fileCount);
     if (task.folderCount > 0 && task.fileCount > 0)
         return folders + QStringLiteral(", ") + files;
     return task.folderCount > 0 ? folders : files;
@@ -143,33 +174,29 @@ QString TransferTexts::objects(const core::TransferTaskInfo &task)
 
 QString TransferTexts::objectCount(qint64 folders, qint64 files)
 {
-    const QString d = tr("%n folder(s)", "how many", static_cast<int>(folders));
-    const QString f = tr("%n file(s)", "how many", static_cast<int>(files));
+    const QString d = withCount(tr("%n folder(s)", "how many", static_cast<int>(folders)), folders);
+    const QString f = withCount(tr("%n file(s)", "how many", static_cast<int>(files)), files);
     if (folders > 0 && files > 0)
         return d + QStringLiteral(", ") + f;
     return folders > 0 ? d : f;
 }
 
-QString TransferTexts::withRoute(const core::TransferTaskInfo &task, const QString &what)
-{
-    const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
-    return tr("%1 from “%2” to “%3”").arg(what, from, to);
-}
-
 QStringList TransferTexts::placeNames(const core::TransferTaskInfo &task)
 {
+    QStringList names;
     if (task.takesStep()) {
-        QStringList names;
         for (const QString &name : {task.step.name, task.step.newName}) {
             if (!name.isEmpty())
                 names << quoted(name);
         }
         return names;
     }
+    if (isOne(task) && core::isFinishedTransferState(task.state))
+        names << quoted(itemName(task));
     if (isDelete(task))
-        return {quoted(core::folderName(task.targetFolder))};
+        return names << quoted(core::folderName(task.targetFolder));
     const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
-    return {quoted(from), quoted(to)};
+    return names << quoted(from) << quoted(to);
 }
 
 QString TransferTexts::places(const core::TransferTaskInfo &task)
@@ -194,10 +221,8 @@ QString TransferTexts::ofAll(const core::TransferTaskInfo &task)
     // inside the others and those folders together.
     const qint64 left = task.group(ResultGroup::IntoItself).objects();
     if (left > 0 && left < task.items.size() && task.doneObjects() + left == task.totalObjects)
-        return tr("%1 of %2", "copied 137 of 250")
-            .arg(QString::number(task.items.size() - left), QString::number(task.items.size()));
-    return tr("%1 of %2", "copied 137 of 250")
-        .arg(QString::number(task.doneObjects()), QString::number(task.totalObjects));
+        return tr("%1 of %2", "copied 137 of 250").arg(count(task.items.size() - left), count(task.items.size()));
+    return tr("%1 of %2", "copied 137 of 250").arg(count(task.doneObjects()), count(task.totalObjects));
 }
 
 QStringList TransferTexts::widestBytes()
@@ -223,31 +248,17 @@ QString TransferTexts::widestLeft()
 
 QString TransferTexts::filesAndFolders(qint64 files, qint64 folders)
 {
-    const QString f = tr("%n file(s)", "what is deleted", static_cast<int>(files));
-    const QString d = tr("%n folder(s)", "what is deleted", static_cast<int>(folders));
+    const QString f = withCount(tr("%n file(s)", "what is deleted", static_cast<int>(files)), files);
+    const QString d = withCount(tr("%n folder(s)", "what is deleted", static_cast<int>(folders)), folders);
     if (files > 0 && folders > 0)
         return tr("%1 and %2", "3 files and 1 folder").arg(f, d);
     return folders > 0 ? d : f;
-}
-
-QString TransferTexts::deleteRoute(const core::TransferTaskInfo &task, const QString &what)
-{
-    const bool forGood = task.forGood
-                         || (task.group(ResultGroup::DeletedForGood).objects() > 0
-                             && task.group(ResultGroup::Done).objects() == 0);
-    return (forGood ? tr("%1 from “%2” for good") : tr("%1 from “%2” to the Trash"))
-        .arg(what, core::folderName(task.targetFolder));
 }
 
 QString TransferTexts::alsoForGood(const core::ResultGroupInfo &group)
 {
     return tr("for good: %1", "Deleted to the Trash: 12 files, for good: 1 file")
         .arg(filesAndFolders(group.files, group.folders));
-}
-
-QString TransferTexts::notDeleted(const core::TransferTaskInfo &task)
-{
-    return task.failures.size() == 1 ? failureSentence(task.failures.first()) : failureSummary(task);
 }
 
 QString TransferTexts::failureSentence(const core::TransferFailure &failure)
@@ -283,88 +294,6 @@ QString TransferTexts::failureSentence(const core::TransferFailure &failure)
     if (failure.kind == TransferErrorKind::SourceMissing)
         return tr("“%1” is no longer there").arg(name);
     return tr("“%1”: %2", "a file and why it was not deleted").arg(name, shortReason(failure));
-}
-
-QString TransferTexts::notDeletedObjects(const core::TransferTaskInfo &task)
-{
-    const core::ResultGroupInfo &failed = task.group(ResultGroup::Failed);
-    return tr("%1 from “%2”", "what was not deleted, and its folder")
-        .arg(filesAndFolders(failed.files, failed.folders), core::folderName(task.targetFolder));
-}
-
-TransferTexts::Line TransferTexts::deleteResult(const core::TransferTaskInfo &task)
-{
-    const bool any = task.doneObjects() > 0;
-    QStringList why;
-    const bool several = !any && task.failures.size() > 1; // say what, not only how many
-    if (several)
-        why << tr("Not deleted: %1").arg(notDeletedObjects(task) + dot() + notDeleted(task));
-    else if (!task.failures.isEmpty())
-        why << tr("Not deleted: %1").arg(notDeleted(task));
-    if (task.state == TransferState::Cancelled)
-        why << (any || !why.isEmpty() ? youCancelled() : tr("Not deleted: %1").arg(youCancelled()));
-    if (!any)
-        return Line::of(why.join(dot()));
-    const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
-    const core::ResultGroupInfo &tooLarge = task.group(ResultGroup::DeletedForGood);
-    const core::ResultGroupInfo &first = done.objects() > 0 ? done : tooLarge;
-    const bool forGood = task.forGood || done.objects() == 0;
-    const QString what = task.items.size() == 1 ? quoted(itemName(task)) : filesAndFolders(first.files, first.folders);
-    Line line = Line::of((forGood ? tr("Deleted for good: %1") : tr("Deleted to the Trash: %1")).arg(what));
-    if (done.objects() > 0 && tooLarge.objects() > 0)
-        line.rest += dot() + alsoForGood(tooLarge);
-    if (!why.isEmpty())
-        line.rest += dot() + why.join(dot());
-    return line;
-}
-
-TransferTexts::Row TransferTexts::deleteRow(const core::TransferTaskInfo &task)
-{
-    Row row;
-    row.state = stateOf(task);
-    row.toolTip = toolTip(task);
-    if (!core::isFinishedTransferState(task.state)) {
-        row.kind = tr("Deleting");
-        addProgress(task, row);
-        return row;
-    }
-    row.names = placeNames(task);
-    const core::ResultGroupInfo &done = task.group(ResultGroup::Done);
-    const core::ResultGroupInfo &tooLarge = task.group(ResultGroup::DeletedForGood);
-    const core::ResultGroupInfo &first = done.objects() > 0 ? done : tooLarge;
-    const bool any = task.doneObjects() > 0;
-    row.kind = any ? tr("Deleted") : tr("Not deleted");
-    row.details = hasDetails(task);
-    if (row.state == State::Failed)
-        row.tone = Row::Tone::Bad;
-    QStringList why;
-    if (!task.failures.isEmpty())
-        why << notDeleted(task);
-    if (task.state == TransferState::Cancelled)
-        why << youCancelled();
-    if (task.hasFailed()) {
-        const core::ResultGroupInfo &failed = task.group(ResultGroup::Failed);
-        const QString subject = any                        ? ofAll(task)
-                                : task.failures.size() > 1 ? filesAndFolders(failed.files, failed.folders)
-                                                           : QString(); // the reason names it
-        setFailedWhat(task, subject, why.join(dot()), row);
-        return row;
-    }
-    if (!any) {
-        row.what = why.join(dot());
-        return row;
-    }
-    row.what = deleteRoute(task, task.doneObjects() < task.totalObjects ? ofAll(task)
-                                 : task.items.size() == 1               ? quoted(itemName(task))
-                                                                        : filesAndFolders(first.files, first.folders));
-    if (done.objects() > 0 && tooLarge.objects() > 0)
-        row.what += dot() + alsoForGood(tooLarge);
-    if (!why.isEmpty()) {
-        const QString tail = dot() + why.join(dot());
-        row.what += tail;
-        row.tail = tail.size();
-    }
-    return row;
 }
 
 QString TransferTexts::undoLink()
@@ -415,117 +344,43 @@ QString TransferTexts::stepBusy(bool redo)
         .arg(tr("the previous undo or redo is still running"));
 }
 
-QString TransferTexts::stepReasons(const core::TransferTaskInfo &task)
-{
-    QStringList why;
-    if (!task.failures.isEmpty())
-        why << (task.failures.size() == 1 ? failureSentence(task.failures.first()) : failureSummary(task));
-    if (task.state == TransferState::Cancelled)
-        why << youCancelled();
-    return why.join(dot());
-}
-
-TransferTexts::Line TransferTexts::stepResult(const core::TransferTaskInfo &task)
-{
-    const bool redo = task.kind == core::TransferKind::Redo;
-    const QString why = stepReasons(task);
-    if (task.doneObjects() == 0) {
-        // One reason names its object; several need to say of what.
-        const QString what = task.failures.size() > 1 ? stepName(task.step) + dot() + why : why;
-        return Line::of((redo ? tr("Not redone: %1") : tr("Not undone: %1")).arg(what));
-    }
-    if (why.isEmpty())
-        return Line::of((redo ? tr("Redone: %1") : tr("Undone: %1")).arg(stepName(task.step)));
-    return {redo ? tr("Redone") : tr("Undone"), QLatin1Char(' ') + ofAll(task) + dot() + why};
-}
-
-TransferTexts::Row TransferTexts::stepRow(const core::TransferTaskInfo &task)
-{
-    const bool redo = task.kind == core::TransferKind::Redo;
-    Row row;
-    row.state = stateOf(task);
-    row.toolTip = toolTip(task);
-    if (!core::isFinishedTransferState(task.state)) {
-        row.kind = redo ? tr("Redoing") : tr("Undoing");
-        addProgress(task, row);
-        return row;
-    }
-    const bool any = task.doneObjects() > 0;
-    row.kind = any ? (redo ? tr("Redone") : tr("Undone")) : (redo ? tr("Not redone") : tr("Not undone"));
-    row.details = hasDetails(task);
-    if (row.state == State::Failed)
-        row.tone = Row::Tone::Bad;
-    row.names = placeNames(task);
-    row.what = places(task);
-    row.places = row.what.size();
-    const QString why = stepReasons(task);
-    if (!why.isEmpty()) {
-        if (any)
-            row.what += dot() + ofAll(task);
-        row.what += dot() + why;
-        row.tail = dot().size() + why.size();
-    }
-    return row;
-}
-
 TransferTexts::State TransferTexts::stateOf(const core::TransferTaskInfo &task)
 {
     if (transferNeedsDecision(task))
         return State::Waiting;
-    if (core::isFinishedTransferState(task.state))
-        return task.hasFailed() ? State::Failed : State::Done; // skipped or cancelled is no failure
+    if (core::isFinishedTransferState(task.state)) // skipped or cancelled is no failure
+        return task.state != TransferState::Cancelled && task.hasFailed() ? State::Failed : State::Done;
     return task.state == TransferState::Running ? State::Running : State::Waiting;
 }
 
 TransferTexts::Row TransferTexts::row(const core::TransferTaskInfo &task)
 {
-    if (isDelete(task))
-        return deleteRow(task);
-    if (task.takesStep())
-        return stepRow(task);
-    const bool copy = isCopy(task);
     Row row;
     row.state = stateOf(task);
     row.toolTip = toolTip(task);
     if (!core::isFinishedTransferState(task.state)) {
-        row.kind = copy ? tr("Copying") : tr("Moving");
+        row.kind = task.kind == core::TransferKind::Undo   ? tr("Undoing")
+                   : task.kind == core::TransferKind::Redo ? tr("Redoing")
+                   : isDelete(task)                        ? tr("Deleting")
+                   : isCopy(task)                          ? tr("Copying")
+                                                           : tr("Moving");
         addProgress(task, row);
         return row;
     }
-    if (row.state == State::Failed)
-        row.tone = Row::Tone::Bad;
-    row.details = hasDetails(task);
+    const Result result = finishedResult(task);
+    row.kind = result.colon ? result.verdict + QLatin1Char(':') : result.verdict;
     row.names = placeNames(task);
-    const Outcome outcome = outcomeOf(task);
-    row.kind = outcome.any ? (copy ? tr("Copied") : tr("Moved")) : (copy ? tr("Not copied") : tr("Not moved"));
-    if (task.hasFailed() && (outcome.any || !outcome.object.isEmpty())) {
-        setFailedWhat(task, outcome.any ? ofAll(task) : outcome.object, outcome.why, row);
-        return row;
-    }
-    if (!outcome.any) {
-        row.what = outcome.subject.isEmpty()
-                       ? outcome.why
-                       : tr("%1: %2", "what was not copied, and why").arg(outcome.subject, outcome.why);
-        return row;
-    }
-    row.what = outcome.rowSubject;
-    if (!outcome.why.isEmpty()) {
-        const QString why = dot() + outcome.why;
-        row.what += why;
-        row.tail = why.size();
+    row.details = hasDetails(task);
+    row.tone = result.accent ? Row::Tone::Bad : Row::Tone::Normal;
+    row.what = result.places;
+    row.places = row.what.size();
+    if (!result.numbers.isEmpty())
+        row.what += dot() + result.numbers;
+    if (const QString why = result.reason(); !why.isEmpty()) {
+        row.what += dot() + why;
+        row.tail = dot().size() + why.size();
     }
     return row;
-}
-
-void TransferTexts::setFailedWhat(const core::TransferTaskInfo &task, const QString &subject, const QString &why,
-                                  Row &row)
-{
-    row.what = places(task);
-    row.places = row.what.size();
-    if (!subject.isEmpty())
-        row.what += dot() + subject;
-    row.what += dot() + why;
-    row.tail = dot().size() + why.size();
 }
 
 void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
@@ -536,7 +391,9 @@ void TransferTexts::addProgress(const core::TransferTaskInfo &task, Row &row)
     row.names = placeNames(task);
     if (!task.takesStep()) // its name says it
         row.what += dot() + (task.kindsKnown ? objectCount(task.folderCount, task.fileCount)
-                                             : tr("%n object(s)", "what is copied; files or folders", static_cast<int>(task.fileCount)));
+                                             : withCount(tr("%n object(s)", "what is copied; files or folders",
+                                                            static_cast<int>(task.fileCount)),
+                                                         task.fileCount));
     if (transferNeedsDecision(task) || task.trashQuestion)
         row.tone = Row::Tone::Waiting;
     if (task.trashQuestion) {
@@ -609,23 +466,6 @@ QString TransferTexts::retryLink()
 }
 
 // ---------------------------------------------------------------- the status bar
-
-QString TransferTexts::waitingFor(const core::TransferTaskInfo &task)
-{
-    const bool copy = isCopy(task);
-    const core::TransferQuestion &question = *task.question;
-    if (question.files.size() == 1)
-        return (copy ? tr("copying “%1”, a file with this name is already there")
-                     : tr("moving “%1”, a file with this name is already there"))
-            .arg(core::folderName(question.files.first().source));
-    const QString from = core::shortFolderNames(sourceFolder(task), task.targetFolder).first;
-    if (question.identical)
-        return (question.folders.size() == 1 ? tr("copying from “%1”, the folder is already there")
-                                             : tr("copying from “%1”, the folders are already there"))
-            .arg(from);
-    return (copy ? tr("copying from “%1”, files with the same names") : tr("moving from “%1”, files with the same names"))
-        .arg(from);
-}
 
 TransferTexts::Row TransferTexts::severalTasks(const QList<const core::TransferTaskInfo *> &active, int *progress)
 {
@@ -700,11 +540,12 @@ TransferTexts::Status TransferTexts::status(const QList<core::TransferTaskInfo> 
     }
     Status status;
     status.active = static_cast<int>(active.size());
-    if (waiting) {
+    if (waiting) { // its row, in the accent (task 033); "Скасувати" is for it alone
+        status.columns = true;
+        status.row = row(*waiting);
         status.state = State::Waiting;
-        status.line = {tr("Waits for your answer:"), QLatin1Char(' ') + waitingFor(*waiting)};
-        status.names = placeNames(*waiting);
-        status.toolTip = toolTip(*waiting);
+        status.progress = std::max(0, percent(*waiting));
+        status.active = 1;
         status.task = waiting->id;
     } else if (!active.isEmpty()) {
         const core::TransferTaskInfo &first = *active.first();
@@ -732,49 +573,143 @@ TransferTexts::Status TransferTexts::status(const QList<core::TransferTaskInfo> 
 
 // ---------------------------------------------------------------- results and failures
 
-QString TransferTexts::doneSubject(const core::TransferTaskInfo &task)
+QString TransferTexts::Result::reason() const
 {
-    const QList<ResultGroup> groups = groupsOf(task);
+    if (reasons.size() == 1)
+        return reasons.first();
+    if (reasons.isEmpty())
+        return {};
+    return withCount(tr("%n reason(s)", "the result line: they are listed in “Details”",
+                        static_cast<int>(reasons.size())),
+                     reasons.size());
+}
+
+QString TransferTexts::verdict(const core::TransferTaskInfo &task, bool cancelled, bool done)
+{
+    switch (task.kind) {
+    case core::TransferKind::Copy:
+        return cancelled ? tr("Cancelled copying") : done ? tr("Copied") : tr("Not copied");
+    case core::TransferKind::Move:
+        return cancelled ? tr("Cancelled moving") : done ? tr("Moved") : tr("Not moved");
+    case core::TransferKind::Delete:
+        return cancelled ? tr("Cancelled deleting") : done ? tr("Deleted") : tr("Not deleted");
+    case core::TransferKind::Undo:
+        return cancelled ? tr("Stopped undoing") : done ? tr("Undone") : tr("Not undone");
+    case core::TransferKind::Redo:
+        return cancelled ? tr("Stopped redoing") : done ? tr("Redone") : tr("Not redone");
+    }
+    return {};
+}
+
+QString TransferTexts::route(const core::TransferTaskInfo &task, bool *named)
+{
+    *named = false;
+    if (task.takesStep())
+        return stepName(task.step);
+    const QString target = core::folderName(task.targetFolder);
+    if (isDelete(task)) {
+        const bool forGood = task.forGood
+                             || (task.group(ResultGroup::DeletedForGood).objects() > 0
+                                 && task.group(ResultGroup::Done).objects() == 0);
+        return (forGood ? tr("from “%1” for good") : tr("from “%1” to the Trash")).arg(target);
+    }
+    const auto [from, to] = core::shortFolderNames(sourceFolder(task), task.targetFolder);
+    if (!task.items.isEmpty() && task.items.first().beside) { // F5 into the same folder: one name
+        if (task.items.size() == 1 && task.publishedNames.size() == 1) {
+            *named = true;
+            return tr("“%1” as “%2” in “%3”").arg(itemName(task), task.publishedNames.first(), target);
+        }
+        return tr("in “%1”", "Copied in “Documents” · 12 files · next to the originals").arg(target);
+    }
+    if (groupsOf(task) == QList{ResultGroup::Separate})
+        return task.separateFolders.size() == 1
+                   ? tr("from “%1” to the new folder “%2”").arg(from, task.separateFolders.first())
+                   : tr("from “%1” to new folders").arg(from);
+    return tr("from “%1” to “%2”").arg(from, to);
+}
+
+QString TransferTexts::numbers(const core::TransferTaskInfo &task, bool cancelled, bool one)
+{
+    if (task.state == TransferState::Failed) { // it did not start
+        const bool intoItself = task.problem && task.problem->kind == core::TransferProblem::Kind::IntoItself;
+        return one || intoItself || task.folderCount + task.fileCount == 0
+                   ? QString()
+                   : objectCount(task.folderCount, task.fileCount);
+    }
+    const bool any = task.doneObjects() > 0;
+    if (cancelled) {
+        if (!any || one)
+            return {};
+        const QString of = ofAll(task);
+        switch (task.kind) {
+        case core::TransferKind::Copy:
+            return tr("copied %1", "Cancelled copying … · copied 19 of 24").arg(of);
+        case core::TransferKind::Move:
+            return tr("moved %1", "Cancelled moving … · moved 19 of 24").arg(of);
+        case core::TransferKind::Delete:
+            return tr("deleted %1", "Cancelled deleting … · deleted 19 of 24").arg(of);
+        case core::TransferKind::Undo:
+        case core::TransferKind::Redo:
+            return tr("done %1", "Stopped undoing … · done 19 of 24").arg(of);
+        }
+        return {};
+    }
+    if (one)
+        return {};
+    if (any && task.doneObjects() < task.totalObjects)
+        return ofAll(task);
+    if (task.takesStep()) // its name has the count
+        return {};
     qint64 files = 0;
     qint64 folders = 0;
-    for (const ResultGroup group : groups) {
+    for (const ResultGroup group : groupsOf(task)) {
         files += task.group(group).files;
         folders += task.group(group).folders;
     }
-    const QString count = filesAndFolders(files, folders);
-    if (!task.items.isEmpty() && task.items.first().beside) { // F5 into the same folder
-        if (task.items.size() == 1 && task.publishedNames.size() == 1)
-            return tr("“%1” as “%2” in “%3”")
-                .arg(itemName(task), task.publishedNames.first(), core::folderName(task.targetFolder));
-        return tr("%1 next to the originals, as “name (2)”").arg(count);
-    }
-    if (groups == QList{ResultGroup::Separate})
-        return task.separateFolders.size() == 1 ? tr("%1 to the new folder “%2”").arg(count, task.separateFolders.first())
-                                                : tr("%1 to new folders").arg(count);
-    if (!isOne(task))
-        return withRoute(task, count);
-    const ResultGroup only = groups.value(0, ResultGroup::Done);
-    if (only == ResultGroup::SameRemoved)
-        return quoted(nameIn(task, only)); // the reason names the folder
-    if (only == ResultGroup::Numbered && task.numberedNames.size() == 1)
-        return tr("“%1” as “%2”").arg(nameIn(task, only), task.numberedNames.first());
-    return tr("“%1” to “%2”", "a file and its new folder")
-        .arg(only == ResultGroup::Done ? itemName(task) : nameIn(task, only), core::folderName(task.targetFolder));
+    return files + folders > 0 ? objectCount(folders, files) : QString();
 }
 
-QString TransferTexts::failureReason(const core::TransferTaskInfo &task)
+TransferTexts::Result TransferTexts::finishedResult(const core::TransferTaskInfo &task)
 {
-    if (task.failures.size() != 1)
-        return failureSummary(task);
-    const core::TransferFailure &failure = task.failures.first();
-    return tr("“%1”: %2", "a file and why it was not copied")
-        .arg(core::folderName(failure.object()), shortReason(failure));
+    Result result;
+    const bool cancelled = task.state == TransferState::Cancelled;
+    const bool any = task.doneObjects() > 0;
+    result.accent = !cancelled && task.hasFailed(); // not by the user's will
+    result.verdict = verdict(task, cancelled, any && !result.accent);
+    result.colon = task.takesStep();
+    bool named = false;
+    result.places = route(task, &named);
+    // One object is named in the line: then the numbers and the reasons do not name it.
+    const bool one = task.takesStep() ? !task.step.name.isEmpty() : (isOne(task) || named);
+    if (one && !named && !task.takesStep())
+        result.places = tr("“%1” %2", "the one object, then from where to where").arg(itemName(task), result.places);
+    result.numbers = numbers(task, cancelled, one);
+    if (!cancelled) // the user stopped it: that is what happened; the rest is in "Подробиці"
+        result.reasons = reasons(task, one);
+    return result;
+}
+
+QStringList TransferTexts::failureReasons(const core::TransferTaskInfo &task, bool named)
+{
+    if (task.failures.size() == 1) {
+        // The line names it already, unless it is a file inside the named folder.
+        const core::TransferFailure &failure = task.failures.first();
+        const QString name = task.takesStep() ? task.step.name : itemName(task);
+        return {named && core::folderName(failure.object()) == name ? shortReason(failure) : failureSentence(failure)};
+    }
+    QStringList texts; // in the order they came, each once
+    for (const core::TransferFailure &failure : task.failures) {
+        const QString text = shortReason(failure);
+        if (!texts.contains(text))
+            texts << text;
+    }
+    return texts;
 }
 
 QString TransferTexts::reason(const core::TransferTaskInfo &task, ResultGroup group, bool alone)
 {
     const bool one = task.group(group).objects() == 1;
-    const QString count = QString::number(task.group(group).objects());
+    const QString number = count(task.group(group).objects());
     switch (group) {
     case ResultGroup::Done:
     case ResultGroup::Separate:
@@ -782,10 +717,9 @@ QString TransferTexts::reason(const core::TransferTaskInfo &task, ResultGroup gr
         return {};
     case ResultGroup::SameRemoved:
         if (isOne(task))
-            return tr("the same file was already in “%1”, the extra copy is removed")
-                .arg(core::folderName(task.targetFolder));
+            return tr("the same file was already there, the extra copy is removed");
         return one ? tr("1 was already there, the extra copy is removed")
-                   : tr("%1 were already there, the extra copies are removed").arg(count);
+                   : tr("%1 were already there, the extra copies are removed").arg(number);
     case ResultGroup::ReplacedToTrash:
     case ResultGroup::ReplacedDeleted:
     case ResultGroup::ReplacedOlderToTrash:
@@ -797,59 +731,78 @@ QString TransferTexts::reason(const core::TransferTaskInfo &task, ResultGroup gr
             return old;
         return (alone ? tr("%1 replaced, %2", "20 replaced, the old ones are in the Trash")
                       : tr("%1 replaced (%2)", "20 replaced (the old ones are in the Trash)"))
-            .arg(count, old);
+            .arg(number, old);
     }
     case ResultGroup::Numbered:
         if (isOne(task) && task.numberedNames.size() == 1)
-            return {}; // said already: "«a» як «a (2)»"
+            return tr("as “%1”", "Copied “a.pdf” from … to … · as “a (2).pdf”").arg(task.numberedNames.first());
+        if (!task.items.isEmpty() && task.items.first().beside)
+            return tr("next to the originals, as “name (2)”");
         return one && task.numberedNames.size() == 1 ? tr("1 as “%1”").arg(task.numberedNames.first())
-                                                     : tr("%1 as “name (2)”").arg(count);
+                                                     : tr("%1 as “name (2)”").arg(number);
     case ResultGroup::KeptExisting:
-        return tr("%1 you skipped", "a count").arg(count);
+        return tr("%1 you skipped", "a count").arg(number);
     case ResultGroup::ExistingNewer:
-        return one ? tr("1 is newer there") : tr("%1 are newer there").arg(count);
+        return one ? tr("1 is newer there") : tr("%1 are newer there").arg(number);
     case ResultGroup::AlreadyThere:
-        return one ? tr("1 was already there, the same") : tr("%1 were already there, the same").arg(count);
+        return tr("%1 skipped: the same are already there").arg(number);
     case ResultGroup::SamePlace:
-        return one ? tr("1 is already in this place") : tr("%1 are already in this place").arg(count);
+        return one ? tr("1 is already in this place") : tr("%1 are already in this place").arg(number);
     case ResultGroup::NotRegular:
-        return one ? tr("1 is not a regular file") : tr("%1 are not regular files").arg(count);
-    case ResultGroup::IntoItself:
+        return one ? tr("1 is not a regular file") : tr("%1 are not regular files").arg(number);
+    case ResultGroup::IntoItself: {
+        const QStringList &paths = task.group(group).paths;
         if (one)
-            return intoItself(task, nameIn(task, group));
-        return isCopy(task) ? tr("%1 folders cannot be copied into themselves").arg(count)
-                            : tr("%1 folders cannot be moved into themselves").arg(count);
+            return intoItself(task, paths.size() == 1 ? core::folderName(paths.first()) : itemName(task));
+        return isCopy(task) ? tr("%1 folders cannot be copied into themselves").arg(number)
+                            : tr("%1 folders cannot be moved into themselves").arg(number);
+    }
     case ResultGroup::Cancelled:
         return youCancelled();
     case ResultGroup::Failed:
-        return failureReason(task);
+        return {}; // failureReasons()
     }
     return {};
 }
 
-QStringList TransferTexts::reasons(const core::TransferTaskInfo &task)
+QStringList TransferTexts::reasons(const core::TransferTaskInfo &task, bool one)
 {
+    if (task.state == TransferState::Failed) // it did not start
+        return {problem(task)};
+    QStringList texts;
+    if (isDelete(task)) {
+        const core::ResultGroupInfo &tooLarge = task.group(ResultGroup::DeletedForGood);
+        if (task.group(ResultGroup::Done).objects() > 0 && tooLarge.objects() > 0)
+            texts << alsoForGood(tooLarge);
+        if (task.group(ResultGroup::Cancelled).objects() > 0)
+            texts << youCancelled();
+        if (!task.failures.isEmpty())
+            texts << failureReasons(task, one);
+        return texts;
+    }
+    if (task.takesStep())
+        return task.failures.isEmpty() ? texts : failureReasons(task, one);
     // As in the mockup: what was done in another way, what was there, what was left.
     static constexpr ResultGroup kOrder[] = {
         ResultGroup::SameRemoved,          ResultGroup::ReplacedToTrash,      ResultGroup::ReplacedDeleted,
         ResultGroup::ReplacedOlderToTrash, ResultGroup::ReplacedOlderDeleted, ResultGroup::Numbered,
         ResultGroup::AlreadyThere,         ResultGroup::SamePlace,            ResultGroup::KeptExisting,
         ResultGroup::ExistingNewer,        ResultGroup::NotRegular,           ResultGroup::IntoItself,
-        ResultGroup::Failed,               ResultGroup::Cancelled,
+        ResultGroup::Cancelled,            ResultGroup::Failed,
     };
     QList<ResultGroup> found;
     for (const ResultGroup group : kOrder) {
         if (task.group(group).objects() > 0)
             found << group;
     }
-    // "Замінити лише старіші" with two more reasons: why the others stayed matters more.
-    if (found.size() > 2)
-        found.removeIf([](ResultGroup group) {
-            return group == ResultGroup::ReplacedOlderToTrash || group == ResultGroup::ReplacedOlderDeleted;
-        });
-    QStringList texts;
-    for (const ResultGroup group : std::as_const(found))
-        texts << reason(task, group, found.size() == 1);
+    // Nothing was done for one reason: the numbers count them, the reason says only why.
+    const bool only = task.doneObjects() == 0 && found.size() == 1;
+    for (const ResultGroup group : std::as_const(found)) {
+        if (group == ResultGroup::Failed)
+            texts << failureReasons(task, one);
+        else
+            texts << (only ? onlyReason(task, group) : reason(task, group, found.size() == 1));
+    }
     texts.removeAll(QString());
     return texts;
 }
@@ -862,94 +815,32 @@ QString TransferTexts::onlyReason(const core::TransferTaskInfo &task, ResultGrou
         return tr("you skipped", "why it was not copied");
     case ResultGroup::ExistingNewer:
         return one ? tr("the one there is newer") : tr("the ones there are newer");
+    case ResultGroup::AlreadyThere:
+        return isOne(task) ? tr("already there, exactly the same")
+                           : tr("everything is already there, exactly the same");
     case ResultGroup::SamePlace:
         return sameFolder();
     case ResultGroup::NotRegular:
         return one ? tr("not a regular file") : tr("not regular files");
-    case ResultGroup::IntoItself:
-        return reason(task, group, true);
-    case ResultGroup::Failed:
-        return task.failures.size() == 1 ? shortReason(task.failures.first()) : failureSummary(task);
     default:
-        return {};
+        return reason(task, group, true);
     }
-}
-
-TransferTexts::Outcome TransferTexts::outcomeOf(const core::TransferTaskInfo &task)
-{
-    Outcome outcome;
-    if (task.state == TransferState::Failed) { // it did not start
-        outcome.why = problem(task);
-        if (task.problem && task.problem->kind != core::TransferProblem::Kind::IntoItself) { // that names the folder
-            outcome.object = objectCount(task.folderCount, task.fileCount);
-            outcome.subject = withRoute(task, objects(task));
-        }
-        return outcome;
-    }
-    outcome.any = task.doneObjects() > 0;
-    if (outcome.any) {
-        const bool all = task.doneObjects() >= task.totalObjects;
-        outcome.subject = all ? doneSubject(task) : ofAll(task);
-        outcome.rowSubject = all ? outcome.subject : withRoute(task, outcome.subject);
-        outcome.why = reasons(task).join(QStringLiteral(", "));
-        return outcome;
-    }
-    const QList<ResultGroup> groups = groupsOf(task);
-    if (groups.isEmpty() || groups == QList{ResultGroup::Cancelled}) {
-        outcome.why = youCancelled();
-        return outcome;
-    }
-    if (groups == QList{ResultGroup::AlreadyThere}) {
-        const QString place = core::folderName(task.targetFolder);
-        outcome.why = task.items.size() != 1 ? tr("everything is already in “%1”, exactly the same").arg(place)
-                      : task.folderCount > 0
-                          ? tr("“%1” is already in “%2”, everything is exactly the same", "a folder").arg(itemName(task), place)
-                          : tr("“%1” is already in “%2”, exactly the same", "a file").arg(itemName(task), place);
-        return outcome;
-    }
-    qint64 files = 0;
-    qint64 folders = 0;
-    for (const ResultGroup group : groups) {
-        files += task.group(group).files;
-        folders += task.group(group).folders;
-    }
-    outcome.subject = groups == QList{ResultGroup::Failed} && task.failures.size() == 1
-                          ? quoted(core::folderName(task.failures.first().object()))
-                      : groups.size() == 1 && isOne(task) ? quoted(nameIn(task, groups.first()))
-                                                          : filesAndFolders(files, folders);
-    if (task.hasFailed()) {
-        outcome.object = outcome.subject;
-        outcome.subject = withRoute(task, outcome.object);
-    }
-    outcome.why = groups.size() == 1 ? onlyReason(task, groups.first()) : reasons(task).join(QStringLiteral(", "));
-    return outcome;
 }
 
 TransferTexts::Line TransferTexts::resultLine(const core::TransferTaskInfo &task)
 {
-    if (isDelete(task))
-        return deleteResult(task);
-    if (task.takesStep())
-        return stepResult(task);
-    const bool copy = isCopy(task);
-    const Outcome outcome = outcomeOf(task);
-    QString text;
-    if (outcome.any) {
-        // A failure names the places too, unless the reason is a folder that names itself.
-        text = (copy ? tr("Copied %1") : tr("Moved %1"))
-                   .arg(task.failures.isEmpty() ? outcome.subject : outcome.rowSubject);
-        if (!outcome.why.isEmpty())
-            text += dot() + outcome.why;
-    } else if (outcome.subject.isEmpty()) {
-        text = copy ? notCopied(outcome.why) : notMoved(outcome.why);
-    } else {
-        text = (copy ? tr("Not copied %1:") : tr("Not moved %1:")).arg(outcome.subject) + QLatin1Char(' ') + outcome.why;
-    }
-    const QString state = outcome.any ? (copy ? tr("Copied") : tr("Moved")) : (copy ? tr("Not copied") : tr("Not moved"));
-    qsizetype head = text.startsWith(state) ? state.size() : 0;
-    if (head > 0 && text.mid(head).startsWith(QLatin1Char(':')))
-        ++head;
-    return {text.left(head), text.mid(head)};
+    const Result result = finishedResult(task);
+    QString head = result.verdict;
+    if (!result.places.isEmpty())
+        head += (result.colon ? QStringLiteral(": ") : QStringLiteral(" ")) + result.places;
+    QString rest;
+    if (!result.numbers.isEmpty())
+        rest += dot() + result.numbers;
+    if (const QString why = result.reason(); !why.isEmpty())
+        rest += dot() + why;
+    if (result.accent)
+        return {head, rest};
+    return {{}, head + rest};
 }
 
 QString TransferTexts::notCopied(const QString &why)
@@ -976,7 +867,16 @@ bool TransferTexts::hasDetails(const core::TransferTaskInfo &task)
 {
     if (task.state != TransferState::Done && task.state != TransferState::Cancelled)
         return false;
-    return groupsOf(task).size() > 2 || task.failures.size() > 1;
+    if (task.failures.size() > 1)
+        return true;
+    if (isOne(task))
+        return false;
+    QList<ResultGroup> groups = groupsOf(task);
+    groups.removeAll(ResultGroup::Done);
+    groups.removeAll(ResultGroup::Separate);
+    if (task.doneObjects() == 0) // only cancelled: the line says it
+        groups.removeAll(ResultGroup::Cancelled);
+    return !groups.isEmpty();
 }
 
 QString TransferTexts::groupTitle(const core::TransferTaskInfo &task, ResultGroup group)
@@ -1139,23 +1039,11 @@ QString TransferTexts::plainReason(const core::TransferFailure &failure)
     return {};
 }
 
-QString TransferTexts::failureSummary(const core::TransferTaskInfo &task)
-{
-    QStringList reasons; // in the order they came
-    QHash<QString, int> counts;
-    for (const core::TransferFailure &failure : task.failures) {
-        const QString reason = shortReason(failure);
-        if (++counts[reason] == 1)
-            reasons << reason;
-    }
-    QStringList parts;
-    for (const QString &reason : std::as_const(reasons))
-        parts << tr("%1: %2", "2: no access").arg(QString::number(counts.value(reason)), reason);
-    return parts.join(QStringLiteral(", "));
-}
-
 QString TransferTexts::intoItself(const core::TransferTaskInfo &task, const QString &name)
 {
+    // The line names the target already: a folder copied into itself has that name (task 033).
+    if (name == core::folderName(task.targetFolder))
+        return isCopy(task) ? tr("the folder cannot be copied into itself") : tr("the folder cannot be moved into itself");
     return (isCopy(task) ? tr("the folder “%1” cannot be copied into itself")
                          : tr("the folder “%1” cannot be moved into itself"))
         .arg(name);

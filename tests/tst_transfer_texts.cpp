@@ -52,6 +52,8 @@ TransferTaskInfo finished(TransferKind kind, const QList<std::pair<ResultGroup, 
     for (const auto &[group, files] : groups) {
         task.groups[size_t(group)].files = files;
         task.totalObjects += files;
+        if (group == ResultGroup::Cancelled)
+            task.state = TransferState::Cancelled;
     }
     return task;
 }
@@ -479,7 +481,8 @@ private slots:
         QVERIFY(TransferTexts::row(task).what.contains(QStringLiteral("105 objects")));
     }
 
-    // Every result of the mockup, word for word (task 024).
+    // Every result of the mockup, word for word (task 024), by the rule of task 033: what happened ·
+    // from where to where · numbers · one reason (several: how many).
     void results_data()
     {
         using G = ResultGroup;
@@ -491,37 +494,40 @@ private slots:
         const int copy = int(TransferKind::Copy);
         const int move = int(TransferKind::Move);
         QTest::newRow("separate") << copy << Groups{{G::Separate, 50}}
-                                  << "Скопійовано 50 файлів у нову папку «9.12.2026 (2)»" << false;
+                                  << "Скопійовано з «Маки» у нову папку «9.12.2026 (2)» · 50 файлів" << false;
         QTest::newRow("replace") << copy << Groups{{G::Done, 30}, {G::ReplacedToTrash, 20}}
-                                 << "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, старі в Кошику" << false;
-        QTest::newRow("replace, no Trash") << copy << Groups{{G::Done, 30}, {G::ReplacedDeleted, 20}}
-                                           << "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, старі видалено назавжди"
-                                           << false;
+                                 << "Скопійовано з «Маки» у «Мальви» · 50 файлів · 20 замінено, старі в Кошику" << true;
+        QTest::newRow("replace, no Trash")
+            << copy << Groups{{G::Done, 30}, {G::ReplacedDeleted, 20}}
+            << "Скопійовано з «Маки» у «Мальви» · 50 файлів · 20 замінено, старі видалено назавжди" << true;
         QTest::newRow("skip") << copy << Groups{{G::Done, 30}, {G::KeptExisting, 20}}
-                              << "Скопійовано 30 з 50 · 20 ви пропустили" << false;
+                              << "Скопійовано з «Маки» у «Мальви» · 30 з 50 · 20 ви пропустили" << true;
         QTest::newRow("both") << copy << Groups{{G::Done, 30}, {G::Numbered, 20}}
-                              << "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 як «назва (2)»" << false;
+                              << "Скопійовано з «Маки» у «Мальви» · 50 файлів · 20 як «назва (2)»" << true;
         QTest::newRow("backup, older") << copy
                                        << Groups{{G::Done, 40}, {G::ReplacedOlderToTrash, 9}, {G::ExistingNewer, 3},
                                                  {G::AlreadyThere, 5000}}
-                                       << "Скопійовано 49 з 5052 · 5000 уже були такі самі, 3 там новіші" << true;
-        QTest::newRow("backup, skip") << copy
-                                      << Groups{{G::Done, 40}, {G::KeptExisting, 12}, {G::AlreadyThere, 5000}}
-                                      << "Скопійовано 40 з 5052 · 5000 уже були такі самі, 12 ви пропустили" << true;
+                                       << "Скопійовано з «Маки» у «Мальви» · 49 з 5\u2009052 · 3 причини" << true;
+        QTest::newRow("backup, skip") << copy << Groups{{G::Done, 40}, {G::KeptExisting, 12}, {G::AlreadyThere, 5000}}
+                                      << "Скопійовано з «Маки» у «Мальви» · 40 з 5\u2009052 · 2 причини" << true;
         QTest::newRow("backup, replace")
             << copy << Groups{{G::Done, 40}, {G::ReplacedToTrash, 12}, {G::AlreadyThere, 5000}}
-            << "Скопійовано 52 з 5052 · 12 замінено (старі в Кошику), 5000 уже були такі самі" << true;
+            << "Скопійовано з «Маки» у «Мальви» · 52 з 5\u2009052 · 2 причини" << true;
         QTest::newRow("backup, both") << copy << Groups{{G::Done, 40}, {G::Numbered, 12}, {G::AlreadyThere, 5000}}
-                                      << "Скопійовано 52 з 5052 · 12 як «назва (2)», 5000 уже були такі самі" << true;
-        QTest::newRow("all new") << copy << Groups{{G::Done, 250}} << "Скопійовано 250 файлів з «Маки» у «Мальви»" << false;
-        QTest::newRow("moved") << move << Groups{{G::Done, 250}} << "Переміщено 250 файлів з «Маки» у «Мальви»" << false;
+                                      << "Скопійовано з «Маки» у «Мальви» · 52 з 5\u2009052 · 2 причини" << true;
+        QTest::newRow("all new") << copy << Groups{{G::Done, 250}} << "Скопійовано з «Маки» у «Мальви» · 250 файлів" << false;
+        QTest::newRow("moved") << move << Groups{{G::Done, 250}} << "Переміщено з «Маки» у «Мальви» · 250 файлів" << false;
         QTest::newRow("all skipped") << copy << Groups{{G::KeptExisting, 20}}
-                                     << "Не скопійовано 20 файлів: ви пропустили" << false;
+                                     << "Не скопійовано з «Маки» у «Мальви» · 20 файлів · ви пропустили" << true;
         QTest::newRow("all the same") << copy << Groups{{G::AlreadyThere, 396}}
-                                      << "Не скопійовано: «9.12.2026» уже є в «Мальви», усе точно таке саме" << false;
-        QTest::newRow("cancelled") << copy << Groups{{G::Cancelled, 24}} << "Не скопійовано: ви скасували" << false;
+                                      << "Не скопійовано з «Маки» у «Мальви» · 396 файлів · усе вже є, точно таке саме"
+                                      << true;
+        QTest::newRow("cancelled") << copy << Groups{{G::Cancelled, 24}} << "Скасовано копіювання з «Маки» у «Мальви»"
+                                   << false;
         QTest::newRow("cancelled later") << copy << Groups{{G::Done, 19}, {G::Cancelled, 5}}
-                                         << "Скопійовано 19 з 24 · ви скасували" << false;
+                                         << "Скасовано копіювання з «Маки» у «Мальви» · скопійовано 19 з 24" << true;
+        QTest::newRow("moved, cancelled") << move << Groups{{G::Done, 19}, {G::Cancelled, 5}}
+                                          << "Скасовано переміщення з «Маки» у «Мальви» · переміщено 19 з 24" << true;
     }
     void results()
     {
@@ -530,22 +536,26 @@ private slots:
         QFETCH(Groups, groups);
         QFETCH(QString, line);
         QFETCH(bool, details);
+        line.replace(QStringLiteral("\\u2009"), QString(QChar(0x2009)));
         use("uk");
         TransferTaskInfo task = finished(TransferKind(kind), groups);
         task.folderCount = 1;
         if (task.group(ResultGroup::Separate).objects() > 0)
             task.separateFolders << QStringLiteral("9.12.2026 (2)");
         QCOMPARE(TransferTexts::result(task), line);
+        QVERIFY(TransferTexts::resultLine(task).head.isEmpty()); // no accent: nothing failed
         QCOMPARE(TransferTexts::hasDetails(task), details);
         const TransferTexts::Row row = TransferTexts::row(task);
         QCOMPARE(row.details, details);
         QVERIFY(line.startsWith(row.kind));
+        QCOMPARE(row.text(), line); // the panel row says the same
         // None of these is a failure: not red, also with nothing done (024-fix-1).
         QCOMPARE(row.state, TransferTexts::State::Done);
         QCOMPARE(row.tone, TransferTexts::Row::Tone::Normal);
     }
 
-    // Whatever comes together: one line, never a zero, never "Готово" alone, always why (task 024).
+    // Whatever comes together: one line, never a zero, never "Готово" alone, always why (task 024);
+    // one reason or how many, never an arrow, the accent only for a failure (task 033).
     void everyResultSaysWhy()
     {
         static const QRegularExpression zero(QStringLiteral("(^|[^0-9])0([^0-9]|$)"));
@@ -569,14 +579,20 @@ private slots:
                     task.failures.fill(failure, task.group(ResultGroup::Failed).objects());
                     const TransferTexts::Line line = TransferTexts::resultLine(task);
                     const QByteArray seen = line.text().toUtf8();
-                    QVERIFY2(!line.head.isEmpty() && !line.text().contains(zero), seen.constData());
+                    QVERIFY2(!line.text().isEmpty() && !line.text().contains(zero), seen.constData());
+                    QCOMPARE(!line.head.isEmpty(), task.state != TransferState::Cancelled && task.hasFailed());
+                    QVERIFY2(line.text().split(QStringLiteral(" · ")).size() <= 3, seen.constData());
+                    QVERIFY2(!line.text().contains(QChar(0x2192)), seen.constData());
+                    QCOMPARE(TransferTexts::row(task).text(), line.text());
                     QVERIFY2(!line.text().contains(QStringLiteral("Готово")) && !line.text().contains(QLatin1Char('\n')),
                              seen.constData());
                     QVERIFY2(!line.text().contains(QLatin1Char('%')) && !line.text().endsWith(QLatin1Char(' ')),
                              seen.constData());
                     if (task.doneObjects() < task.totalObjects)
                         QVERIFY2(line.rest.trimmed().size() > 3, seen.constData());
-                    QCOMPARE(TransferTexts::hasDetails(task), groups.size() > 2 || task.failures.size() > 1);
+                    // Several reasons are counted in the line and listed in "Подробиці".
+                    if (TransferTexts::resultLine(task).text().contains(QRegularExpression(QStringLiteral("[0-9] (причин|reason)"))))
+                        QVERIFY2(TransferTexts::hasDetails(task), seen.constData());
                 }
             }
         }
@@ -594,19 +610,23 @@ private slots:
             return task;
         };
         TransferTaskInfo task = one(TransferKind::Copy, ResultGroup::Done);
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано «звіт.pdf» у «Documents»"));
+        const QString route = QStringLiteral("«звіт.pdf» з «Завантаження» у «Documents»");
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано ") + route);
+        QVERIFY(!TransferTexts::hasDetails(task));
         task = one(TransferKind::Copy, ResultGroup::ReplacedToTrash);
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано «звіт.pdf» у «Documents» · старий у Кошику"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано ") + route + QStringLiteral(" · старий у Кошику"));
+        QVERIFY(!TransferTexts::hasDetails(task)); // the line says it all
         task = one(TransferKind::Copy, ResultGroup::KeptExisting);
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не скопійовано «звіт.pdf»: ви пропустили"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не скопійовано ") + route + QStringLiteral(" · ви пропустили"));
         task = one(TransferKind::Copy, ResultGroup::Numbered);
         task.numberedNames << QStringLiteral("звіт (2).pdf");
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано «звіт.pdf» як «звіт (2).pdf»"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано ") + route + QStringLiteral(" · як «звіт (2).pdf»"));
         task = one(TransferKind::Copy, ResultGroup::AlreadyThere);
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не скопійовано: «звіт.pdf» уже є в «Documents», точно такий самий"));
-        task = one(TransferKind::Move, ResultGroup::SameRemoved);
         QCOMPARE(TransferTexts::result(task),
-                 QStringLiteral("Переміщено «звіт.pdf» · такий самий файл уже був у «Documents», зайву копію прибрано"));
+                 QStringLiteral("Не скопійовано ") + route + QStringLiteral(" · уже є, точно такий самий"));
+        task = one(TransferKind::Move, ResultGroup::SameRemoved);
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Переміщено ") + route
+                                                  + QStringLiteral(" · такий самий файл уже був там, зайву копію прибрано"));
         // F5 with the same folder in both panes.
         task = one(TransferKind::Copy, ResultGroup::Done);
         task.items.first().beside = true;
@@ -614,6 +634,99 @@ private slots:
         QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано «звіт.pdf» як «звіт (2).pdf» у «Documents»"));
         QCOMPARE(TransferTexts::notCopied(TransferTexts::youCancelled()), QStringLiteral("Не скопійовано: ви скасували"));
         QCOMPARE(TransferTexts::notMoved(TransferTexts::sameFolder()), QStringLiteral("Не переміщено: це та сама папка"));
+    }
+
+    // Task 033: one rule for every result line, the author's examples word for word.
+    void resultRule()
+    {
+        use("uk");
+        const QChar thin(0x2009);
+        QCOMPARE(TransferTexts::count(1133750), QStringLiteral("1") + thin + QStringLiteral("133") + thin + QStringLiteral("750"));
+        QCOMPARE(TransferTexts::count(999), QStringLiteral("999"));
+        QCOMPARE(TransferTexts::count(1000), QStringLiteral("1") + thin + QStringLiteral("000"));
+        QCOMPARE(TransferTexts::objectCount(0, 11446), QStringLiteral("11") + thin + QStringLiteral("446 файлів"));
+        const auto noAccess = [](const QString &path, platform::SystemErrorCause cause = platform::SystemErrorCause::NoAccess) {
+            TransferFailure failure;
+            failure.item = {path, QString()};
+            failure.cause = cause;
+            return failure;
+        };
+        const auto copy = [](const QString &from, const QString &to, const QList<std::pair<ResultGroup, qint64>> &groups) {
+            TransferTaskInfo task = finished(TransferKind::Copy, groups);
+            task.targetFolder = to;
+            task.items = {TransferItem{from + QStringLiteral("/a"), to}, TransferItem{from + QStringLiteral("/b"), to}};
+            return task;
+        };
+
+        // The screenshot that started it: copied into its own subfolder, then cancelled. What
+        // happened is the cancel: no colour, no "Скопійовано", the reasons in "Подробиці".
+        TransferTaskInfo task = copy(QStringLiteral("C:/Temp"), QStringLiteral("C:/Temp/1111111111111111111111111"),
+                                     {{ResultGroup::Done, 11446}, {ResultGroup::IntoItself, 1}, {ResultGroup::Cancelled, 1122303}});
+        QCOMPARE(task.state, TransferState::Cancelled);
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скасовано копіювання з «Temp» у «1111111111111111111111111» · "
+                                                             "скопійовано 11") + thin + QStringLiteral("446 з 1") + thin
+                                                  + QStringLiteral("133") + thin + QStringLiteral("750"));
+        QVERIFY(TransferTexts::resultLine(task).head.isEmpty());
+        QVERIFY(TransferTexts::hasDetails(task));
+        QCOMPARE(TransferTexts::row(task).tone, TransferTexts::Row::Tone::Normal);
+        QCOMPARE(TransferTexts::status({task}, task.id).state, TransferTexts::State::Done); // not the colour of failures
+        use("en");
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Cancelled copying from “Temp” to “1111111111111111111111111” · "
+                                                             "copied 11") + thin + QStringLiteral("446 of 1") + thin
+                                                  + QStringLiteral("133") + thin + QStringLiteral("750"));
+        use("uk");
+
+        // Nothing failed: "Скопійовано", one reason, "Подробиці".
+        task = copy(QStringLiteral("C:/Фото"), QStringLiteral("D:/Архів"), {{ResultGroup::Done, 137}, {ResultGroup::AlreadyThere, 113}});
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано з «Фото» у «Архів» · 137 з 250 · 113 пропущено: такі самі вже є"));
+        QVERIFY(TransferTexts::hasDetails(task));
+        QVERIFY(TransferTexts::resultLine(task).head.isEmpty());
+
+        // A failure, one reason: "Не скопійовано" and the places in the accent, though 3 were copied.
+        task = copy(QStringLiteral("C:/Фото"), QStringLiteral("D:/Архів"), {{ResultGroup::Done, 3}, {ResultGroup::Failed, 37}});
+        task.failures << noAccess(QStringLiteral("C:/Фото/Зміна"));
+        TransferTexts::Line line = TransferTexts::resultLine(task);
+        QCOMPARE(line.text(), QStringLiteral("Не скопійовано з «Фото» у «Архів» · 3 з 40 · немає доступу до «Зміна»"));
+        QCOMPARE(line.head, QStringLiteral("Не скопійовано з «Фото» у «Архів»"));
+        QVERIFY(TransferTexts::hasDetails(task));
+        TransferTexts::Row row = TransferTexts::row(task);
+        QCOMPARE(row.text(), line.text());
+        QCOMPARE(row.text().left(row.accent()), line.head);
+        QCOMPARE(TransferTexts::status({task}, task.id).state, TransferTexts::State::Failed);
+
+        // Two reasons: counted, never glued with a comma.
+        task = copy(QStringLiteral("C:/Звіти"), QStringLiteral("E:/Флешка"), {{ResultGroup::Done, 1}, {ResultGroup::Failed, 11}});
+        task.failures << noAccess(QStringLiteral("C:/Звіти/a")) << noAccess(QStringLiteral("C:/Звіти/b"))
+                      << noAccess(QStringLiteral("C:/Звіти/c"), platform::SystemErrorCause::DiskFull);
+        line = TransferTexts::resultLine(task);
+        QCOMPARE(line.text(), QStringLiteral("Не скопійовано з «Звіти» у «Флешка» · 1 з 12 · 2 причини"));
+        QCOMPARE(line.head, QStringLiteral("Не скопійовано з «Звіти» у «Флешка»"));
+        QVERIFY(TransferTexts::hasDetails(task));
+        task.groups[size_t(ResultGroup::KeptExisting)].files = 5; // and the user skipped some
+        task.totalObjects += 5;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не скопійовано з «Звіти» у «Флешка» · 1 з 17 · 3 причини"));
+
+        // A cancel and a failure together: the cancel is what happened; the failure is in "Подробиці".
+        task = copy(QStringLiteral("C:/Фото"), QStringLiteral("D:/Архів"),
+                    {{ResultGroup::Done, 5}, {ResultGroup::Failed, 1}, {ResultGroup::Cancelled, 6}});
+        task.failures << noAccess(QStringLiteral("C:/Фото/a"));
+        line = TransferTexts::resultLine(task);
+        QCOMPARE(line.text(), QStringLiteral("Скасовано копіювання з «Фото» у «Архів» · скопійовано 5 з 12"));
+        QVERIFY(line.head.isEmpty());
+        QVERIFY(TransferTexts::hasDetails(task));
+        QCOMPARE(TransferTexts::row(task).tone, TransferTexts::Row::Tone::Normal);
+        QVERIFY(TransferTexts::status({task}, task.id).close); // the failure can still be seen and dismissed
+
+        // The same for the other verbs.
+        task.kind = TransferKind::Move;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скасовано переміщення з «Фото» у «Архів» · переміщено 5 з 12"));
+        task.kind = TransferKind::Delete;
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скасовано видалення з «Архів» у Кошик · видалено 5 з 12"));
+        task.state = TransferState::Done;
+        task.groups[size_t(ResultGroup::Cancelled)].files = 0;
+        task.totalObjects = 6;
+        QCOMPARE(TransferTexts::resultLine(task).head, QStringLiteral("Не видалено з «Архів» у Кошик"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не видалено з «Архів» у Кошик · 5 з 6 · немає доступу до «a»"));
     }
 
     // The folder is there with everything exactly the same (task 024).
@@ -639,8 +752,9 @@ private slots:
                               "[Пропустити] Нічого не копіюватиметься: усе вже є."}));
         QCOMPARE(outcomes(card), (QList{Outcome::Separate, Outcome::Existing}));
         QCOMPARE(card.note, QStringLiteral("Якщо в папці є хоч щось нове чи інше, буде звичайна картка."));
-        QCOMPARE(TransferTexts::status({task}, 0).line.text(),
-                 QStringLiteral("Чекає на вашу відповідь: копіювання з «AZ», папка вже є"));
+        const TransferTexts::Status status = TransferTexts::status({task}, 0);
+        QVERIFY(status.columns);
+        QVERIFY(status.row.text().startsWith(QStringLiteral("Копіювання з «AZ» у «7777» · ")));
     }
 
     void failedRows()
@@ -651,15 +765,16 @@ private slots:
         failure.cause = platform::SystemErrorCause::NoAccess;
         task.failures = {failure, failure};
         TransferTexts::Row row = TransferTexts::row(task);
-        QCOMPARE(row.what, QStringLiteral("з «Маки» у «Мальви» · 248 з 250 · 2: немає доступу"));
-        QCOMPARE(row.what.right(row.tail), QStringLiteral(" · 2: немає доступу"));
+        QCOMPARE(row.kind, QStringLiteral("Не скопійовано"));
+        QCOMPARE(row.what, QStringLiteral("з «Маки» у «Мальви» · 248 з 250 · немає доступу"));
+        QCOMPARE(row.what.right(row.tail), QStringLiteral(" · немає доступу"));
         QCOMPARE(row.tone, TransferTexts::Row::Tone::Bad);
+        QCOMPARE(row.text().left(row.accent()), QStringLiteral("Не скопійовано з «Маки» у «Мальви»"));
         QVERIFY(row.details);
-        QCOMPARE(TransferTexts::result(task),
-                 QStringLiteral("Скопійовано 248 з 250 з «Маки» у «Мальви» · 2: немає доступу"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не скопійовано з «Маки» у «Мальви» · 248 з 250 · немає доступу"));
         failure.cause = platform::SystemErrorCause::InUse;
         task.failures << failure;
-        QCOMPARE(TransferTexts::failureSummary(task), QStringLiteral("2: немає доступу, 1: зайнято іншою програмою"));
+        QCOMPARE(TransferTexts::failureReasons(task, false), (QStringList{QStringLiteral("немає доступу"), QStringLiteral("зайнято іншою програмою")}));
 
         // It did not start: a name, not a path; the path is the tooltip.
         task = newTask(TransferKind::Copy, QStringLiteral("D:/Різне/Флешка-копія"), QStringLiteral("D:/Різне/Флешка-копія/x"));
@@ -670,7 +785,7 @@ private slots:
         task.problem->path = QStringLiteral("D:/Флешка-копія");
         row = TransferTexts::row(task);
         QCOMPARE(row.kind, QStringLiteral("Не скопійовано"));
-        QCOMPARE(row.what, QStringLiteral("папку «Флешка-копія» не можна скопіювати в саму себе"));
+        QCOMPARE(row.what, QStringLiteral("з «Різне» у «x» · папку «Флешка-копія» не можна скопіювати в саму себе"));
         QVERIFY(row.toolTip.contains(QLatin1String("D:")));
         QVERIFY(!row.details);
         task.problem->kind = TransferProblem::Kind::TargetMissing;
@@ -678,10 +793,12 @@ private slots:
         task.problem->kind = TransferProblem::Kind::NotEnoughSpace;
         task.problem->neededBytes = 12 * 1024 * kMB;
         const QString line = TransferTexts::result(task);
-        QVERIFY2(line.startsWith(QStringLiteral("Не скопійовано 1 папку з «Різне» у «x»: не вистачає місця на D: (потрібно ")), qPrintable(line));
+        QVERIFY2(line.startsWith(QStringLiteral("Не скопійовано з «Різне» у «x» · 1 папка · не вистачає місця на D: (потрібно ")),
+                 qPrintable(line));
         use("en");
         task.problem->kind = TransferProblem::Kind::IntoItself;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Not copied: the folder “Флешка-копія” cannot be copied into itself"));
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Not copied from “Різне” to “x” · the folder “Флешка-копія” cannot be copied into itself"));
     }
 
     // ---------------------------------------------------------------- "Подробиці"
@@ -783,13 +900,13 @@ private slots:
         done.id = 3;
         QCOMPARE(TransferTexts::status({done}, 0).state, State::Idle); // its result was seen
         status = TransferTexts::status({done}, 3);
-        QCOMPARE(status.line.head, QStringLiteral("Скопійовано")); // only the state is strong (024-fix-2)
-        QCOMPARE(status.line.rest, QStringLiteral(" 30 з 50 · 20 ви пропустили"));
+        QVERIFY(status.line.head.isEmpty()); // no accent: nothing failed (task 033)
+        QCOMPARE(status.line.text(), QStringLiteral("Скопійовано з «Маки» у «Мальви» · 30 з 50 · 20 ви пропустили"));
         QCOMPARE(status.state, State::Done);
-        QVERIFY(!status.details && !status.retry);
+        QVERIFY(status.details && !status.retry);
         QCOMPARE(status.task, 3);
 
-        TransferTaskInfo failed = newTask(TransferKind::Copy, QStringLiteral("D:/Image"), QStringLiteral("D:/Image/x"));
+        TransferTaskInfo failed = newTask(TransferKind::Copy, QStringLiteral("D:/Фото/Image"), QStringLiteral("D:/Фото/Image/x"));
         failed.id = 4;
         failed.state = TransferState::Failed;
         failed.problem = TransferProblem();
@@ -797,21 +914,23 @@ private slots:
         failed.problem->path = QStringLiteral("D:/Image");
         status = TransferTexts::status({failed}, 4);
         QCOMPARE(status.state, State::Failed);
-        QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано: папку «Image» не можна скопіювати в саму себе"));
-        QCOMPARE(status.line.head, QStringLiteral("Не скопійовано:"));
+        QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано з «Фото» у «x» · папку «Image» не можна скопіювати в саму себе"));
+        QCOMPARE(status.line.head, QStringLiteral("Не скопійовано з «Фото» у «x»")); // in the accent
         QVERIFY(TransferTexts::status({running, failed}, 4).columns); // the work before a result
 
-        status = TransferTexts::status({running, failed, photographer()}, 4); // a question first
+        // A question first: its row, all of its text in the accent, the numbers not (task 033).
+        status = TransferTexts::status({running, failed, photographer()}, 4);
         QCOMPARE(status.state, State::Waiting);
-        QCOMPARE(status.line.text(),
-                 QStringLiteral("Чекає на вашу відповідь: копіювання з «Маки», файли з однаковими іменами"));
-        QVERIFY(!status.columns);
+        QVERIFY(status.columns);
+        QCOMPARE(status.row.text(), QStringLiteral("Копіювання з «Маки» у «Мальви» · 1 папка, 50 файлів"));
+        QCOMPARE(status.row.accent(), status.row.text().size());
+        QCOMPARE(status.row.bytes, TransferTexts::size(0) + QStringLiteral(" з ") + TransferTexts::size(15 * kMB));
         QCOMPARE(status.task, 1);
-        QCOMPARE(TransferTexts::status({oneFile()}, 0).line.text(),
-                 QStringLiteral("Чекає на вашу відповідь: копіювання «звіт.pdf», файл з такою назвою вже є"));
+        QCOMPARE(status.active, 1); // "Скасувати" is for the question's task only
+        QVERIFY(TransferTexts::status({oneFile()}, 0).row.text().startsWith(QStringLiteral("Копіювання з «Завантаження» у «Documents» · ")));
         use("en");
-        QCOMPARE(TransferTexts::status({photographer()}, 0).line.text(),
-                 QStringLiteral("Waits for your answer: copying from “Маки”, files with the same names"));
+        QCOMPARE(TransferTexts::status({photographer()}, 0).row.text(),
+                 QStringLiteral("Copying from “Маки” to “Мальви” · 1 folder, 50 files"));
     }
 
     // ---------------------------------------------------------------- the panel (task 024)
@@ -987,8 +1106,8 @@ private slots:
         QCOMPARE(row.what, QStringLiteral("з «AZ» у «03» · 2 папки · ") + why);
         QCOMPARE(row.tone, TransferTexts::Row::Tone::Bad);
         const TransferTexts::Status status = TransferTexts::status({task}, 1);
-        QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано 2 папки з «AZ» у «03»: ") + why);
-        QCOMPARE(status.line.head, QStringLiteral("Не скопійовано"));
+        QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано з «AZ» у «03» · 2 папки · ") + why);
+        QCOMPARE(status.line.head, QStringLiteral("Не скопійовано з «AZ» у «03»"));
         QCOMPARE(status.state, TransferTexts::State::Failed);
         QVERIFY(status.retry && status.close);
         task.problem->kind = TransferProblem::Kind::TargetMissing;
@@ -1011,18 +1130,19 @@ private slots:
         task.totalObjects += 1;
         const QString why = QStringLiteral("папку «3-Заміна і Кошик» не можна скопіювати в саму себе");
         const TransferTexts::Status status = TransferTexts::status({task}, 1);
-        QCOMPARE(status.line.text(), QStringLiteral("Скопійовано 8 з 9 · ") + why);
-        QCOMPARE(status.line.head, QStringLiteral("Скопійовано"));
-        QVERIFY(status.close && !status.retry && !status.details);
+        // Not by the user's will: "Не скопійовано", though 8 were (task 033).
+        QCOMPARE(status.line.text(), QStringLiteral("Не скопійовано з «Маки» у «Мальви» · 8 з 9 · ") + why);
+        QCOMPARE(status.line.head, QStringLiteral("Не скопійовано з «Маки» у «Мальви»"));
+        QVERIFY(status.close && !status.retry && status.details);
         QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» у «Мальви» · 8 з 9 · ") + why);
         task.kind = TransferKind::Move;
-        QCOMPARE(TransferTexts::result(task),
-                 QStringLiteral("Переміщено 8 з 9 · папку «3-Заміна і Кошик» не можна перемістити в саму себе"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не переміщено з «Маки» у «Мальви» · 8 з 9 · "
+                                                             "папку «3-Заміна і Кошик» не можна перемістити в саму себе"));
         // With another reason the objects are counted.
         task.kind = TransferKind::Copy;
         task.groups[size_t(ResultGroup::KeptExisting)].files = 3;
         task.totalObjects += 3;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано 396 з 400 · 3 ви пропустили, ") + why);
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не скопійовано з «Маки» у «Мальви» · 396 з 400 · 2 причини"));
     }
 
     void stateWords()
@@ -1163,22 +1283,23 @@ private slots:
         task.items << task.items.first();
         task.groups[size_t(ResultGroup::Done)].files = 3;
         task.groups[size_t(ResultGroup::Done)].folders = 1;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено в Кошик: 3 файли і 1 папку"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено з «Маки» у Кошик · 1 папка, 3 файли"));
         QVERIFY(!TransferTexts::hasDetails(task));
         QCOMPARE(TransferTexts::row(task).kind, QStringLiteral("Видалено"));
-        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("3 файли і 1 папку з «Маки» у Кошик"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» у Кошик · 1 папка, 3 файли"));
         TransferTaskInfo one = deleting(1, 0);
         one.state = TransferState::Done;
         one.items.first().source = QStringLiteral("C:/Фото/Маки/ПРОЧИТАЙ МЕНЕ.txt");
         one.groups[size_t(ResultGroup::Done)].files = 1;
-        QCOMPARE(TransferTexts::result(one), QStringLiteral("Видалено в Кошик: «ПРОЧИТАЙ МЕНЕ.txt»"));
+        QCOMPARE(TransferTexts::result(one), QStringLiteral("Видалено «ПРОЧИТАЙ МЕНЕ.txt» з «Маки» у Кошик"));
         task.forGood = true;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено назавжди: 3 файли і 1 папку"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено з «Маки» назавжди · 1 папка, 3 файли"));
         use("en");
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Deleted for good: 3 files and 1 folder"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Deleted from “Маки” for good · 1 folder, 3 files"));
         task.groups[size_t(ResultGroup::Done)].files = 0;
+        task.totalObjects = 1;
         task.forGood = false;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Deleted to the Trash: 1 folder"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Deleted from “Маки” to the Trash · 1 folder"));
     }
 
     // Task 028: some did not fit in the Trash.
@@ -1228,13 +1349,13 @@ private slots:
         task.totalObjects = 12;
         task.groups[size_t(ResultGroup::Done)].files = 10;
         task.groups[size_t(ResultGroup::DeletedForGood)].files = 2;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено в Кошик: 10 файлів · назавжди: 2 файли"));
-        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("10 файлів з «Маки» у Кошик · назавжди: 2 файли"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено з «Маки» у Кошик · 12 файлів · назавжди: 2 файли"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» у Кошик · 12 файлів · назавжди: 2 файли"));
         QCOMPARE(TransferTexts::groupTitle(task, ResultGroup::DeletedForGood), QStringLiteral("Видалено назавжди"));
         task.groups[size_t(ResultGroup::Done)].files = 0;
         task.totalObjects = 2;
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено назавжди: 2 файли"));
-        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("2 файли з «Маки» назавжди"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Видалено з «Маки» назавжди · 2 файли"));
+        QCOMPARE(TransferTexts::row(task).what, QStringLiteral("з «Маки» назавжди · 2 файли"));
     }
 
     void newReasons()
@@ -1259,26 +1380,30 @@ private slots:
         use("uk");
         TransferTaskInfo task = deleting(1, 0);
         task.state = TransferState::Done;
+        task.items.first().source = QStringLiteral("C:/Фото/Маки/звіт.pdf");
         task.groups[size_t(ResultGroup::Failed)].files = 1;
         task.failures << stuck(QStringLiteral("C:/Фото/Маки/звіт.pdf"), platform::SystemErrorCause::InUse);
         const TransferTexts::Status status = TransferTexts::status({task}, task.id);
-        QCOMPARE(status.line.text(), QStringLiteral("Не видалено: «звіт.pdf» відкритий в іншій програмі"));
+        // The name once: the reason does not say it again (task 033).
+        QCOMPARE(status.line.text(), QStringLiteral("Не видалено «звіт.pdf» з «Маки» у Кошик · зайнято іншою програмою"));
+        QCOMPARE(status.line.head, QStringLiteral("Не видалено «звіт.pdf» з «Маки» у Кошик"));
         QVERIFY(status.retry && !status.details);
         QCOMPARE(TransferTexts::row(task).kind, QStringLiteral("Не видалено"));
         // The file in the way inside a folder is the one named.
+        task.items.first().source = QStringLiteral("C:/Фото/Маки/Робота");
         task.failures.first().item.source = QStringLiteral("C:/Фото/Маки/Робота");
         task.failures.first().stuck = QStringLiteral("C:/Фото/Маки/Робота/договір.docx");
         QCOMPARE(TransferTexts::result(task),
-                 QStringLiteral("Не видалено: «договір.docx» відкритий в іншій програмі"));
-        // Some went, some did not.
+                 QStringLiteral("Не видалено «Робота» з «Маки» у Кошик · «договір.docx» відкритий в іншій програмі"));
+        // Some went, some did not: still "Не видалено", with how many.
         task.items << task.items.first();
         task.groups[size_t(ResultGroup::Done)].files = 4;
         task.totalObjects = 5;
         QCOMPARE(TransferTexts::result(task),
-                 QStringLiteral("Видалено в Кошик: 4 файли · Не видалено: «договір.docx» відкритий в іншій програмі"));
+                 QStringLiteral("Не видалено з «Маки» у Кошик · 4 з 5 · «договір.docx» відкритий в іншій програмі"));
         task.failures << stuck(QStringLiteral("C:/Фото/Маки/b"), platform::SystemErrorCause::NoAccess);
-        QCOMPARE(TransferTexts::result(task),
-                 QStringLiteral("Видалено в Кошик: 4 файли · Не видалено: 1: зайнято іншою програмою, 1: немає доступу"));
+        QCOMPARE(TransferTexts::result(task), QStringLiteral("Не видалено з «Маки» у Кошик · 4 з 5 · 2 причини"));
+        QVERIFY(TransferTexts::hasDetails(task));
         for (const TransferErrorKind kind :
              {TransferErrorKind::CannotTrash, TransferErrorKind::CannotDelete, TransferErrorKind::NoTrash}) {
             QVERIFY(!TransferTexts::error(kind).isEmpty());
@@ -1334,7 +1459,7 @@ private slots:
         QCOMPARE(TransferTexts::notMoved(FileActionTexts::alreadyInFolder()),
                  QStringLiteral("Не переміщено: файли вже в цій папці"));
         QCOMPARE(FileActionTexts::renamed(QStringLiteral("a%2"), QStringLiteral("b")),
-                 QStringLiteral("Перейменовано: «a%2» → «b»"));
+                 QStringLiteral("Перейменовано «a%2» на «b»")); // never an arrow (task 033)
         FileActionResult refused;
         refused.cause = platform::SystemErrorCause::NoAccess;
         const QString windows = QStringLiteral("C:/Windows");
@@ -1481,16 +1606,19 @@ private slots:
         QCOMPARE(TransferTexts::result(undone(move, 12, true)), QStringLiteral("Повторено: перемістити 12 файлів"));
         TransferTaskInfo task = undone(move, 11);
         task.failures << failed(QStringLiteral("D:/Архів/звіт.pdf"), TransferErrorKind::ChangedSince);
-        QCOMPARE(TransferTexts::result(task), QStringLiteral("Скасовано 11 з 12 · «звіт.pdf» після цього змінено"));
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Не скасовано: перемістити 12 файлів · 11 з 12 · «звіт.pdf» після цього змінено"));
+        QCOMPARE(TransferTexts::resultLine(task).head, QStringLiteral("Не скасовано: перемістити 12 файлів"));
         QVERIFY(!task.canRetry());
         TransferTaskInfo folder = undone(stepOf(ActionKind::NewFolder, 1, QStringLiteral("Фото")), 0);
         folder.failures << failed(QStringLiteral("D:/Архів/Фото"), TransferErrorKind::FolderNotEmpty);
-        QCOMPARE(TransferTexts::result(folder), QStringLiteral("Не скасовано: у папці «Фото» вже є файли"));
+        QCOMPARE(TransferTexts::result(folder), QStringLiteral("Не скасовано: створити папку «Фото» · у папці вже є файли"));
         TransferTaskInfo cancelled = undone(move, 5);
         cancelled.state = TransferState::Cancelled;
         cancelled.groups[size_t(ResultGroup::Failed)].files = 0;
         cancelled.groups[size_t(ResultGroup::Cancelled)].files = 7;
-        QVERIFY(TransferTexts::result(cancelled).startsWith(QStringLiteral("Скасовано 5 з 12 · ")));
+        QCOMPARE(TransferTexts::result(cancelled), QStringLiteral("Перервано скасування: перемістити 12 файлів · виконано 5 з 12"));
+        QVERIFY(TransferTexts::resultLine(cancelled).head.isEmpty()); // the user's own cancel has no colour
         // Every reason has words, with the name and without it.
         using enum TransferErrorKind;
         for (const TransferErrorKind kind : {ChangedSince, PlaceTaken, PlaceMissing, DiskGone, NotInTrash,

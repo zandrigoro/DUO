@@ -85,7 +85,7 @@ QString FileActionTexts::newItemName(FileAction action)
 
 QString FileActionTexts::renamed(const QString &from, const QString &to)
 {
-    return tr("Renamed: “%1” → “%2”").arg(from, to);
+    return tr("Renamed “%1” to “%2”").arg(from, to);
 }
 
 QString FileActionTexts::notRenamed(const QString &reason)

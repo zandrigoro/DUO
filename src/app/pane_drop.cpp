@@ -178,7 +178,7 @@ QPixmap dragPicture(bool isFolder, qsizetype count, const QWidget &widget)
     constexpr int kBadgeHeight = 20;
     QFont font = widget.font();
     font.setBold(true);
-    const QString number = count > 1 ? QLocale::system().toString(count) : QString();
+    const QString number = count > 1 ? QLocale().toString(count) : QString();
     const int badgeWidth =
         number.isEmpty() ? 0 : std::max(kBadgeHeight, QFontMetrics(font).horizontalAdvance(number) + 12);
     const QSize size(std::max(kIcon + badgeWidth / 2, badgeWidth), kIcon + (number.isEmpty() ? 0 : kBadgeHeight / 4));
