@@ -20,3 +20,10 @@ touches the same place.
   "ShellNew" of the Explorer "New" menu, e.g. .docx/.xlsx; Linux XDG Templates folder), the file is made from it so
   it opens without a "damaged file" error; otherwise empty. Template lookup goes behind the Platform layer. Taken
   name → "(2)" as now; Esc creates nothing; one Ctrl+Z step removes it (as in 027).
+- **Drop from Chrome's download list fails** (author, 2026-12-11, screenshots): dragging a file from chrome://downloads
+  into a pane gives "Не вдалося скопіювати «dry-chopped-…876.avif» з «Нова папка» у «.tmpqCrfRE»: змінився під час
+  копіювання"; the file is not copied. It happens only for files the author had edited after the download; untouched
+  downloads copy fine. Nothing writes the file during the drop, so DUO must copy it. Likely cause: Chrome's drag
+  carries the size/date of its download record (file descriptor), DUO takes them as the source's expected state, and the
+  real file differs. Find the cause; compare "changed while copying" only against what DUO itself read from the disk
+  when the copy started, never against data from the drag. Explorer copies the same drag (author checked).
