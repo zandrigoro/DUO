@@ -1,6 +1,6 @@
 # 033: Polish batch 1 (small fixes collected in docs/POLISH.md) and human status texts
 
-Status: open
+Status: done (PR #108, accepted 2026-12-11)
 Roadmap item: polish of C6/C7 (author's rule: small fixes go as one batch).
 Depends on: 032 (PR #105).
 Branch: `task/033-polish-batch-1`, new pull request.
