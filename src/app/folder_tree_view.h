@@ -3,6 +3,8 @@
 #include <QPersistentModelIndex>
 #include <QTreeView>
 
+#include <functional>
+
 #include <vector>
 
 #include "duo/core/tree/pane_tree.h"
@@ -31,11 +33,22 @@ public:
     // The width that shows every shown name whole (frame and scroll bar included).
     int contentWidth() const { return m_contentWidth; }
 
+    // The mouse drags the folder of this node out of the tree (task 032). Returns when the drag is
+    // over. The drag starts only after the system's drag distance, from the name of a node.
+    std::function<void(const QModelIndex &index)> onDrag;
+    // The node files dragged over the tree would be dropped into, highlighted; empty: none.
+    void setDropPath(const QString &path);
+    QString dropPath() const { return m_dropPath; }
+
 signals:
     void contentWidthChanged();
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override;
@@ -64,6 +77,12 @@ private:
     int m_contentWidth = 0;
     bool m_syncing = false;
     bool m_revealAfterMeasure = false;
+    // The node the left button went down on (until it goes up or a drag starts), and whether a
+    // drag started since the press: its release must not open the folder.
+    QPersistentModelIndex m_pressed;
+    QPoint m_pressPosition;
+    bool m_dragged = false;
+    QString m_dropPath;
 };
 
 } // namespace duo::app

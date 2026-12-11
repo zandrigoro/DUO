@@ -159,6 +159,8 @@ private:
     void followSlowClick(QObject *watched, QEvent *event);
     // The mouse drags the selected items out of the list, seized at `row` (task 031).
     void startDrag(int row);
+    // The mouse drags the folder of a tree node out of the tree (task 032).
+    void startTreeDrag(const QModelIndex &index);
     void refreshTree();
     void refreshNavigation();
     void refreshNotice();

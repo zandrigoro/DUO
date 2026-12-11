@@ -16,6 +16,8 @@ qt_add_executable(duo
     delete_question.cpp
     drop_hint.h
     drop_hint.cpp
+    drop_target.h
+    drop_target.cpp
     file_action_texts.h
     file_action_texts.cpp
     font_warmup.h

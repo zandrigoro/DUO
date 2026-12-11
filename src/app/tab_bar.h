@@ -49,6 +49,11 @@ public:
     void setScrollOffset(int offset);
     // Scrolls so that tab `index` is fully shown.
     void ensureVisible(int index);
+    // The tab at `position` (this widget's coordinates), or -1.
+    int tabAt(const QPoint &position) const { return hitAt(position).index; }
+    // The tab files dragged over the row would be dropped into, highlighted; -1: none (task 032).
+    void setDropTab(int index);
+    int dropTab() const { return m_dropTab; }
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -97,6 +102,7 @@ private:
     int m_scroll = 0;
     Hit m_hover;
     Hit m_pressed;
+    int m_dropTab = -1;
 };
 
 } // namespace duo::app

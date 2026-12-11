@@ -1,11 +1,15 @@
-// Task 031: files dragged in the real window, both views, without a screen (Qt's "offscreen" platform,
-// where a drag ends at once: the events of a drag over the lists are sent by the test).
+// Tasks 031 and 032: files dragged in the real window, both views, without a screen (Qt's "offscreen"
+// platform, where a drag ends at once: the events of a drag over the window are sent by the test).
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QDir>
 #include <QDrag>
 #include <QDropEvent>
+#include <QElapsedTimer>
+#include <QLabel>
+#include <QScrollBar>
+#include <QToolButton>
 #include <QFile>
 #include <QPixmap>
 #include <QSignalSpy>
@@ -13,10 +17,21 @@
 #include <QTest>
 #include <QUrl>
 
+#include <initializer_list>
 #include <memory>
 #include <optional>
 
+#include "address_field.h"
 #include "drop_hint.h"
+#include "drop_target.h"
+#include "folder_tree_view.h"
+#include "segment_bar.h"
+#include "tab_bar.h"
+#include "navigation_button.h"
+#include "refresh_button.h"
+#include "status_message.h"
+#include "tree_button.h"
+#include "view_mode_button.h"
 #include "duo/core/actions/file_actions.h"
 #include "duo/core/actions/file_clipboard.h"
 #include "duo/core/actions/file_drag.h"
@@ -25,6 +40,8 @@
 #include "duo/core/history/history_store.h"
 #include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/model/target.h"
+#include "duo/core/tree/folder_tree_roots.h"
 #include "duo/core/transfers/transfer_queue.h"
 #include "duo/core/tree/pane_tree.h"
 #include "file_action_texts.h"
@@ -46,7 +63,8 @@ constexpr int kWaitMs = 20000;
 const Qt::KeyboardModifier kCopyKey = duo::tests::isMacOS() ? Qt::AltModifier : Qt::ControlModifier;
 const Qt::KeyboardModifier kMoveKey = duo::tests::isMacOS() ? Qt::ControlModifier : Qt::ShiftModifier;
 
-Workspace workspaceWith(const QString &left, const QString &right, ViewMode mode)
+// The right pane gets a second tab that shows no folder when `noFolderTab`.
+Workspace workspaceWith(const QString &left, const QString &right, ViewMode mode, bool noFolderTab = false)
 {
     const auto pane = [mode](const QString &path) {
         Tab tab(FolderTarget{path});
@@ -62,6 +80,8 @@ Workspace workspaceWith(const QString &left, const QString &right, ViewMode mode
     Workspace workspace;
     workspace.left = pane(left);
     workspace.right = pane(right);
+    if (noFolderTab)
+        workspace.right.tabSets.front().tabs.push_back(Tab(SearchTarget{}));
     return workspace;
 }
 
@@ -82,17 +102,17 @@ public:
 };
 
 // DUO as main() puts it together: "left" (folders "inner", "usb", files 1 to 4) and "right" (folder
-// "photos", file 9.txt).
+// "photos", file 9.txt). The folder tree has one root: the folder of both (task 032).
 struct Duo
 {
-    explicit Duo(ViewMode mode)
+    explicit Duo(ViewMode mode, bool noFolderTab = false)
         : root(make(dir))
-        , state(workspaceWith(root + QStringLiteral("/left"), root + QStringLiteral("/right"), mode))
+        , state(workspaceWith(root + QStringLiteral("/left"), root + QStringLiteral("/right"), mode, noFolderTab))
         , registry(FolderSourceRegistry::withBuiltInProviders())
         , leftList(state, PaneSide::Left, settings, registry)
         , rightList(state, PaneSide::Right, settings, registry)
-        , leftTree(state, PaneSide::Left, settings, registry)
-        , rightTree(state, PaneSide::Right, settings, registry)
+        , leftTree(state, PaneSide::Left, settings, registry, roots(root))
+        , rightTree(state, PaneSide::Right, settings, registry, roots(root))
         , history(journal, dir.filePath(QStringLiteral("history.json")), false)
         , window(state, settings, leftList, rightList, leftTree, rightTree, history, queue, actions, clipboard,
                  opener, drag)
@@ -113,6 +133,65 @@ struct Duo
                 qWarning("cannot write %s", name);
         }
         return root;
+    }
+
+    static PaneTree::RootsFunction roots(const QString &root)
+    {
+        return [root] { return QList<TreeRoot>{TreeRoot{TreeRootKind::Volume, root, QStringLiteral("T")}}; };
+    }
+    QString path(const char *name) const { return root + QLatin1Char('/') + QLatin1String(name); }
+    // `count` folders in the folder `name` (made with it).
+    void makeFolders(const char *name, int count) const
+    {
+        for (int i = 0; i < count; ++i)
+            QDir(path(name)).mkpath(QStringLiteral("f%1").arg(i, 3, 10, QLatin1Char('0')));
+    }
+
+    // A drag over any widget of the window, as Qt sends it.
+    bool enterOn(QWidget *widget, const QPoint &point)
+    {
+        QDragEnterEvent event(QPointF(point), kOffered, data.get(), Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(widget, &event);
+        return event.isAccepted();
+    }
+    Qt::DropAction moveOn(QWidget *widget, const QPoint &point, Qt::KeyboardModifiers keys = {})
+    {
+        QDragMoveEvent event(QPointF(point), kOffered, data.get(), Qt::LeftButton, keys);
+        QCoreApplication::sendEvent(widget, &event);
+        return event.isAccepted() ? event.dropAction() : Qt::IgnoreAction;
+    }
+    void leaveOn(QWidget *widget)
+    {
+        QDragLeaveEvent event;
+        QCoreApplication::sendEvent(widget, &event);
+    }
+    Qt::DropAction dropOn(QWidget *widget, const QPoint &point, Qt::KeyboardModifiers keys = {})
+    {
+        QDropEvent event(QPointF(point), kOffered, data.get(), Qt::NoButton, keys);
+        QCoreApplication::sendEvent(widget, &event);
+        return event.isAccepted() ? event.dropAction() : Qt::IgnoreAction;
+    }
+
+    // The folder tree of a pane, shown, with the node of `path` in it.
+    FolderTreeView *showTree(PaneSide side, const QString &path)
+    {
+        PaneTree &tree = side == PaneSide::Left ? leftTree : rightTree;
+        tree.setVisible(true);
+        tree.model()->expandPath(QFileInfo(path).path());
+        FolderTreeView *view = window.pane(side)->treeView();
+        if (!QTest::qWaitFor([&] { return tree.model()->indexForPath(path).isValid() && view->isVisible(); },
+                             kWaitMs))
+            return nullptr;
+        QCoreApplication::processEvents();
+        return view;
+    }
+    QModelIndex node(PaneSide side, const QString &path)
+    {
+        return (side == PaneSide::Left ? leftTree : rightTree).model()->indexForPath(path);
+    }
+    QPoint nodeAt(PaneSide side, const QString &path)
+    {
+        return window.pane(side)->treeView()->visualRect(node(side, path)).center();
     }
 
     bool ready()
@@ -432,6 +511,327 @@ private slots:
         QCOMPARE(d.hint(), QString());
         QVERIFY(d.view(R)->viewport()->grab().toImage() != marked); // the highlight was seen
         QCOMPARE(d.drag.effectAt(d.root + QStringLiteral("/right"), {}), DropEffect::None);
+        QVERIFY(d.queue.tasks().isEmpty());
+        QVERIFY(d.has("left/1.txt"));
+    }
+
+    // --- Task 032: tabs, the folder tree, the address segments, scrolling near the edges
+
+    // Held over a tab, it becomes the active one after about a second, not before; then a drop into
+    // a folder of its list. A drop right on a tab puts the files into its folder.
+    void tabs()
+    {
+        Duo d(ViewMode::Table);
+        QVERIFY(d.ready());
+        QDir(d.path("right/photos")).mkpath(QStringLiteral("sub"));
+        PaneWidget *pane = d.window.pane(R);
+        QVERIFY(pane->navigator().openFolderInNewTab(d.path("right/photos"), false));
+        TabBar *tabs = pane->tabBar();
+        QTRY_COMPARE_WITH_TIMEOUT(tabs->count(), 2, kWaitMs);
+        QCoreApplication::processEvents();
+        QCOMPARE(d.state.activeTabIndex(R), 0);
+
+        d.take({"left/1.txt"});
+        const QPoint second = tabs->tabRect(1).center();
+        QVERIFY(d.enterOn(tabs, second));
+        QElapsedTimer held;
+        held.start();
+        QCOMPARE(d.moveOn(tabs, second), Qt::MoveAction);
+        QCOMPARE(tabs->dropTab(), 1);
+        QCOMPARE(d.hint(), FileActionTexts::dropHint(DropEffect::Move, QStringLiteral("photos")));
+        QTest::qWait(DropTarget::kSpringMs / 2);
+        QCOMPARE(d.moveOn(tabs, second + QPoint(3, 0)), Qt::MoveAction); // a small move: the same tab
+        QCOMPARE(d.state.activeTabIndex(R), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(d.state.activeTabIndex(R), 1, kWaitMs);
+        QVERIFY(held.elapsed() >= DropTarget::kSpringMs - 50);
+        d.leaveOn(tabs);
+        QCOMPARE(tabs->dropTab(), -1);
+        QCOMPARE(d.hint(), QString());
+
+        // Its list shows "photos" now: into "sub".
+        QTRY_COMPARE_WITH_TIMEOUT(d.rightList.folderPath(), d.path("right/photos"), kWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(d.row(R, "sub") >= 0, kWaitMs);
+        QVERIFY(d.enter(R));
+        QCOMPARE(d.move(R, "sub"), Qt::MoveAction);
+        QCOMPARE(d.drop(R, "sub"), Qt::TargetMoveAction);
+        QTRY_VERIFY_WITH_TIMEOUT(d.finished() && d.has("right/photos/sub/1.txt"), kWaitMs);
+        QVERIFY(!d.has("left/1.txt"));
+
+        // Right on the first tab, without waiting: into its folder; it does not become active.
+        d.take({"left/2.txt"});
+        const QPoint first = tabs->tabRect(0).center();
+        QVERIFY(d.enterOn(tabs, first));
+        QCOMPARE(d.moveOn(tabs, first, kCopyKey), Qt::CopyAction);
+        QCOMPARE(tabs->dropTab(), 0);
+        QCOMPARE(d.dropOn(tabs, first, kCopyKey), Qt::CopyAction);
+        QCOMPARE(tabs->dropTab(), -1);
+        QTRY_VERIFY_WITH_TIMEOUT(d.finished() && d.has("right/2.txt"), kWaitMs);
+        QVERIFY(d.has("left/2.txt"));
+        QTest::qWait(DropTarget::kSpringMs + 200);
+        QCOMPARE(d.state.activeTabIndex(R), 1);
+    }
+
+    // A node is highlighted, a closed one opens after about a second, a drop goes into its folder.
+    void ontoTree()
+    {
+        Duo d(ViewMode::Table);
+        QVERIFY(d.ready());
+        const QString right = d.path("right");
+        FolderTreeView *tree = d.showTree(R, right);
+        QVERIFY(tree);
+        QVERIFY(!d.rightTree.model()->isExpanded(d.node(R, right)));
+
+        d.take({"left/1.txt"});
+        QVERIFY(d.enterOn(tree->viewport(), d.nodeAt(R, right)));
+        QCOMPARE(d.moveOn(tree->viewport(), d.nodeAt(R, right)), Qt::MoveAction);
+        QCOMPARE(tree->dropPath(), right);
+        QCOMPARE(d.hint(), FileActionTexts::dropHint(DropEffect::Move, QStringLiteral("right")));
+        // The folder the files are in refuses a move: no highlight, no hint.
+        QCOMPARE(d.moveOn(tree->viewport(), d.nodeAt(R, d.path("left"))), Qt::IgnoreAction);
+        QCOMPARE(tree->dropPath(), QString());
+        QCOMPARE(d.hint(), QString());
+        QCOMPARE(d.moveOn(tree->viewport(), d.nodeAt(R, d.path("left")), kCopyKey), Qt::CopyAction);
+
+        // Held over "right": it opens after the time, not before.
+        QCOMPARE(d.moveOn(tree->viewport(), d.nodeAt(R, right)), Qt::MoveAction);
+        QTest::qWait(DropTarget::kSpringMs / 2);
+        QVERIFY(!d.rightTree.model()->isExpanded(d.node(R, right)));
+        QTRY_VERIFY_WITH_TIMEOUT(d.rightTree.model()->isExpanded(d.node(R, right)), kWaitMs);
+        const QString photos = d.path("right/photos");
+        QTRY_VERIFY_WITH_TIMEOUT(d.node(R, photos).isValid(), kWaitMs);
+        QCoreApplication::processEvents();
+
+        // Empty space below the nodes: nothing.
+        QCOMPARE(d.moveOn(tree->viewport(), QPoint(5, tree->viewport()->height() - 3)), Qt::IgnoreAction);
+        QCOMPARE(d.moveOn(tree->viewport(), d.nodeAt(R, photos)), Qt::MoveAction);
+        QCOMPARE(tree->dropPath(), photos);
+        QCOMPARE(d.dropOn(tree->viewport(), d.nodeAt(R, photos)), Qt::TargetMoveAction);
+        QCOMPARE(tree->dropPath(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(d.finished() && d.has("right/photos/1.txt"), kWaitMs);
+        QVERIFY(!d.has("left/1.txt"));
+        // The shown folder did not change.
+        QCOMPARE(d.rightList.folderPath(), right);
+    }
+
+    // A folder dragged out of the tree; a click still opens, the arrow still opens and closes.
+    void outOfTree()
+    {
+        Duo d(ViewMode::Table);
+        QVERIFY(d.ready());
+        const QString inner = d.path("left/inner");
+        FolderTreeView *tree = d.showTree(L, inner);
+        QVERIFY(tree);
+        QWidget *viewport = tree->viewport();
+        PaneWidget *pane = d.window.pane(L);
+        const int far = QApplication::startDragDistance();
+        const auto press = [&](QEvent::Type type, const QPoint &point) {
+            const bool down = type != QEvent::MouseButtonRelease;
+            QMouseEvent event(type, point, viewport->mapToGlobal(point),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            event.setTimestamp(d.time += 1000);
+            QCoreApplication::sendEvent(viewport, &event);
+        };
+
+        // The root of the tree (a disk) is not dragged.
+        const QPoint top = d.nodeAt(L, d.root);
+        press(QEvent::MouseButtonPress, top);
+        press(QEvent::MouseMove, top + QPoint(0, far + 2));
+        press(QEvent::MouseButtonRelease, top + QPoint(0, far + 2));
+        QVERIFY(!pane->findChild<QDrag *>());
+
+        // A small shake is a click: the folder opens.
+        const QPoint at = d.nodeAt(L, inner);
+        press(QEvent::MouseButtonPress, at);
+        press(QEvent::MouseMove, at + QPoint(far - 1, 0));
+        press(QEvent::MouseButtonRelease, at + QPoint(far - 1, 0));
+        QTRY_COMPARE_WITH_TIMEOUT(d.leftList.folderPath(), inner, kWaitMs);
+        d.window.pane(L)->navigator().openFolder(d.path("left"));
+        QTRY_COMPARE_WITH_TIMEOUT(d.leftList.folderPath(), d.path("left"), kWaitMs);
+        QTest::qWait(QApplication::doubleClickInterval() + 100);
+        QCoreApplication::processEvents();
+
+        // A drag: the folder in the data; its release opens nothing.
+        const QPoint from = d.nodeAt(L, inner);
+        press(QEvent::MouseButtonPress, from);
+        press(QEvent::MouseMove, from + QPoint(far, 0));
+        const auto *drag = pane->findChild<QDrag *>();
+        QVERIFY(drag);
+        QCOMPARE(drag->mimeData()->urls(), QList<QUrl>{QUrl::fromLocalFile(inner)});
+        QVERIFY(!drag->mimeData()->formats().join(QLatin1Char(' ')).contains(QLatin1String("Preferred DropEffect")));
+        QCOMPARE(drag->supportedActions(), Duo::kOffered);
+        press(QEvent::MouseMove, from + QPoint(far + 30, 0));
+        press(QEvent::MouseButtonRelease, from + QPoint(far + 30, 0));
+        QTest::qWait(300);
+        QCOMPARE(d.leftList.folderPath(), d.path("left"));
+
+        // The arrow of "left" closes and opens the node.
+        const QModelIndex left = d.node(L, d.path("left"));
+        QVERIFY(d.leftTree.model()->isExpanded(left));
+        const QRect name = tree->visualRect(left);
+        const QPoint arrow(name.left() - tree->indentation() / 2, name.center().y());
+        press(QEvent::MouseButtonPress, arrow);
+        press(QEvent::MouseButtonRelease, arrow);
+        QTRY_VERIFY_WITH_TIMEOUT(!d.leftTree.model()->isExpanded(d.node(L, d.path("left"))), kWaitMs);
+        press(QEvent::MouseButtonPress, arrow);
+        press(QEvent::MouseButtonRelease, arrow);
+        QTRY_VERIFY_WITH_TIMEOUT(d.leftTree.model()->isExpanded(d.node(L, d.path("left"))), kWaitMs);
+        QCOMPARE(d.leftList.folderPath(), d.path("left"));
+    }
+
+    // A segment of the address: highlighted, a drop goes into its folder, its drop-down stays closed.
+    void ontoSegment()
+    {
+        Duo d(ViewMode::Table);
+        QVERIFY(d.ready());
+        PaneWidget *pane = d.window.pane(R);
+        SegmentBar *segments = pane->addressField()->segmentBar();
+        QVERIFY(segments->isVisible());
+        const int parent = segments->count() - 2; // the folder of "left" and "right"
+        QVERIFY(parent >= segments->hiddenCount());
+        const QPoint name = segments->nameRect(parent).center();
+        const QPoint arrow = segments->arrowRect(parent).center();
+
+        d.take({"left/1.txt"});
+        QVERIFY(d.enterOn(segments, name));
+        QCOMPARE(d.moveOn(segments, name), Qt::MoveAction);
+        QCOMPARE(segments->dropSegment(), parent);
+        QCOMPARE(d.hint(), FileActionTexts::dropHint(DropEffect::Move, QFileInfo(d.root).fileName()));
+        QCOMPARE(d.moveOn(segments, arrow), Qt::MoveAction); // its arrow is a part of it
+        // The empty part of the bar (when the path leaves one) and «: nothing.
+        QList<QPoint> nothing{QPoint(segments->width() - 3, segments->height() / 2)};
+        if (!segments->overflowRect().isEmpty())
+            nothing << segments->overflowRect().center();
+        for (const QPoint &point : std::as_const(nothing)) {
+            if (segments->segmentAt(point) >= 0)
+                continue;
+            QCOMPARE(d.moveOn(segments, point), Qt::IgnoreAction);
+            QCOMPARE(segments->dropSegment(), -1);
+        }
+        QCOMPARE(d.moveOn(segments, name), Qt::MoveAction);
+        QTest::qWait(DropTarget::kSpringMs + 200);
+        QVERIFY(!pane->folderPopup());
+        QCOMPARE(segments->openArrow(), -1);
+        QCOMPARE(d.dropOn(segments, name), Qt::TargetMoveAction);
+        QCOMPARE(segments->dropSegment(), -1);
+        QTRY_VERIFY_WITH_TIMEOUT(d.finished() && d.has("1.txt"), kWaitMs);
+        QVERIFY(!d.has("left/1.txt"));
+        QCOMPARE(d.rightList.folderPath(), d.path("right"));
+    }
+
+    // Near the upper and lower edges the list and the tree scroll by themselves.
+    void scrollSpeed()
+    {
+        constexpr int kHeight = 400;
+        QCOMPARE(DropTarget::scrollStepsAt(kHeight / 2, kHeight), 0);
+        QCOMPARE(DropTarget::scrollStepsAt(DropTarget::kScrollEdge, kHeight), 0);
+        QCOMPARE(DropTarget::scrollStepsAt(kHeight - DropTarget::kScrollEdge - 1, kHeight), 0);
+        QCOMPARE(DropTarget::scrollStepsAt(DropTarget::kScrollEdge - 1, kHeight), -1);
+        QCOMPARE(DropTarget::scrollStepsAt(0, kHeight), -4);
+        QCOMPARE(DropTarget::scrollStepsAt(kHeight - DropTarget::kScrollEdge, kHeight), 1);
+        QCOMPARE(DropTarget::scrollStepsAt(kHeight - 1, kHeight), 4);
+        QCOMPARE(DropTarget::scrollStepsAt(kHeight + 20, kHeight), 4);
+        int before = 0;
+        for (int y = kHeight - DropTarget::kScrollEdge; y < kHeight; ++y) {
+            QVERIFY(DropTarget::scrollStepsAt(y, kHeight) >= before);
+            before = DropTarget::scrollStepsAt(y, kHeight);
+        }
+        // A low view keeps a middle that does not scroll.
+        QCOMPARE(DropTarget::scrollStepsAt(20, 40), 0);
+    }
+
+    void autoScroll_data() { bothViews(); }
+    void autoScroll()
+    {
+        SHOW(d);
+        d.makeFolders("right/many", 200);
+        d.window.pane(R)->openFolder(d.path("right/many"));
+        QTRY_COMPARE_WITH_TIMEOUT(d.rightList.model()->rowCount(), 200, kWaitMs);
+        QCoreApplication::processEvents();
+        QWidget *viewport = d.view(R)->viewport();
+        QScrollBar *bar = d.view(R)->verticalScrollBar();
+        QCOMPARE(bar->value(), 0);
+        QVERIFY(bar->maximum() > 0);
+
+        d.take({"left/1.txt"});
+        const QPoint bottom(viewport->width() / 2, viewport->height() - 2);
+        QVERIFY(d.enterOn(viewport, bottom));
+        QCOMPARE(d.moveOn(viewport, bottom), Qt::MoveAction);
+        QTRY_VERIFY_WITH_TIMEOUT(bar->value() > 0, kWaitMs);
+        // To the end; the folder highlighted is the one under the mouse there (or none, between tiles).
+        QTRY_COMPARE_WITH_TIMEOUT(bar->value(), bar->maximum(), kWaitMs);
+        QCOMPARE(d.dropRow(R), d.view(R)->indexAt(bottom).row());
+        QVERIFY(d.dropRow(R) < 0 || d.dropRow(R) > 100);
+        // In the middle it stops.
+        const QPoint middle(viewport->width() / 2, viewport->height() / 2);
+        d.moveOn(viewport, middle);
+        const int stopped = bar->value();
+        QTest::qWait(DropTarget::kScrollMs * 5);
+        QCOMPARE(bar->value(), stopped);
+        // Up at the upper edge.
+        d.moveOn(viewport, QPoint(viewport->width() / 2, 1));
+        QTRY_VERIFY_WITH_TIMEOUT(bar->value() < stopped, kWaitMs);
+        d.leaveOn(viewport);
+        const int left = bar->value();
+        QTest::qWait(DropTarget::kScrollMs * 5);
+        QCOMPARE(bar->value(), left);
+        QVERIFY(d.queue.tasks().isEmpty());
+
+        // The tree.
+        d.makeFolders("left/many", 200);
+        FolderTreeView *tree = d.showTree(L, d.path("left/many/f000"));
+        QVERIFY(tree);
+        QTRY_VERIFY_WITH_TIMEOUT(tree->verticalScrollBar()->maximum() > 0, kWaitMs);
+        QScrollBar *treeBar = tree->verticalScrollBar();
+        treeBar->setValue(0);
+        QWidget *treeViewport = tree->viewport();
+        const QPoint treeBottom(5, treeViewport->height() - 2);
+        QVERIFY(d.enterOn(treeViewport, treeBottom));
+        d.moveOn(treeViewport, treeBottom);
+        QTRY_VERIFY_WITH_TIMEOUT(treeBar->value() > 0, kWaitMs);
+        d.leaveOn(treeViewport);
+    }
+
+    // Where nothing can be dropped: the "no" cursor, nothing happens.
+    void refusedPlaces()
+    {
+        Duo d(ViewMode::Table, true);
+        QVERIFY(d.ready());
+        PaneWidget *pane = d.window.pane(R);
+        TabBar *tabs = pane->tabBar();
+        QCOMPARE(tabs->count(), 2);
+        d.take({"left/1.txt"});
+
+        // The tab that shows no folder: refused, and it does not open.
+        const QPoint noFolder = tabs->tabRect(1).center();
+        QVERIFY(d.enterOn(tabs, noFolder));
+        QCOMPARE(d.moveOn(tabs, noFolder), Qt::IgnoreAction);
+        QCOMPARE(tabs->dropTab(), -1);
+        QCOMPARE(d.hint(), QString());
+        // The empty part of the row.
+        QCOMPARE(d.moveOn(tabs, QPoint(tabs->width() - 3, tabs->height() / 2)), Qt::IgnoreAction);
+        QCOMPARE(d.moveOn(tabs, noFolder), Qt::IgnoreAction);
+        QTest::qWait(DropTarget::kSpringMs + 200);
+        QCOMPARE(d.state.activeTabIndex(R), 0);
+        QCOMPARE(d.dropOn(tabs, noFolder), Qt::IgnoreAction);
+
+        // The window's tool bar and status bar, the buttons and the status bar of the pane: Qt passes
+        // the drag up to the window, which takes none of files, so the "no" cursor shows.
+        QLabel *actionBar = nullptr; // the tool bar of the window, for now its placeholder text
+        for (QLabel *label : d.window.findChildren<QLabel *>()) {
+            if (label->text().startsWith(QLatin1String("Action bar")))
+                actionBar = label;
+        }
+        for (QWidget *place : std::initializer_list<QWidget *>{
+                 actionBar, d.window.statusMessage(), pane->statusLabel(), pane->viewModeButton(),
+                 pane->refreshButton(), pane->allTabsButton(), pane->historyButton(), pane->backButton(),
+                 pane->upButton(), pane->treeButton()}) {
+            QVERIFY(place);
+            const QPoint middle = place->rect().center();
+            QVERIFY2(!d.enterOn(place, middle), place->metaObject()->className());
+            QCOMPARE(d.moveOn(place, middle), Qt::IgnoreAction);
+            QCOMPARE(d.dropOn(place, middle), Qt::IgnoreAction);
+        }
         QVERIFY(d.queue.tasks().isEmpty());
         QVERIFY(d.has("left/1.txt"));
     }

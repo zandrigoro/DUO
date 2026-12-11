@@ -17,6 +17,8 @@ QString folderTitle(const QString &path);
 // The name a tab shows: its folder's name; a drive or file-system root as itself ("C:", "/").
 // Empty for a tab that shows no folder (the app shows its own text then).
 QString tabTitle(const Tab &tab);
+// The folder a tab shows, as Core keeps paths; empty for a tab that shows no folder.
+QString tabFolderPath(const Tab &tab);
 // The full path of a tab's folder with native separators (its tooltip); empty for no folder.
 QString tabDisplayPath(const Tab &tab);
 

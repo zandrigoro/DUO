@@ -1,26 +1,30 @@
 #pragma once
 
-#include <QMimeData>
-#include <QObject>
-#include <QPointer>
+#include <QString>
 
+#include "drop_target.h"
 #include "duo/core/actions/file_drag.h"
+#include "duo/core/layout/window_layout_state.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/navigation/pane_navigator.h"
+#include "duo/core/tree/pane_tree.h"
+#include "duo/core/platform/clipboard_files.h"
 
 class QAbstractItemView;
-class QDropEvent;
 class QPixmap;
 
 namespace duo::app {
 
-class DropHint;
 class FileListView;
+class FolderTreeView;
 class IconListView;
+class SegmentBar;
+class TabBar;
 
 // Files dragged over the list of a pane (task 031), from DUO or another program: over a folder they
 // would go into it (its row or tile is highlighted), anywhere else into the folder the pane shows. The
 // hint at the mouse says what a drop does. What is allowed is decided in Core (FileDrag).
-class PaneDrop : public QObject
+class PaneDrop : public DropTarget
 {
     Q_OBJECT
 
@@ -28,35 +32,82 @@ public:
     PaneDrop(core::PaneList &list, core::FileDrag &drag, FileListView &table, IconListView &icons,
              QObject *parent);
 
-signals:
-    // Files were dropped; the result is not Started when there was nothing to start.
-    void dropped(const core::PasteResult &result);
-
 protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
+    Spot spotAt(QWidget &surface, const QPoint &position) override;
+    void mark(const QVariant &key) override;
 
 private:
-    struct Place
-    {
-        QString folder;
-        int row = -1;      // of the folder, when it is one in the list
-        core::DropEffect effect = core::DropEffect::None;
-    };
-    Place placeFor(const QDropEvent &event);
-    void show(const QDropEvent &event, const Place &place);
-    void end();
     QAbstractItemView *view() const;
-    void setDropRow(int row);
 
     core::PaneList &m_list;
     core::FileDrag &m_drag;
     FileListView &m_table;
     IconListView &m_icons;
-    QPointer<DropHint> m_hint;
-    QPointer<const QMimeData> m_data; // of the drag over the list
+};
+
+// Files dragged over the tabs of a pane (task 032): a drop puts them into the tab's folder; held over
+// a tab that is not the active one, the tab becomes the active one.
+class TabDrop : public DropTarget
+{
+    Q_OBJECT
+
+public:
+    TabDrop(core::WindowLayoutState &state, core::PaneSide side, core::FileDrag &drag, TabBar &tabs,
+            QObject *parent);
+
+protected:
+    Spot spotAt(QWidget &surface, const QPoint &position) override;
+    void mark(const QVariant &key) override;
+    void spring(const QVariant &key) override;
+
+private:
+    core::WindowLayoutState &m_state;
+    core::PaneSide m_side;
+    TabBar &m_tabs;
+};
+
+// Files dragged over the folder tree of a pane (task 032): a drop puts them into the folder of the
+// node; held over a closed node, it opens.
+class TreeDrop : public DropTarget
+{
+    Q_OBJECT
+
+public:
+    TreeDrop(core::PaneTree &tree, core::FileDrag &drag, FolderTreeView &view, QObject *parent);
+
+protected:
+    Spot spotAt(QWidget &surface, const QPoint &position) override;
+    void mark(const QVariant &key) override;
+    void spring(const QVariant &key) override;
+
+private:
+    core::PaneTree &m_tree;
+    FolderTreeView &m_view;
+};
+
+// Files dragged over the address segments of a pane (task 032): a drop puts them into the folder of
+// the segment. Its drop-down does not open.
+class SegmentDrop : public DropTarget
+{
+    Q_OBJECT
+
+public:
+    SegmentDrop(core::PaneNavigator &navigator, core::FileDrag &drag, SegmentBar &segments, QObject *parent);
+
+protected:
+    Spot spotAt(QWidget &surface, const QPoint &position) override;
+    void mark(const QVariant &key) override;
+
+private:
+    core::PaneNavigator &m_navigator;
+    SegmentBar &m_segments;
 };
 
 // The picture at the mouse: the icon of the item it seized and, for several, their number.
 QPixmap dragPicture(bool isFolder, qsizetype count, const QWidget &widget);
+
+// Drags `files` out of `source` until the drag is over. The one who takes them moves them itself:
+// DUO deletes nothing after a drag.
+void dragFiles(QWidget &source, const core::platform::ClipboardFiles &files, bool seizedFolder);
 
 } // namespace duo::app
