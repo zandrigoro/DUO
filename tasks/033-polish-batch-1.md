@@ -6,7 +6,7 @@ Depends on: 032 (PR #105).
 Branch: `task/033-polish-batch-1`, new pull request.
 
 ## Goal
-Seven small fixes and human texts for the status bar, in one pull request. Each is short; test each one, but run only the probe scenes they touch
+Seven small fixes, human texts for the status bar and a test that keeps them, in one pull request. Each is short; test each one, but run only the probe scenes they touch
 (`docs/WORKFLOW.md`). When an item is done, remove it from `docs/POLISH.md` in the same pull request.
 
 ## Items
@@ -125,13 +125,21 @@ Seven small fixes and human texts for the status bar, in one pull request. Each 
    | 43 | рахую… | підрахунок файлів… (див. рядок 5) |
 
 
+9. **A test that guards the texts** (author, 2026-12-11: "control these status bar moments in the future"). Add
+   `tests/tst_texts` that reads `translations/duo_uk.ts` and fails, naming the context and the source text, on:
+   an arrow (→, ->, ⇒); a first-person verb from a list kept in the test (start with: відкриваю, рахую, копіюю,
+   переміщую, видаляю, не можу, не знаю); ASCII quotes "…" around a name instead of «…»; a double space; "·"
+   followed by anything other than a link word ("Подробиці", "Повторити дію", "Скасувати"); an unfinished or empty
+   translation. Rules and how they are kept: `docs/TEXTS.md`. Fix every line the test finds. If a rule gives false
+   alarms on a correct line, narrow the rule and say so in the report; do not add exceptions line by line.
+
 ## Acceptance criteria
 1. Each item: done with a test or a number (item 8: a test for each group of the table above, at least one line each, cancel + failure
    together included), or (items 5-7 only) the cause written and the item left in POLISH.md.
 2. Screenshots (English, dark) for items 1 and 3 in `docs/screenshots/033/`.
 3. CI green on Windows, Linux and macOS: 0 " error:", 0 "warning:", 0 "not ok", true reasons for "# SKIP". Windows job
    time before and after in the report. Wait for CI and read the logs before handing in the report.
-4. `reports/033.md`.
+4. `reports/033.md`, with the section "New and changed texts" (`docs/WORKFLOW.md`).
 
 ## Manual checks for the author
 1. Copy a folder where a file already exists: while the card waits, the status bar line is orange in its left part,

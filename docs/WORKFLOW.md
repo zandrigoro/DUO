@@ -31,6 +31,7 @@ Roadmap item: <id>
 ## What was done
 ## How it was verified      (commands run and their real results)
 ## Not done / not verified  (plainly)
+## New and changed texts  (only when user-visible texts changed: Ukrainian before / after / where; see docs/TEXTS.md)
 ## Deviations from the task and why
 ## Blocked / questions
 ## Notes for the next task
@@ -43,5 +44,6 @@ Roadmap item: <id>
 - Screenshots committed to the repository show DUO **in English and in the dark theme** (author, 2026-12-10: GitHub visitors read English). Add Ukrainian or light pictures only when the task checks Ukrainian texts or the light theme, and name them so (`…-uk`, `…-light`).
 - Probes and scripts that open real DUO windows on the author's computer put them on the laptop's own (built-in) screen, not on the second monitor (author, 2026-12-10). If a probe cannot tell which screen is built-in, add a way to choose the screen and say in the report which one was used.
 - Before handing in the report, wait for CI on all three systems and read the job logs (" error:", "warning:", "not ok", "# SKIP"). The Windows build (MSVC) does not show GCC/Clang warnings such as `-Wmissing-field-initializers`; they break the Linux and macOS builds. The report gives the CI result, not "see the pull request".
+- Every text the user reads follows `docs/TEXTS.md` (author, 2026-12-11). A task that adds or changes such texts lists them in the report section "New and changed texts"; the manager checks them before accepting.
 - A criterion that cannot be checked by a test or a command goes to "Manual checks for the author".
 - Decisions made by the author or the manager go to `docs/DECISIONS.md` with the date.
