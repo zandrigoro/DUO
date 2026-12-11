@@ -1216,7 +1216,7 @@ private:
             return;
         // A disk without a Trash is named while the card waits.
         const QString drive = place.contains(QStringLiteral("no-trash"))
-                                  ? QStringLiteral(" на ") + core::driveName(path("m2 no-trash/Мальви"))
+                                  ? QStringLiteral(" (диск %1)").arg(core::driveName(path("m2 no-trash/Мальви")))
                                   : QString();
         expectQuestion(name, QStringLiteral("Копіювання з «Маки» у «Мальви»%1: чекає на ваше рішення").arg(drive));
         shoot(name);
@@ -1226,7 +1226,7 @@ private:
     void mockupScenes()
     {
         mockupPhotos(QStringLiteral("maky"), QStringLiteral("m1"),
-                     "Скопійовано з «Маки» у «Мальви»: 50 файлів, 20 замінено, старі в Кошику");
+                     "Скопійовано з «Маки» у «Мальви»: 50 файлів, 20 замінено, старі переміщено в Кошик");
         mockupPhotos(QStringLiteral("usb"), QStringLiteral("m2 no-trash"),
                      "Скопійовано з «Маки» у «Мальви»: 50 файлів, 20 замінено, старі видалено назавжди");
         mockupBackup();

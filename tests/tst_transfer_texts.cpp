@@ -426,7 +426,7 @@ private slots:
         QCOMPARE(row.bytes, TransferTexts::size(0) + QStringLiteral(" з ") + TransferTexts::size(15 * kMB));
         QCOMPARE(row.percent, QStringLiteral("0%"));
         TEXT_IS(TransferTexts::row(photographer(TransferKind::Copy, false)).text,
-                 QStringLiteral("Копіювання з «Маки» у «Мальви» на E:: чекає на ваше рішення"));
+                 QStringLiteral("Копіювання з «Маки» у «Мальви» (диск E:): чекає на ваше рішення"));
 
         TransferTaskInfo running = newTask(TransferKind::Copy, QStringLiteral("C:/Відео/x"), QStringLiteral("D:/Архів"));
         running.folderCount = 4;
@@ -456,6 +456,8 @@ private slots:
         use("en");
         TEXT_IS(TransferTexts::row(photographer()).text,
                  QStringLiteral("Copying from “Маки” to “Мальви”: waiting for your decision"));
+        TEXT_IS(TransferTexts::row(photographer(TransferKind::Copy, false)).text,
+                QStringLiteral("Copying from “Маки” to “Мальви” (disk E:): waiting for your decision"));
         running.state = TransferState::Running;
         TEXT_IS(TransferTexts::row(running).text, QStringLiteral("Copying from “Відео” to “Архів”: 4 folders, 24 files"));
         running.state = TransferState::Queued;
@@ -531,7 +533,7 @@ private slots:
         QTest::newRow("separate") << copy << Groups{{G::Separate, 50}}
                                   << "Скопійовано з «Маки» у нову папку «9.12.2026 (2)»: 50 файлів" << false;
         QTest::newRow("replace") << copy << Groups{{G::Done, 30}, {G::ReplacedToTrash, 20}}
-                                 << "Скопійовано з «Маки» у «Мальви»: 50 файлів, 20 замінено, старі в Кошику" << true;
+                                 << "Скопійовано з «Маки» у «Мальви»: 50 файлів, 20 замінено, старі переміщено в Кошик" << true;
         QTest::newRow("replace, no Trash")
             << copy << Groups{{G::Done, 30}, {G::ReplacedDeleted, 20}}
             << "Скопійовано з «Маки» у «Мальви»: 50 файлів, 20 замінено, старі видалено назавжди" << true;
@@ -651,7 +653,17 @@ private slots:
         TEXT_IS(TransferTexts::result(task), QStringLiteral("Скопійовано ") + route);
         QVERIFY(!TransferTexts::hasDetails(task));
         task = one(TransferKind::Copy, ResultGroup::ReplacedToTrash);
-        TEXT_IS(TransferTexts::result(task), QStringLiteral("Скопійовано ") + route + QStringLiteral(": старий у Кошику"));
+        TEXT_IS(TransferTexts::result(task), QStringLiteral("Скопійовано ") + route + QStringLiteral(": старий переміщено в Кошик"));
+        use("en");
+        TEXT_IS(TransferTexts::result(task),
+                QStringLiteral("Copied “звіт.pdf” from “Завантаження” to “Documents”: the old one was moved to the Trash"));
+        TransferTaskInfo many = finished(TransferKind::Copy, {{ResultGroup::Done, 30}, {ResultGroup::ReplacedDeleted, 20}});
+        TEXT_IS(TransferTexts::result(many),
+                QStringLiteral("Copied from “Маки” to “Мальви”: 50 files, 20 replaced, the old ones were deleted for good"));
+        many = finished(TransferKind::Copy, {{ResultGroup::Done, 30}, {ResultGroup::ReplacedToTrash, 20}});
+        TEXT_IS(TransferTexts::result(many),
+                QStringLiteral("Copied from “Маки” to “Мальви”: 50 files, 20 replaced, the old ones were moved to the Trash"));
+        use("uk");
         QVERIFY(!TransferTexts::hasDetails(task)); // the line says it all
         task = one(TransferKind::Copy, ResultGroup::KeptExisting);
         TEXT_IS(TransferTexts::result(task), QStringLiteral("Не скопійовано ") + route + QStringLiteral(": ви його пропустили"));

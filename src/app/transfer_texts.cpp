@@ -190,7 +190,7 @@ QString TransferTexts::fromTo(const core::TransferTaskInfo &task)
     // A disk without a Trash is named while the card waits: replacing there is for good.
     const QString drive = core::driveName(task.targetFolder);
     if (task.question && !task.question->trash && !drive.isEmpty())
-        return tr("from “%1” to “%2” on %3", "%3: the disk, E:").arg(from, to, drive);
+        return tr("from “%1” to “%2” (disk %3)", "%3: the disk, E:").arg(from, to, drive);
     return tr("from “%1” to “%2”").arg(from, to);
 }
 
@@ -809,7 +809,7 @@ TransferTexts::Line TransferTexts::copyResult(const core::TransferTaskInfo &task
                                   : (copy ? tr("Copied %1") : tr("Moved %1")).arg(places),
                 false};
     const QString objects = objectCount(sumFolders(task), sumFiles(task));
-    const QString after = other.size() == 1 ? tr("%1, %2", "12 files, 2 replaced (the old ones are in the Trash)")
+    const QString after = other.size() == 1 ? tr("%1, %2", "12 files, 2 replaced, the old ones were moved to the Trash")
                                                   .arg(objects, other.first())
                                             : objects;
     return {(copy ? tr("Copied %1: %2", "%1: from “A” to “B”; %2: 4 folders, 24 files")
@@ -978,12 +978,12 @@ QString TransferTexts::reason(const core::TransferTaskInfo &task, ResultGroup gr
     case ResultGroup::ReplacedOlderToTrash:
     case ResultGroup::ReplacedOlderDeleted: {
         const bool trash = group == ResultGroup::ReplacedToTrash || group == ResultGroup::ReplacedOlderToTrash;
-        const QString old = trash ? (one ? tr("the old one is in the Trash") : tr("the old ones are in the Trash"))
-                                  : (one ? tr("the old one is deleted for good") : tr("the old ones are deleted for good"));
+        const QString old = trash ? (one ? tr("the old one was moved to the Trash") : tr("the old ones were moved to the Trash"))
+                                  : (one ? tr("the old one was deleted for good") : tr("the old ones were deleted for good"));
         if (isOne(task))
             return old;
-        return (alone ? tr("%1 replaced, %2", "20 replaced, the old ones are in the Trash")
-                      : tr("%1 replaced (%2)", "20 replaced (the old ones are in the Trash)"))
+        return (alone ? tr("%1 replaced, %2", "20 replaced, the old ones were moved to the Trash")
+                      : tr("%1 replaced (%2)", "20 replaced (the old ones were moved to the Trash)"))
             .arg(number, old);
     }
     case ResultGroup::Numbered:
