@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><title>DUO: пошук (макет)</title>
+<style>
+:root{--bg:#1f1f1f;--pane:#242424;--row:#2b2b2b;--line:#3a3a3a;--txt:#e6e6e6;--dim:#9a9a9a;--acc:#2f7fd6;--sel:#2c4a6e;--hit:#f0b429;--org:#e8913a}
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#151515;color:var(--txt);font:13px "Segoe UI",system-ui,sans-serif}
+h1{font-size:18px;font-weight:600;margin:0 0 4px}
+.lead{color:#b8b8b8;max-width:1100px;margin:0 0 12px;line-height:1.45}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bar button{background:#2d2d2d;color:var(--txt);border:1px solid #444;border-radius:4px;padding:5px 10px;cursor:pointer;font:inherit}
+.bar button.on{border-color:var(--acc);background:#1f3550}
+.bar .sp{width:16px}
+.win{width:1100px;max-width:100%;background:var(--bg);border:1px solid #444;border-radius:6px;overflow:hidden}
+.top{display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.top span{background:#2d2d2d;border:1px solid #3d3d3d;border-radius:3px;padding:3px 12px;color:#ddd}
+.pane{margin:8px;border:1px solid var(--acc);background:var(--pane);display:flex;flex-direction:column;height:520px}
+.tabs{display:flex;align-items:stretch;border-bottom:1px solid var(--line);height:30px}
+.tab{padding:6px 12px;color:#bbb;border-right:1px solid var(--line);white-space:nowrap;cursor:pointer;display:flex;gap:8px;align-items:center}
+.tab.on{background:var(--row);color:#fff;border-bottom:2px solid var(--acc)}
+.tab .x{color:#888}
+.nav{display:flex;gap:10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);color:#ccc}
+.nav .addr{flex:1;background:#1c1c1c;border:1px solid #3a3a3a;padding:3px 8px;border-radius:3px;color:#ddd}
+.ic{cursor:default;user-select:none}.ic.on{color:#fff;background:#1f3550;border-radius:3px;padding:0 3px}
+.srow{display:flex;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line)}
+.field{flex:0 1 330px;min-width:120px;display:flex;align-items:center;background:#1c1c1c;border:1px solid #4a4a4a;border-radius:3px;padding:0 6px}
+.field:focus-within{border-color:var(--acc)}
+.field input{flex:1;background:transparent;border:0;color:#fff;font:inherit;padding:4px 2px;outline:none;min-width:0}
+.field .clr{color:#888;cursor:pointer;padding:0 2px}
+.deep{color:#ddd;white-space:nowrap;cursor:pointer;user-select:none}.deep .k{color:var(--dim);font-size:12px}
+.sbtn{background:#2d2d2d;border:1px solid #444;color:#ddd;border-radius:3px;padding:3px 9px;cursor:pointer;white-space:nowrap}
+.sbtn:hover{border-color:#666}
+.allf{border:1px solid #555;border-radius:3px;padding:0 5px;cursor:pointer;line-height:1;font-size:11px;white-space:nowrap}.allf:hover{border-color:#999}
+.flist .chip{max-width:none}
+.flist{position:absolute;z-index:6;right:8px;top:2px;background:#2a2a2a;border:1px solid #555;border-radius:5px;padding:6px;box-shadow:0 6px 20px #0008;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.chips{display:flex;gap:6px;flex-wrap:nowrap;overflow:hidden;flex:1}
+.chip{max-width:190px;flex:0 0 auto;background:#1f3550;border:1px solid #2f5f99;border-radius:10px;padding:1px 4px 1px 9px;white-space:nowrap;display:flex;gap:6px;align-items:center}
+.chip .tx{overflow:hidden;text-overflow:ellipsis}.chip.more{cursor:pointer;padding:1px 9px;background:#2d2d2d;border-color:#555;color:#ddd}
+.chip b{font-weight:400;color:#9fc3ef}.chip .x{cursor:pointer;color:#9fc3ef;padding:0 4px}
+.list{flex:1;overflow:auto;position:relative}
+table{border-collapse:collapse;width:100%}
+th{position:sticky;top:0;background:var(--pane);text-align:left;font-weight:400;color:#bbb;padding:4px 8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap;user-select:none}
+th.r,td.r{text-align:right}
+td{padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px}
+tr.it:hover td{background:#2a2a2a}
+tr.it.sel td{background:var(--sel)}
+td.dim{color:var(--dim)}
+mark{background:transparent;color:var(--hit);text-decoration:underline}
+.f::before{content:"📁 ";}.d::before{content:"📄 ";}
+.empty{padding:30px;color:var(--dim);text-align:center;line-height:1.6}
+.pst{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:4px 8px;color:#ccc;height:28px;white-space:nowrap}
+.pst .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.pst .stop{color:#fff;cursor:pointer;border:1px solid #555;border-radius:3px;padding:0 6px}
+.spin{display:inline-block;width:9px;height:9px;border:2px solid #777;border-top-color:var(--acc);border-radius:50%;animation:s 0.8s linear infinite;vertical-align:-1px;margin-right:6px}
+@keyframes s{to{transform:rotate(360deg)}}
+.wst{border-top:1px solid var(--line);padding:5px 10px;color:#ccc;height:28px}
+.pop,.sub{position:absolute;z-index:5;background:#2a2a2a;border:1px solid #555;border-radius:5px;padding:4px 0;box-shadow:0 6px 20px #0008}
+.pop{width:250px}.sub{width:260px;padding:8px 12px}
+.mi{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 12px;cursor:default;white-space:nowrap}
+.mi:hover,.mi.on{background:#3a3a3a}
+.mi .lab{flex:0 0 auto}.mi .val{flex:1;text-align:right;color:#9fc3ef;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.mi .ar{color:#888}.mi .mx{color:#9fc3ef;padding:0 2px;cursor:pointer}.mi .mx:hover{color:#fff}.msep{border-top:1px solid #444;margin:4px 0}
+.mi.reset{color:#ccc}
+.sub label{display:block;padding:2px 0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub .cnt{color:var(--dim)}.sub .cap{color:#bbb;font-size:12px;margin:2px 0 4px}
+.sub .row{display:flex;gap:6px;align-items:center;margin:3px 0}.sub .row span{width:28px;color:#bbb}
+.sub select,.sub input[type=date]{background:#1c1c1c;border:1px solid #4a4a4a;color:#fff;font:inherit;padding:2px 4px;border-radius:3px;color-scheme:dark}
+.sub .row input.num{width:70px;flex:0 0 70px}.sub input[type=date]{flex:1}
+.sub .pre{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.sub .pre span{border:1px solid #555;border-radius:9px;padding:0 7px;font-size:12px;cursor:pointer;color:#ccc}.sub .pre span:hover{border-color:#999}
+.sub .lst{max-height:170px;overflow:auto;margin-top:4px}.sub .tools{font-size:12px;color:#9fc3ef;margin-top:4px}.sub .tools span{cursor:pointer;margin-right:10px}
+.sub .clrf{font-size:12px;color:#9fc3ef;cursor:pointer;margin-top:6px;display:inline-block}
+.sub input[type=text]{width:100%;box-sizing:border-box;background:#1c1c1c;border:1px solid #4a4a4a;color:#fff;font:inherit;padding:3px 6px;border-radius:3px;outline:none}
+.notes{max-width:1100px;margin-top:18px;line-height:1.5;color:#cfcfcf}
+.notes h2{font-size:15px;margin:16px 0 6px;color:#fff}
+.notes li{margin:3px 0}
+.q{background:#2a2414;border:1px solid #5a4a20;border-radius:5px;padding:8px 12px;margin:6px 0}
+</style></head><body>
+<h1 data-t="h1"></h1>
+<p class="lead" data-t="lead"></p>
+<div class="bar">
+ <span data-t="scenes"></span>
+ <button data-scene="1" data-t="s1"></button>
+ <button data-scene="2" data-t="s2"></button>
+ <button data-scene="3" data-t="s3"></button>
+ <button data-scene="4" data-t="s4"></button>
+ <button data-scene="5" data-t="s5"></button>
+ <span class="sp"></span>
+ <button id="lang">EN</button>
+</div>
+
+<div class="win">
+ <div class="top"><span data-t="menu"></span><span data-t="cmd"></span><span data-t="one"></span></div>
+ <div class="pane">
+  <div class="tabs" id="tabs"></div>
+  <div class="nav"><span class="ic">☷</span><span class="ic">←</span><span class="ic">→</span><span class="ic">↑</span><span class="addr" id="addr"></span><span class="ic">◷</span><span class="ic on" id="lens" title="Ctrl+F">🔍</span></div>
+  <div class="srow" id="srow">
+   <div class="field"><input id="q" autocomplete="off"><span class="clr" id="clr" title="Esc">✕</span></div>
+   <label class="deep" id="deepl" title="Ins"><input type="checkbox" id="deep"> <span id="deept"></span></label>
+   <span class="sbtn" id="fbtn"></span>
+   <div class="chips" id="chips"></div><span class="ic allf" id="allf">⌃⌄</span>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="pst"><span class="t" id="pst"></span><span id="pstr"></span></div>
+ </div>
+ <div class="wst" id="wst"></div>
+</div>
+
+<div class="notes" id="notes"></div>
+
+<script>
+const T={
+uk:{h1:"DUO: пошук (клікабельний макет)",
+lead:"Усе можна чіпати. Пишіть у полі пошуку: список фільтрується одразу. Позначка «у підпапках» (або Ins у полі) шукає те саме в усіх підпапках, у цій самій вкладці. Клік по заголовку колонки сортує, «Фільтри» звужують за будь-яким стовпцем, Esc очищає поле. Кнопки сцен угорі показують готові стани.",
+scenes:"Сцени:",s1:"1 Фільтр у папці",s2:"2 Пошук іде",s3:"3 Результат + фільтри",s4:"4 Нічого не знайдено",s5:"5 Багато фільтрів, вузьке вікно",allF:"Усі фільтри",
+menu:"Меню",cmd:"Пошук команд",one:"Одна панель",
+ph:"Фільтр за назвою",deep:"у підпапках",
+filters:"Фільтри ▾",filtersN:n=>`Фільтри (${n}) ▾`,any:"будь-який",anyM:"будь-які",
+s1m:"понад 1 МБ",s100m:"понад 100 МБ",s1g:"понад 1 ГБ",slt:"менше 100 кБ",d1:"сьогодні",d7:"за 7 днів",d30:"за 30 днів",dy:"давніше ніж рік тому",
+reset:"Скинути всі фільтри",z:"порожні (0 Б)",b1:"до 100 кБ",b2:"100 кБ – 1 МБ",b3:"1 – 100 МБ",b4:"100 МБ – 1 ГБ",b5:"понад 1 ГБ",t0:"сьогодні",t1:"вчора",t2:"2–7 днів тому",t3:"8–30 днів тому",t4:"1–12 місяців тому",t5:"понад рік тому",own:"Або свій діапазон:",without:"Не містить:",contains:"Містить (те саме, що в полі пошуку):",from:"від",to:"до",fromD:"з",toD:"по",findIn:"Знайти в списку",all:"усі",none_:"жодного",clr:"Очистити",lessThan:s=>`до ${s}`,moreThan:s=>`від ${s}`,sinceD:s=>`з ${s}`,untilD:s=>`по ${s}`,withoutV:s=>`без «${s}»`,
+c_name:"Ім'я",c_ext:"Розш.",c_size:"Розмір",c_mod:"Змінено",c_cre:"Створено",c_acc:"Доступ",c_attr:"Атрибути",c_folder:"Папка",
+a_h:"приховані",a_r:"лише для читання",a_s:"системні",hiddenCol:"(не видно)",
+name:"Ім'я",ext:"Розш.",sz:"Розмір",mod:"Змінено",folder:"Папка",
+folderTab:"Документи",searchTab:(q,f)=>`🔍 «${q}» у «${f}»`,
+objs:n=>`${n} ${pl(n,"об'єкт","об'єкти","об'єктів")}`,
+shown:(a,b)=>`Показано ${a} з ${b}`,
+running:(d,n)=>`Пошук: переглянуто ${num(d)} ${pl(d,"папку","папки","папок")}, знайдено ${num(n)}`,
+stop:"■ Зупинити",refresh:"↻",
+done:(n,d)=>`Знайдено ${num(n)} у ${num(d)} ${pl(d,"папці","папках","папках")}`,
+stopped:(n,d)=>`Пошук зупинено: знайдено ${num(n)}, переглянуто ${num(d)} ${pl(d,"папку","папки","папок")}`,
+none:q=>`Нічого не знайдено за «${q}» у «Документи» і підпапках.`,
+noneHint:"Перевірте написання або приберіть фільтри.",
+noneHere:q=>`У цій папці немає назв із «${q}». Позначте «у підпапках» (Ins), щоб шукати глибше.`,
+free:"вільно 212 ГБ з 476 ГБ",
+wst:"Видалено в Кошик з «Документи\\Звіти»: 2 файли · Скасувати",
+wstIdle:"",
+sel:(n,s)=>`Вибрано ${n} з ${s}`,
+notes:`<h2>Як це працює</h2><ul>
+<li><b>Одне поле на панель.</b> Набір тексту одразу звужує поточну папку (без затримки, у великих папках у фоні). Рядок стану панелі каже «Показано 3 з 120».</li>
+<li><b>Позначка «у підпапках»</b> праворуч від поля (або Ins, поки курсор у полі) шукає те саме слово в усіх підпапках. Результат показується в цій самій вкладці, а перед назвою вкладки з'являється 🔍. Зняли позначку або очистили поле, і вкладка знову показує папку. Enter просто переводить клавіатуру в список, на перший рядок.</li>
+<li>Результати приходять потоком, поки йде пошук. У рядку стану панелі видно «Пошук: переглянуто 4 210 папок, знайдено 18» і «■ Зупинити» на місці ↻.</li>
+<li>Вкладка пошуку працює як звичайний список: сортування за колонками (зокрема за розміром), виділення, копіювання, видалення, перетягування. Додається колонка «Папка», а подвійний клік по ній відкриває папку з виділеним файлом.</li>
+<li><b>«Фільтри ▾»</b> відкривають меню, де кожен рядок це стовпець панелі: Ім'я, Розш., Розмір, Змінено, Створено, Доступ, Атрибути, а у вкладці пошуку ще й Папка. Наведіть або клацніть рядок, і праворуч відкриються його параметри. Стовпці, яких зараз не видно в панелі, теж є в меню, а новий стовпець пізніше отримає свій рядок сам.</li>
+<li>Розмір і дати задаються діапазоном «від… до…» (можна лише один край). Над полями є готові групи без пропусків (до 100 кБ, 100 кБ – 1 МБ, 1 – 100 МБ… або сьогодні, вчора, 2–7 днів тому…) з кількістю файлів, їх можна позначити кілька. Розширення, папки й атрибути можна позначати кілька, а якщо пунктів більше 8, зверху є поле «Знайти в списку». У «Ім'я» обидва поля: «Містить» (те саме, що в полі пошуку) і «Не містить».</li>
+<li>Вибраний фільтр видно у рядку меню праворуч і чіпом біля поля пошуку, ✕ на чіпі або в рядку меню його знімає. Як із вкладками: чіпи, що не влазять у ширину, ховаються цілими, а тоді в кінці рядка з'являється кнопка ⌃⌄ «Усі фільтри» зі списком усіх чіпів, а «Фільтри (5) ▾» показує їхню кількість (сцена 5). Фільтри працюють і в звичайній папці, і у вкладці пошуку. Це основа для майбутнього чищення диска: «понад 1 ГБ», «змінено давніше ніж рік тому».</li>
+<li>Назва шукається як частина слова, без різниці між великими й малими літерами. Підтримуються * і ? («*.pdf», «звіт_202?»). Збіг підсвічується.</li>
+<li>Ctrl+F показує рядок пошуку й ставить у нього курсор, Esc очищає поле, а друге Esc повертає клавіатуру в список.</li>
+<li>Щоб тримати пошук окремо, відкрийте спершу нову вкладку (Ctrl+T). «Зберегти пошук» як динамічну вкладку та індекс для миттєвого пошуку по всьому диску додамо пізніше.</li></ul>
+<h2>Питання до вас</h2>
+<div class="q">1. Позначка «у підпапках» лишається увімкненою для цієї вкладки, доки ви її не знімете (пропоную), чи скидається після кожного пошуку? На ноутбуках без клавіші Ins її можна клацнути мишею.</div>
+<div class="q">2. Пошук іде лише за <b>назвою</b>. Пошук у вмісті файлів робимо пізніше, разом з індексом. Згодні?</div>
+<div class="q">3. Фільтри типу «понад 100 МБ» і «старші за рік» робимо вже зараз (пропоную, бо вони потрібні для чищення диска), чи пізніше?</div>`},
+en:{h1:"DUO: search (clickable mockup)",
+lead:"Everything is clickable. Type in the search field: the list filters at once. The \"in subfolders\" tick (or Ins in the field) looks for the same in all subfolders, in the same tab. Click a column header to sort, \"Filters\" narrows by any column, Esc clears the field. The scene buttons above show ready states.",
+scenes:"Scenes:",s1:"1 Filter in a folder",s2:"2 Search running",s3:"3 Result + filters",s4:"4 Nothing found",s5:"5 Many filters, narrow window",allF:"All filters",
+menu:"Menu",cmd:"Command search",one:"One pane",
+ph:"Filter by name",deep:"in subfolders",
+filters:"Filters ▾",filtersN:n=>`Filters (${n}) ▾`,
+s1m:"over 1 MB",s100m:"over 100 MB",s1g:"over 1 GB",slt:"under 100 KB",d1:"today",d7:"in the last 7 days",d30:"in the last 30 days",dy:"more than a year ago",
+reset:"Clear all filters",z:"empty (0 B)",b1:"under 100 KB",b2:"100 KB – 1 MB",b3:"1 – 100 MB",b4:"100 MB – 1 GB",b5:"over 1 GB",t0:"today",t1:"yesterday",t2:"2–7 days ago",t3:"8–30 days ago",t4:"1–12 months ago",t5:"over a year ago",own:"Or your own range:",without:"Does not contain:",contains:"Contains (same as the search field):",from:"from",to:"to",fromD:"from",toD:"to",findIn:"Find in the list",all:"all",none_:"none",clr:"Clear",lessThan:s=>`up to ${s}`,moreThan:s=>`from ${s}`,sinceD:s=>`from ${s}`,untilD:s=>`up to ${s}`,withoutV:s=>`without “${s}”`,
+c_name:"Name",c_ext:"Ext",c_size:"Size",c_mod:"Modified",c_cre:"Created",c_acc:"Accessed",c_attr:"Attributes",c_folder:"Folder",
+a_h:"hidden",a_r:"read-only",a_s:"system",hiddenCol:"(not shown)",any:"any",anyM:"any",
+name:"Name",ext:"Ext",sz:"Size",mod:"Modified",folder:"Folder",
+folderTab:"Documents",searchTab:(q,f)=>`🔍 “${q}” in “${f}”`,
+objs:n=>`${n} ${n==1?"item":"items"}`,
+shown:(a,b)=>`Showing ${a} of ${b}`,
+running:(d,n)=>`Searching: ${num(d)} ${d==1?"folder":"folders"} looked through, ${num(n)} found`,
+stop:"■ Stop",refresh:"↻",
+done:(n,d)=>`Found ${num(n)} in ${num(d)} ${d==1?"folder":"folders"}`,
+stopped:(n,d)=>`Search stopped: ${num(n)} found, ${num(d)} ${d==1?"folder":"folders"} looked through`,
+none:q=>`Nothing named “${q}” in “Documents” and its subfolders.`,
+noneHint:"Check the spelling or remove the filters.",
+noneHere:q=>`No names with “${q}” in this folder. Tick “in subfolders” (Ins) to look deeper.`,
+free:"212 GB free of 476 GB",
+wst:"Moved to the Trash from “Documents\\Reports”: 2 files · Undo",
+wstIdle:"",
+sel:(n,s)=>`${n} of ${s} selected`,
+notes:`<h2>How it works</h2><ul>
+<li><b>One field per pane.</b> Typing narrows the current folder at once (no delay; in big folders in the background). The pane status line says "Showing 3 of 120".</li>
+<li><b>The "in subfolders" tick</b> to the right of the field (or Ins while the cursor is in the field) looks for the same word in all subfolders. The result shows in the same tab, with 🔍 before the tab name. Untick it or clear the field and the tab shows the folder again. Enter just moves the keyboard into the list, to the first row.</li>
+<li>Results stream in while the search runs; the pane status line shows "Searching: 4,210 folders looked through, 18 found" and "■ Stop" in place of ↻.</li>
+<li>The search tab is a normal list: sort by any column (size too), select, copy, delete, drag. It adds a "Folder" column; a double click on it opens that folder with the file selected.</li>
+<li><b>"Filters ▾"</b> opens a menu with one row per pane column: Name, Ext, Size, Modified, Created, Accessed, Attributes, and Folder in a search tab. Point at or click a row and its options open to the right. Columns the pane does not show right now are in the menu too, and a new column later gets its own row by itself.</li>
+<li>Size and dates take a "from… to…" range (either end may stay empty). Above the fields are ready groups with no gaps (under 100 KB, 100 KB – 1 MB, 1 – 100 MB… or today, yesterday, 2–7 days ago…) with file counts; several can be ticked. Extensions, folders and attributes allow several ticks, and a list of more than 8 gets a "Find in the list" field on top. "Name" has both fields: "Contains" (same as the search field) and "Does not contain".</li>
+<li>A chosen filter shows on its menu row and as a chip next to the search field; ✕ on the chip or on the menu row removes it. As with tabs: chips that do not fit are hidden whole, and a ⌃⌄ "All filters" button then appears at the end of the row with every chip in a list, and "Filters (5) ▾" shows the count (scene 5). Filters work in a folder and in a search tab alike. This is the base of the later disk cleanup ("over 1 GB", "modified more than a year ago").</li>
+<li>A name matches as part of a word, any letter case; * and ? work ("*.pdf", "report_202?"). The match is highlighted.</li>
+<li>Ctrl+F shows the search row and puts the cursor in it; Esc clears the field, a second Esc gives the keyboard back to the list.</li>
+<li>To keep a search apart, open a new tab first (Ctrl+T). "Save search" as a dynamic tab and the index for an instant search of the whole disk come later.</li></ul>
+<h2>Questions for you</h2>
+<div class="q">1. The "in subfolders" tick stays on for this tab until you untick it (recommended), or resets after each search? On laptops without an Ins key it can be clicked.</div>
+<div class="q">2. Search by <b>name</b> only; search inside files comes later with the index. Agreed?</div>
+<div class="q">3. Filters like "over 100 MB" and "older than a year" now (recommended: the disk cleanup needs them) or later?</div>`}};
+let L="uk";
+const num=n=>L=="uk"?n.toLocaleString("uk-UA").replace(/\s/g," "):n.toLocaleString("en-US");
+function pl(n,a,b,c){n=Math.abs(n)%100;const n1=n%10;if(n>10&&n<20)return c;if(n1>1&&n1<5)return b;if(n1==1)return a;return c}
+const t=k=>T[L][k];
+
+const MB=1048576,GB=1073741824,DAY=86400000,NOW=Date.parse("2026-12-11T18:00:00");
+const UKN={"Звіти":"Reports","Фото":"Photos","Архів":"Archive","Договори":"Contracts","Податки":"Taxes","Відео":"Videos","Старе":"Old","2024":"2024","2025":"2025"};
+// folder contents: [name, ext, size, daysAgo, isFolder]
+const HERE=[["Архів","",0,40,1],["Договори","",0,3,1],["Звіти","",0,1,1],["Податки","",0,90,1],["Фото","",0,12,1],
+["звіт_грудень","docx",48213,1],["звіт_листопад","docx",51200,31],["Звіт для банку","pdf",820113,5],["кошторис","xlsx",33120,8],
+["нотатки","txt",1210,0],["резюме","pdf",230411,400],["рахунок_0412","pdf",98123,7],["список покупок","md",640,2],["відео_презентація","mp4",1.8*GB,60]];
+const DEEP=[];
+(function(){const F=["Звіти","Звіти\\2025","Звіти\\2024","Архів","Архів\\Старе","Податки","Фото","Договори","Звіти\\2025\\Квартали","Фото\\Відео"];
+const N=[["звіт_грудень","docx",48213,1],["звіт_квартал_3","pdf",2.4*MB,70],["звіт_квартал_2","pdf",2.1*MB,160],["річний звіт 2024","pdf",14.2*MB,350],
+["звіт_старий","doc",120000,900],["звіт (копія)","docx",48213,600],["звіт_податки_2023","pdf",640000,700],["фото_звіт_зустріч","jpg",4.3*MB,20],
+["звіт_витрати","xlsx",88000,15],["Звіт для банку","pdf",820113,5],["звіт_відрядження","docx",61000,44],["звіт_презентація","pptx",38*MB,33],
+["звіт_відео","mp4",1.2*GB,120],["звіт_листопад","docx",51200,31],["скан_звіт_2022","pdf",22*MB,1100],["звіт_ремонт","xlsx",41000,210],
+["звіт_архів","zip",640*MB,500],["звіт_чернетка","txt",3400,2],["звіт_2021","pdf",1.1*MB,1500],["звіт_зарплата","xlsx",29000,62],["звіт_схема","svg",12000,90],["звіт_дані","csv",310000,14],["звіт_лист","eml",22000,48],["звіт_сторінка","html",54000,220],["звіт_нотатка","odt",19000,77],["звіт_книга","epub",3.2*MB,400],["звіт_скрипт","py",4000,9],["звіт_аудіо","m4a",12*MB,130],["звіт_малюнок","png",900000,25],["звіт_rtf","rtf",36000,1300]];
+N.forEach((n,i)=>DEEP.push([n[0],n[1],n[2],n[3],0,F[i%F.length]]));})();
+
+let st={deep:false,deb:null,scene:1,q:"",tab:"folder",searchQ:"",sort:["name",1],sel:new Set(),filters:{},popCol:"",run:null,found:0,dirs:0,stopped:false,pop:false};
+
+const ENN={"звіт_грудень":"report_december","звіт_листопад":"report_november","Звіт для банку":"Report for the bank","кошторис":"estimate","нотатки":"notes","резюме":"cv","рахунок_0412":"invoice_0412","список покупок":"shopping list","відео_презентація":"video_presentation",
+"звіт_квартал_3":"report_q3","звіт_квартал_2":"report_q2","річний звіт 2024":"annual report 2024","звіт_старий":"report_old","звіт (копія)":"report (copy)","звіт_податки_2023":"report_taxes_2023","фото_звіт_зустріч":"photo_report_meeting",
+"звіт_витрати":"report_expenses","звіт_відрядження":"report_business_trip","звіт_презентація":"report_presentation","звіт_відео":"report_video","скан_звіт_2022":"scan_report_2022","звіт_ремонт":"report_repairs","звіт_архів":"report_archive","звіт_чернетка":"report_draft","звіт_2021":"report_2021","звіт_зарплата":"report_salary","Квартали":"Quarters"};
+Object.assign(UKN,ENN);
+function nm(s){return L=="en"?(UKN[s]||s):s}
+function fpath(p){return L=="en"?p.split("\\").map(x=>UKN[x]||x).join("\\"):p}
+function fmtSize(b,f){if(f)return "";const u=L=="uk"?["Б","кБ","МБ","ГБ"]:["B","KB","MB","GB"];let i=0;while(b>=1024&&i<3){b/=1024;i++}
+ const s=i==0?String(Math.round(b)):(b<10?b.toFixed(1):Math.round(b).toString());return (L=="uk"?s.replace(".",","):s)+" "+u[i]}
+function fmtDate(d){const x=new Date(NOW-d*DAY);return x.toLocaleDateString(L=="uk"?"uk-UA":"en-GB",{day:"2-digit",month:"2-digit",year:"numeric"})}
+function wild(q){const e=q.replace(/[.+^${}()|[\]\\]/g,"\\$&").replace(/\*/g,".*").replace(/\?/g,".");return new RegExp(q.includes("*")||q.includes("?")?"^"+e+"$":e,"i")}
+function full(r){return nm(r[0])+(r[1]?"."+r[1]:"")}
+function hl(s,q){if(!q||q.includes("*")||q.includes("?"))return esc(s);const i=s.toLowerCase().indexOf(q.toLowerCase());if(i<0)return esc(s);
+ return esc(s.slice(0,i))+"<mark>"+esc(s.slice(i,i+q.length))+"</mark>"+esc(s.slice(i+q.length))}
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+function hsh(r){let h=0;for(const c of r[0]+r[1])h=(h*31+c.charCodeAt(0))>>>0;return h}
+const COLV={name:r=>full(r),ext:r=>r[1],size:r=>r[2],mod:r=>r[3],cre:r=>r[3]+hsh(r)%400,acc:r=>Math.min(r[3],hsh(r)%25),
+ attr:r=>{const h=hsh(r),a=[];if(h%7==0)a.push("a_h");if(h%5==0)a.push("a_r");if(h%23==0)a.push("a_s");return a},folder:r=>r[5]||""};
+const KIND={name:"text",ext:"set",size:"size",mod:"date",cre:"date",acc:"date",attr:"attr",folder:"set"};
+function cols(){return ["name","ext","size","mod","cre","acc","attr"].concat(st.tab=="search"?["folder"]:[])}
+const SHOWN=["name","ext","size","mod","folder"];
+function active(k){const v=st.filters[k];if(!v)return false;if(v instanceof Set)return v.size>0;if(typeof v=="object")return !!(v.from||v.to||(v.b&&v.b.size));return !!v}
+// buckets cover the whole scale with no gaps: [id, test]
+const SB=[["z",b=>b==0],["b1",b=>b>0&&b<100*1024],["b2",b=>b>=100*1024&&b<MB],["b3",b=>b>=MB&&b<100*MB],["b4",b=>b>=100*MB&&b<GB],["b5",b=>b>=GB]];
+const DB=[["t0",d=>d==0],["t1",d=>d==1],["t2",d=>d>=2&&d<=7],["t3",d=>d>=8&&d<=30],["t4",d=>d>=31&&d<=365],["t5",d=>d>365]];
+function inB(k,v){const B=KIND[k]=="size"?SB:DB,cur=(st.filters[k]||{}).b;if(!cur||!cur.size)return true;return B.some(([id,f])=>cur.has(id)&&f(v))}
+const UN=()=>L=="uk"?["Б","кБ","МБ","ГБ"]:["B","KB","MB","GB"];
+function bytes(n,u){if(n===""||n==null)return null;return parseFloat(String(n).replace(",","."))*[1,1024,MB,GB][u??2]}
+function isoAgo(d){const x=new Date(NOW-d*DAY);return x.toISOString().slice(0,10)}
+function dmy(iso){const [y,m,d]=iso.split("-");return L=="uk"?`${d}.${m}.${y}`:`${d}/${m}/${y}`}
+function passF(r){const f=st.filters;
+ for(const k of cols()){if(!active(k))continue;const v=COLV[k](r),fv=f[k];
+  if(KIND[k]=="text"&&v.toLowerCase().includes(fv.toLowerCase()))return false;
+  if(KIND[k]=="set"&&!fv.has(v))return false;
+  if(KIND[k]=="attr"&&!v.some(a=>fv.has(a)))return false;
+  if(KIND[k]=="size"){if(r[4])return false;if(!inB(k,v))return false;const a=bytes(fv.from,fv.fu),b=bytes(fv.to,fv.tu);if(a!=null&&v<a)return false;if(b!=null&&v>b)return false}
+  if(KIND[k]=="date"){if(!inB(k,v))return false;const d=NOW-v*DAY;if(fv.from&&d<Date.parse(fv.from+"T00:00:00"))return false;if(fv.to&&d>=Date.parse(fv.to+"T00:00:00")+DAY)return false}}
+ return true}
+function fval(k){const v=st.filters[k];if(!active(k))return "";
+ if(KIND[k]=="text")return t("withoutV")(v);
+ if(KIND[k]=="set")return [...v].map(x=>k=="folder"?fpath(x):x).join(", ");
+ if(KIND[k]=="attr")return [...v].map(t).join(", ");
+ const sz=(n,u)=>n+" "+UN()[u??2];
+ let pre=v.b&&v.b.size?bLabel(k,v.b):"";if(!(v.from||v.to))return pre;pre=pre?pre+"; ":"";
+ return pre+rng(k,v,sz)}
+function bLabel(k,set){const B=(KIND[k]=="size"?SB:DB).map(x=>x[0]);const idx=B.map((id,i)=>set.has(id)?i:-1).filter(i=>i>=0);
+ if(KIND[k]!="size")return idx.map(i=>t(B[i])).join(", ");
+ // merge neighbouring size groups into one range
+ const LO=["0","0","100 kB","1 MB","100 MB","1 GB"],HI=["0","100 kB","1 MB","100 MB","1 GB",""];const runs=[];idx.forEach(i=>{const r=runs[runs.length-1];if(r&&r[1]==i-1)r[1]=i;else runs.push([i,i])});
+ const U=x=>L=="uk"?x.replace("kB","кБ").replace("MB","МБ").replace("GB","ГБ"):x.replace("kB","KB");
+ return runs.map(([a,b])=>a==b?t(B[a]):b==5?(L=="uk"?"понад ":"over ")+U(LO[a]):a<=1&&b>=1?(L=="uk"?"до ":"under ")+U(HI[b]):U(LO[a])+" – "+U(HI[b])).join(", ")}
+function rng(k,v,sz){
+ if(KIND[k]=="size"){if(v.from&&v.to)return sz(v.from,v.fu)+" – "+sz(v.to,v.tu);return v.from?t("moreThan")(sz(v.from,v.fu)):t("lessThan")(sz(v.to,v.tu))}
+ if(v.from&&v.to)return v.from==v.to?dmy(v.from):dmy(v.from)+" – "+dmy(v.to);return v.from?t("sinceD")(dmy(v.from)):t("untilD")(dmy(v.to))}
+function rows(){let base;
+ if(st.tab=="folder"){base=HERE.filter(r=>!st.q||wild(st.q).test(full(r))||wild(st.q).test(nm(r[0])))}
+ else{base=DEEP.slice(0,st.found).filter(r=>wild(st.searchQ).test(full(r))||wild(st.searchQ).test(nm(r[0])))}
+ base=base.filter(passF);
+ const [k,d]=st.sort;const key={name:r=>full(r).toLowerCase(),ext:r=>r[1],size:r=>r[2],mod:r=>-r[3],folder:r=>r[5]||""}[k];
+ return base.slice().sort((a,b)=>{if(a[4]!=b[4])return b[4]-a[4];const x=key(a),y=key(b);return (x<y?-1:x>y?1:0)*d})}
+
+function render(){
+ document.querySelectorAll("[data-t]").forEach(e=>{const v=t(e.dataset.t);if(typeof v=="string")e.innerHTML=v});
+ document.getElementById("notes").innerHTML=t("notes");
+ document.getElementById("lang").textContent=L=="uk"?"English":"Українська";
+ document.querySelectorAll("[data-scene]").forEach(b=>b.classList.toggle("on",+b.dataset.scene==st.scene));
+ const tabs=document.getElementById("tabs");
+ let h=`<div class="tab on">${st.tab=="search"?"🔍 ":""}${t("folderTab")}</div><div class="tab">${L=="uk"?"Завантаження":"Downloads"}</div>`;
+
+ tabs.innerHTML=h+`<div class="tab" style="color:#888">+</div>`;
+ document.getElementById("addr").textContent=L=="uk"?"C:  ›  Користувачі  ›  user  ›  Документи":"C:  ›  Users  ›  user  ›  Documents";
+ const q=document.getElementById("q");q.placeholder=t("ph");
+ if(q.value!==st.q)q.value=st.q;
+ document.getElementById("deep").checked=st.deep;document.getElementById("deept").textContent=t("deep");
+ document.getElementById("fbtn").textContent=t("filters");
+ // chips
+ let c="";const act=cols().filter(active);
+ act.forEach(k=>c+=chip(t("c_"+k)+": "+fval(k),k));
+ const n=act.length;
+ const ch=document.getElementById("chips");ch.innerHTML=c;
+ document.getElementById("fbtn").textContent=n?t("filtersN")(n):t("filters");
+ const all=[...ch.querySelectorAll(".chip")];let hidden=0;
+ const fits=()=>ch.scrollWidth<=ch.clientWidth;
+ // like tabs: chips that do not fit are hidden whole; the Filters (N) menu always lists all of them
+ const ab=document.getElementById("allf");
+ ab.style.display="none";for(let i=all.length-1;i>=0&&!fits();i--){all[i].style.display="none";hidden++;ab.style.display=""}
+ ab.title=t("allF");
+ // list
+ const R=rows();const L2=document.getElementById("list");
+ const search=st.tab=="search";
+ const arrow=k=>st.sort[0]==k?(st.sort[1]>0?" ˄":" ˅"):"";
+ let tb=`<table><tr><th data-sort="name">${t("name")}${arrow("name")}</th>${search?`<th data-sort="folder">${t("folder")}${arrow("folder")}</th>`:""}<th data-sort="ext">${t("ext")}${arrow("ext")}</th><th class="r" data-sort="size">${t("sz")}${arrow("size")}</th><th data-sort="mod">${t("mod")}${arrow("mod")}</th></tr>`;
+ const hq=search?st.searchQ:st.q;
+ R.forEach((r,i)=>{const id=(r[5]||"")+"|"+r[0]+r[1];
+  tb+=`<tr class="it ${st.sel.has(id)?"sel":""}" data-id="${esc(id)}"><td class="${r[4]?"f":"d"}">${hl(nm(r[0]),hq)}</td>${search?`<td class="dim">${esc(fpath(r[5]))}</td>`:""}<td class="dim">${r[1]}</td><td class="r">${fmtSize(r[2],r[4])}</td><td class="dim">${fmtDate(r[3])}</td></tr>`});
+ tb+="</table>";
+ if(!R.length){
+  if(search&&!st.run)tb+=`<div class="empty">${esc(t("none")(st.searchQ))}<br>${t("noneHint")}</div>`;
+  else if(!search&&st.q)tb+=`<div class="empty">${esc(t("noneHere")(st.q))}</div>`;}
+ L2.innerHTML=tb;
+ if(st.pop)L2.insertAdjacentHTML("beforeend",popHtml());
+ if(st.flist)L2.insertAdjacentHTML("beforeend",`<div class="flist">${cols().filter(active).map(k=>chip(t("c_"+k)+": "+fval(k),k)).join("")}</div>`);
+ // pane status
+ const total=search?R.length:HERE.length;
+ let p="",pr="";
+ if(search&&st.run){p=`<span class="spin"></span>`+t("running")(st.dirs,R.length);pr=`<span class="stop" data-stop>${t("stop")}</span>`}
+ else{
+  if(st.sel.size)p=t("sel")(st.sel.size,R.length);
+  else if(search)p=st.stopped?t("stopped")(R.length,st.dirs):t("done")(R.length,st.dirs);
+  else if(st.q||n)p=t("shown")(R.length,HERE.length);
+  else p=t("objs")(HERE.length);
+  pr=`<span>${t("free")}</span><span>▦</span><span>${t("refresh")}</span>`}
+ document.getElementById("pst").innerHTML=p;document.getElementById("pstr").innerHTML=pr;
+ document.getElementById("pstr").style.display="flex";document.getElementById("pstr").style.gap="10px";
+ document.getElementById("wst").textContent=st.scene==3&&st.deleted?t("wst"):"";
+}
+function chip(s,k){return `<span class="chip" title="${esc(s)}"><span class="tx">${esc(s).replace(/^([^:]+):/,"<b>$1:</b>")}</span><span class="x" data-unf="${k}">✕</span></span>`}
+function srcRows(){return st.tab=="search"?DEEP.slice(0,st.found).filter(r=>wild(st.searchQ).test(full(r))):HERE}
+function popHtml(){const C=cols();
+ let h=`<div class="pop" style="left:340px;top:2px">`;
+ C.forEach(k=>h+=`<div class="mi ${st.popCol==k?"on":""}" data-col="${k}"><span class="lab">${t("c_"+k)}</span><span class="val">${esc(fval(k))||(SHOWN.includes(k)?"":`<span style="color:#777">${t("hiddenCol")}</span>`)}</span>${active(k)?`<span class="x mx" data-unf="${k}" title="✕">✕</span>`:""}<span class="ar">›</span></div>`);
+ if(C.some(active))h+=`<div class="msep"></div><div class="mi reset" data-reset>${t("reset")}</div>`;
+ h+="</div>";
+ if(st.popCol)h+=subHtml(st.popCol,C.indexOf(st.popCol));
+ return h}
+function subHtml(k,i){const f=st.filters,top=2+4+i*27,kind=KIND[k];
+ const W=document.querySelector(".win").clientWidth,lx=592+262>W?340-262:592;
+ let h=`<div class="sub" style="left:${lx}px;top:${top}px">`;
+ if(kind=="text")h+=`<div class="cap">${t("contains")}</div><input type="text" id="finc" value="${esc(st.q)}"><div class="cap" style="margin-top:8px">${t("without")}</div><input type="text" id="fname" value="${esc(f.name||"")}" placeholder="${L=="uk"?"копія":"copy"}">`;
+ if(kind=="set"||kind=="attr"){const cnt={};
+  if(kind=="set")srcRows().forEach(r=>{const v=COLV[k](r);if(v)cnt[v]=(cnt[v]||0)+1});else ["a_h","a_r","a_s"].forEach(a=>cnt[a]=srcRows().filter(r=>COLV.attr(r).includes(a)).length);
+  const cur=f[k]||new Set(),keys=Object.keys(cnt).sort(),sq=(st.setQ||{})[k]||"";
+  if(keys.length>8)h+=`<input type="text" id="sq_${k}" data-sq="${k}" value="${esc(sq)}" placeholder="${t("findIn")}">`;
+  h+=`<div class="lst">`;
+  keys.filter(e=>!sq||(kind=="attr"?t(e):k=="folder"?fpath(e):e).toLowerCase().includes(sq.toLowerCase())).forEach(e=>h+=`<label><input type="checkbox" data-fset="${k}" data-v="${esc(e)}" ${cur.has(e)?"checked":""}> ${esc(kind=="attr"?t(e):k=="folder"?fpath(e):e)} <span class="cnt">${cnt[e]}</span></label>`);
+  h+=`</div><div class="tools"><span data-setall="${k}">${t("all")}</span><span data-setnone="${k}">${t("none_")}</span></div>`;return h+"</div>"}
+ if(kind=="size"||kind=="date")h+=bucks(k)+`<div class="cap" style="margin-top:8px">${t("own")}</div>`;
+ if(kind=="size"){const v=f[k]||{},u=(n,x)=>`<select data-rng="${k}" data-p="${n}">${UN().map((s,j)=>`<option value="${j}" ${(x==null?2:+x)==j?"selected":""}>${s}</option>`).join("")}</select>`;
+  h+=`<div class="row"><span>${t("from")}</span><input type="text" inputmode="decimal" class="num" data-rng="${k}" data-p="from" id="r_${k}_from" value="${esc(v.from||"")}">${u("fu",v.fu)}</div>
+<div class="row"><span>${t("to")}</span><input type="text" inputmode="decimal" class="num" data-rng="${k}" data-p="to" id="r_${k}_to" value="${esc(v.to||"")}">${u("tu",v.tu)}</div>
+`}
+ if(kind=="date"){const v=f[k]||{};
+  h+=`<div class="row"><span>${t("fromD")}</span><input type="date" data-rng="${k}" data-p="from" value="${v.from||""}"></div>
+<div class="row"><span>${t("toD")}</span><input type="date" data-rng="${k}" data-p="to" value="${v.to||""}"></div>
+`}
+ if(active(k))h+=`<span class="clrf" data-unf="${k}">${t("clr")}</span>`;
+ return h+"</div>"}
+function bucks(k){const B=KIND[k]=="size"?SB:DB,cur=(st.filters[k]||{}).b||new Set(),src=srcRows().filter(r=>!(KIND[k]=="size"&&r[4]));
+ return B.map(([id,fn])=>`<label><input type="checkbox" data-bk="${k}" data-v="${id}" ${cur.has(id)?"checked":""}> ${t(id)} <span class="cnt">${src.filter(r=>fn(COLV[k](r))).length}</span></label>`).join("")}
+function startSearch(q){if(!q)return;clearInterval(st.run);st.q=q;st.deep=true;st.searchQ=q;st.tab="search";st.found=0;st.dirs=0;st.stopped=false;st.sel.clear();st.sort=["name",1];
+ st.run=setInterval(()=>{st.found=Math.min(DEEP.length,st.found+1+Math.floor(Math.random()*2));st.dirs+=97+Math.floor(Math.random()*180);
+  if(st.found>=DEEP.length){clearInterval(st.run);st.run=null;st.dirs=1240}render()},260);render()}
+function apply(){clearTimeout(st.deb);if(st.deep&&st.q){st.deb=setTimeout(()=>startSearch(st.q),300);if(st.tab!="search"){st.tab="search";st.searchQ=st.q;st.found=0;st.dirs=0}}
+ else{clearInterval(st.run);st.run=null;st.tab="folder";st.searchQ=""}st.sel.clear();render()}
+function stopSearch(){clearInterval(st.run);st.run=null;st.stopped=true;render()}
+function scene(n){clearInterval(st.run);st.run=null;st.scene=n;st.sel.clear();st.pop=false;st.flist=false;st.deleted=false;st.filters={};st.popCol="";st.stopped=false;st.deep=n!=1;
+ if(n==1){st.tab="folder";st.q=L=="uk"?"звіт":"report";st.searchQ=""}
+ if(n==2){startSearch(L=="uk"?"звіт":"report");return}
+ if(n==3){st.q=L=="uk"?"звіт":"report";st.searchQ=L=="uk"?"звіт":"report";st.tab="search";st.found=DEEP.length;st.dirs=1240;st.filters.size={b:new Set(["b3","b4","b5"]),fu:2,tu:2};st.sort=["size",-1]}
+ document.querySelector(".win").style.width=n==5?"780px":"1100px";
+ if(n==5){st.q=L=="uk"?"звіт":"report";st.searchQ=st.q;st.tab="search";st.found=DEEP.length;st.dirs=1240;
+  st.filters={ext:new Set(["pdf","docx","xlsx"]),size:{b:new Set(["b2","b3"]),fu:2,tu:2},mod:{b:new Set(["t4"]),fu:2,tu:2},name:L=="uk"?"копія":"copy",folder:new Set(["Звіти","Архів"])}}
+ if(n==4){st.q=L=="uk"?"кошторис_2019":"budget_2019";st.searchQ=st.q;st.tab="search";st.found=DEEP.length;st.dirs=1240}
+ render()}
+
+document.addEventListener("click",e=>{const x=e.target;
+ if(x.dataset.scene){scene(+x.dataset.scene);return}
+ if(x.id=="lang"){L=L=="uk"?"en":"uk";document.documentElement.lang=L;scene(st.scene);return}
+ if(x.id=="deep"){st.deep=x.checked;apply();document.getElementById("q").focus();return}
+ if(x.id=="clr"){st.q="";apply();document.getElementById("q").focus();return}
+ if(x.id=="allf"){st.flist=!st.flist;st.pop=false;render();return}
+ if(x.id=="fbtn"){st.flist=false;st.pop=!st.pop;st.popCol="";render();return}
+ if(x.dataset.unf){delete st.filters[x.dataset.unf];render();return}
+ if(x.dataset.reset!==undefined){st.filters={};st.popCol="";render();return}
+ const mi=x.closest(".mi[data-col]");if(mi){st.popCol=mi.dataset.col;render();focusName();return}
+ if(x.dataset.stop!==undefined){stopSearch();return}
+ if(x.dataset.fset){const k=x.dataset.fset;const S=st.filters[k]||(st.filters[k]=new Set());x.checked?S.add(x.dataset.v):S.delete(x.dataset.v);render();return}
+ if(x.dataset.bk){const k=x.dataset.bk,o=Object.assign({fu:2,tu:2},st.filters[k]||{});o.b=new Set(o.b||[]);x.checked?o.b.add(x.dataset.v):o.b.delete(x.dataset.v);st.filters[k]=o;render();return}
+ if(x.dataset.pre){const k=x.dataset.pre,v=x.dataset.v;
+  if(KIND[k]=="size"){const [p,n,u]=v.split(":");st.filters[k]=p=="to"?{to:n,tu:+u,fu:1}:{from:n,fu:+u,tu:1}}
+  else if(v=="dy")st.filters[k]={to:isoAgo(366)};else{const d=+v.split(":")[1];st.filters[k]={from:isoAgo(d),to:isoAgo(0)}}
+  render();return}
+ if(x.dataset.setall){const k=x.dataset.setall;st.filters[k]=new Set([...document.querySelectorAll(`[data-fset="${k}"]`)].map(i=>i.dataset.v).concat([...(st.filters[k]||[])]));render();return}
+ if(x.dataset.setnone){delete st.filters[x.dataset.setnone];render();return}
+ if(x.closest(".pop")||x.closest(".sub")||x.closest(".flist"))return;
+ if(st.flist){st.flist=false;render()}
+ const th=x.closest("th");if(th){const k=th.dataset.sort;st.sort=[k,st.sort[0]==k?-st.sort[1]:(k=="size"||k=="mod"?-1:1)];render();return}
+ const tr=x.closest("tr.it");if(tr){const id=tr.dataset.id;if(e.ctrlKey||e.metaKey){st.sel.has(id)?st.sel.delete(id):st.sel.add(id)}else{st.sel.clear();st.sel.add(id)}st.pop=false;render();return}
+ if(st.pop){st.pop=false;render()}
+});
+function focusName(){const i=document.getElementById("fname");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
+document.addEventListener("mouseover",e=>{const mi=e.target.closest&&e.target.closest(".mi[data-col]");if(mi&&st.popCol!=mi.dataset.col){st.popCol=mi.dataset.col;render();focusName()}});
+function keep(fn){const a=document.activeElement,id=a&&a.id,pos=a&&a.selectionStart;fn();if(id){const n=document.getElementById(id);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}}}
+document.addEventListener("input",e=>{const x=e.target;
+ if(x.id=="fname"){keep(()=>{st.filters.name=x.value;render()});return}
+ if(x.id=="finc"){keep(()=>{st.q=x.value;apply()});return}
+ if(x.dataset.sq){keep(()=>{(st.setQ=st.setQ||{})[x.dataset.sq]=x.value;render()});return}
+ if(x.dataset.rng){const k=x.dataset.rng,o=Object.assign({fu:2,tu:2},st.filters[k]||{});o[x.dataset.p]=x.tagName=="SELECT"?+x.value:x.value;st.filters[k]=o;keep(render)}});
+document.addEventListener("change",e=>{const x=e.target;if(x.dataset.rng&&(x.tagName=="SELECT"||x.type=="date")){const k=x.dataset.rng,o=Object.assign({fu:2,tu:2},st.filters[k]||{});o[x.dataset.p]=x.tagName=="SELECT"?+x.value:x.value;st.filters[k]=o;render()}});
+const qi=document.getElementById("q");
+qi.addEventListener("input",()=>{st.q=qi.value;apply()});
+qi.addEventListener("keydown",e=>{
+ if(e.key=="Insert"){e.preventDefault();st.deep=!st.deep;apply()}
+ if(e.key=="Enter"){const R=rows();if(R.length){st.sel.clear();st.sel.add((R[0][5]||"")+"|"+R[0][0]+R[0][1]);qi.blur();render()}}
+ if(e.key=="Escape"){if(st.q){st.q="";apply()}else qi.blur()}});
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=="f"){e.preventDefault();qi.focus();qi.select()}
+ if(e.key=="Delete"&&st.tab=="search"&&st.sel.size){st.deleted=true;st.scene=3;st.sel.forEach(id=>{const i=DEEP.findIndex(r=>(r[5]+"|"+r[0]+r[1])==id);if(i>=0){DEEP.splice(i,1);st.found--}});st.sel.clear();render()}});
+scene(1);
+</script>
+</body></html>
