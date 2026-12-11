@@ -632,7 +632,7 @@ private slots:
         task.items.first().beside = true;
         task.publishedNames << QStringLiteral("звіт (2).pdf");
         QCOMPARE(TransferTexts::result(task), QStringLiteral("Скопійовано «звіт.pdf» як «звіт (2).pdf» у «Documents»"));
-        QCOMPARE(TransferTexts::notCopied(TransferTexts::youCancelled()), QStringLiteral("Не скопійовано: ви скасували"));
+        QCOMPARE(TransferTexts::cancelledCopying(), QStringLiteral("Скасовано копіювання")); // Escape in the F5 name box
         QCOMPARE(TransferTexts::notMoved(TransferTexts::sameFolder()), QStringLiteral("Не переміщено: це та сама папка"));
     }
 
@@ -799,6 +799,17 @@ private slots:
         task.problem->kind = TransferProblem::Kind::IntoItself;
         QCOMPARE(TransferTexts::result(task),
                  QStringLiteral("Not copied from “Різне” to “x” · the folder “Флешка-копія” cannot be copied into itself"));
+
+        // Into a folder of the same name inside it: the name is said once, as the target (task 033).
+        use("uk");
+        task = newTask(TransferKind::Copy, QStringLiteral("D:/e/Флешка-копія"), QStringLiteral("D:/e/Флешка-копія/Флешка-копія"));
+        task.state = TransferState::Failed;
+        task.folderCount = 1;
+        task.problem = TransferProblem();
+        task.problem->kind = TransferProblem::Kind::IntoItself;
+        task.problem->path = QStringLiteral("D:/e/Флешка-копія");
+        QCOMPARE(TransferTexts::result(task),
+                 QStringLiteral("Не скопійовано з «e» у «Флешка-копія» · папку не можна скопіювати в саму себе"));
     }
 
     // ---------------------------------------------------------------- "Подробиці"

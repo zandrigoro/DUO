@@ -39,6 +39,7 @@
 #include "copy_name_box.h"
 #include "delete_question.h"
 #include "duo/core/list/file_list_model.h"
+#include "duo/core/transfers/transfer_names.h"
 #include "duo/core/window_metrics.h"
 #include "file_action_texts.h"
 #include "file_list_view.h"
@@ -891,7 +892,11 @@ private:
         waitFor([folder] { return !QFile::exists(folder + QStringLiteral("/План.pdf")); });
         wait(400);
         check(QStringLiteral("Delete: no question, no panel"), !m_window.deleteQuestion() && !panel()->isVisible());
-        shootNotice(QStringLiteral("deleted"), TransferTexts::tr("Deleted to the Trash: %1").arg(TransferTexts::tr("“%1”", "a name in quotation marks").arg(QStringLiteral("План.pdf"))));
+        shootNotice(QStringLiteral("deleted"),
+                    TransferTexts::tr("Deleted") + QLatin1Char(' ')
+                        + TransferTexts::tr("“%1” %2", "the one object, then from where to where")
+                              .arg(QStringLiteral("План.pdf"),
+                                   TransferTexts::tr("from “%1” to the Trash").arg(QStringLiteral("Документи"))));
         reset();
 
         // The row: one folder and 120 files.
@@ -1153,19 +1158,29 @@ private:
 
     // ---- Task 024: every scenario of the mockup, its texts word for word (in Ukrainian)
 
+    // The texts are checked in Ukrainian; another UI language (--lang en, for the pictures of task
+    // 033) only makes the pictures.
+    static bool textsChecked() { return QLocale().language() == QLocale::Ukrainian; }
     void expectText(const QString &name, const char *text)
     {
+        if (!textsChecked())
+            return;
         check(name + QStringLiteral(": the text of the mockup"), message()->shownText() == QString::fromUtf8(text),
               message()->shownText());
     }
-    // A question has opened the panel: the bar repeats nothing. Closed, the bar says it, in orange
-    // up to the toggle.
-    void expectQuestion(const QString &name, const char *text)
+    // A question has opened the panel: the bar repeats nothing. Closed, the bar shows the row of
+    // the task, all of its text in orange, the numbers not (task 033).
+    void expectQuestion(const QString &name, const QString &text)
     {
         check(name + QStringLiteral(": the toggle, orange"), message()->toggle()->isVisible() && toggleIsOrange());
         sendClick(message()->toggle());
         wait(200);
-        expectText(name + QStringLiteral(", panel closed"), text);
+        const TransferTexts::Row &row = message()->status().row;
+        if (textsChecked())
+            check(name + QStringLiteral(", panel closed: the row of the task"),
+                  message()->status().columns && row.text() == text, row.text());
+        check(name + QStringLiteral(", panel closed: all of its text in the accent"),
+              row.accent() == row.text().size() && row.tone == TransferTexts::Row::Tone::Waiting);
         check(name + QStringLiteral(", panel closed: the toggle is still orange"), toggleIsOrange());
         statusShot(name, State::Waiting);
         sendClick(message()->toggle());
@@ -1201,7 +1216,11 @@ private:
         QuestionCard *card = waitForCard(id);
         if (!card)
             return;
-        expectQuestion(name, "Чекає на вашу відповідь: копіювання з «Маки», файли з однаковими іменами");
+        // A disk without a Trash is named while the card waits.
+        const QString drive = place.contains(QStringLiteral("no-trash"))
+                                  ? QStringLiteral(" на ") + core::driveName(path("m2 no-trash/Мальви"))
+                                  : QString();
+        expectQuestion(name, QStringLiteral("Копіювання з «Маки» у «Мальви»%1 · 1 папка, 50 файлів").arg(drive));
         shoot(name);
         answer(id, card, Outcome::Incoming, name + QStringLiteral("-result"), replaced);
     }
@@ -1209,9 +1228,9 @@ private:
     void mockupScenes()
     {
         mockupPhotos(QStringLiteral("maky"), QStringLiteral("m1"),
-                     "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, старі в Кошику");
+                     "Скопійовано з «Маки» у «Мальви» · 50 файлів · 20 замінено, старі в Кошику");
         mockupPhotos(QStringLiteral("usb"), QStringLiteral("m2 no-trash"),
-                     "Скопійовано 50 файлів з «Маки» у «Мальви» · 20 замінено, старі видалено назавжди");
+                     "Скопійовано з «Маки» у «Мальви» · 50 файлів · 20 замінено, старі видалено назавжди");
         mockupBackup();
         mockupOne();
         mockupSame();
@@ -1247,7 +1266,7 @@ private:
         card->button(Outcome::Newer)->click();
         waitFor([this, id] { return finished(id); });
         wait(300);
-        expectText(QStringLiteral("backup-result"), "Скопійовано 49 з 5052 · 5000 уже були такі самі, 3 там новіші");
+        expectText(QStringLiteral("backup-result"), "Скопійовано з «m3» у «Резерв» · 49 з 5\u2009052 · 3 причини");
         check(QStringLiteral("backup-result: “Подробиці”"), message()->detailsLink()->isVisible());
         shoot(QStringLiteral("backup-result"));
         reset();
@@ -1263,12 +1282,14 @@ private:
         QuestionCard *card = waitForCard(id);
         if (!card)
             return;
-        expectQuestion(QStringLiteral("one"), "Чекає на вашу відповідь: копіювання «звіт.pdf», файл з такою назвою вже є");
+        expectQuestion(QStringLiteral("one"), QStringLiteral("Копіювання з «Завантаження» у «Documents» · 1 файл"));
         shoot(QStringLiteral("one"));
-        answer(id, card, Outcome::Existing, QStringLiteral("one-skipped"), "Не скопійовано «звіт.pdf»: ви пропустили");
+        answer(id, card, Outcome::Existing, QStringLiteral("one-skipped"),
+               "Не скопійовано «звіт.pdf» з «Завантаження» у «Documents» · ви пропустили");
         id = m_queue.add(core::TransferKind::Copy, sources, path("m4/Documents"));
         if ((card = waitForCard(id)))
-            answer(id, card, Outcome::Both, QStringLiteral("one-both"), "Скопійовано «звіт.pdf» як «звіт (2).pdf»");
+            answer(id, card, Outcome::Both, QStringLiteral("one-both"),
+                   "Скопійовано «звіт.pdf» з «Завантаження» у «Documents» · як «звіт (2).pdf»");
         // (the fake Trash refuses "звіт.pdf", so "Замінити" is not shown here)
     }
 
@@ -1284,14 +1305,14 @@ private:
         if (!card)
             return;
         check(QStringLiteral("same: the buttons"), buttons(card) == QList{Outcome::Separate, Outcome::Existing});
-        expectQuestion(QStringLiteral("same"), "Чекає на вашу відповідь: копіювання з «AZ», папка вже є");
+        expectQuestion(QStringLiteral("same"), QStringLiteral("Копіювання з «AZ» у «7777» · 1 папка, 396 файлів"));
         shoot(QStringLiteral("same"));
         answer(id, card, Outcome::Existing, QStringLiteral("same-skipped"),
-               "Не скопійовано: «03» уже є в «7777», усе точно таке саме");
+               "Не скопійовано з «AZ» у «7777» · 396 файлів · усе вже є, точно таке саме");
         id = m_queue.add(core::TransferKind::Copy, {path("m5/AZ/03")}, path("m5/7777"));
         if ((card = waitForCard(id)))
             answer(id, card, Outcome::Separate, QStringLiteral("same-separate"),
-                   "Скопійовано 396 файлів у нову папку «03 (2)»");
+                   "Скопійовано з «AZ» у нову папку «03 (2)» · 396 файлів");
     }
 
     // The files are only in the cloud (task 029).
@@ -1446,8 +1467,9 @@ private:
         waitFor([this, failed] { return finished(failed); });
         wait(300);
         check(QStringLiteral("no-space: what, from where, where to and why"),
-              message()->shownText().startsWith(QStringLiteral("Не скопійовано 2 папки"))
-                  && message()->shownText().contains(QStringLiteral(" з «AZ» у «03»: не вистачає місця"))
+              (!textsChecked()
+               || message()->shownText().startsWith(QStringLiteral("Не скопійовано з «AZ» у «03» · 2 папки, 2 файли · "
+                                                                   "не вистачає місця")))
                   && message()->status().state == State::Failed,
               message()->shownText());
         check(QStringLiteral("no-space: “Повторити” and “×” in the bar"),
@@ -1461,7 +1483,7 @@ private:
         wait(300);
         check(QStringLiteral("no-space: the failure stays through a later copy, which has no row"),
               panel()->row(failed) && !panel()->row(done) && message()->toggle()->isVisible()
-                  && message()->shownText() == QStringLiteral("Скопійовано «лист.txt» у «DUO-test»"),
+                  && (!textsChecked() || message()->shownText() == QStringLiteral("Скопійовано «лист.txt» з «AZ» у «DUO-test»")),
               message()->shownText());
         sendClick(message()->toggle());
         wait(300);
@@ -1472,7 +1494,10 @@ private:
         if (panel()->row(failed)) {
             const QString shown = panel()->row(failed)->line()->text()->shownText();
             check(QStringLiteral("no-space 780: the row says from where, where to and why"),
-                  shown.startsWith(QStringLiteral("Не скопійовано з «AZ» у «03»")) && shown.contains(QStringLiteral("не вистачає місця")), shown);
+                  !textsChecked()
+                      || (shown.startsWith(QStringLiteral("Не скопійовано з «AZ» у «03»"))
+                          && shown.contains(QStringLiteral("не вистачає місця"))),
+                  shown);
         }
         shoot(QStringLiteral("no-space-panel"));
         sendClick(message()->toggle());
@@ -1485,8 +1510,9 @@ private:
     {
         const QString shown = label->shownText();
         check(name + QStringLiteral(": both names, without their middles"),
-              shown.contains(QStringLiteral(" з «Нові зні")) && shown.contains(QStringLiteral("2026» у «Архів ро"))
-                  && shown.count(QStringLiteral("2026»")) == 2,
+              !textsChecked()
+                  || (shown.contains(QStringLiteral(" з «Нові зні")) && shown.contains(QStringLiteral("2026» у «Архів ро"))
+                      && shown.count(QStringLiteral("2026»")) == 2),
               shown);
     }
 
@@ -1498,7 +1524,7 @@ private:
         showIn(folder, QStringLiteral("ПРОЧИТАЙ МЕНЕ.txt"));
         sendKey(left()->currentView(), Qt::Key_Delete);
         waitFor([this] { return message()->showsResult(); });
-        expectText(QStringLiteral("del"), "Видалено в Кошик: «ПРОЧИТАЙ МЕНЕ.txt»");
+        expectText(QStringLiteral("del"), "Видалено «ПРОЧИТАЙ МЕНЕ.txt» з «DUO-test» у Кошик");
         shoot(QStringLiteral("del"));
         reset();
 
@@ -1508,7 +1534,7 @@ private:
         m_queue.add(core::TransferKind::Move, {path("m9/Осінь/Фото 4.jpg")}, path("m9/Літо"));
         waitFor([this] { return message()->showsResult(); });
         expectText(QStringLiteral("movesame"),
-                   "Переміщено «Фото 4.jpg» · такий самий файл уже був у «Літо», зайву копію прибрано");
+                   "Переміщено «Фото 4.jpg» з «Осінь» у «Літо» · такий самий файл уже був там, зайву копію прибрано");
         shoot(QStringLiteral("movesame"));
         reset();
 
@@ -1516,7 +1542,8 @@ private:
         showPanes(path("m10/Big catalog"), path("m10/Big catalog/Image"));
         m_queue.add(core::TransferKind::Copy, {path("m10/Big catalog/Image")}, path("m10/Big catalog/Image"));
         waitFor([this] { return message()->showsResult(); });
-        expectText(QStringLiteral("self"), "Не скопійовано: папку «Image» не можна скопіювати в саму себе");
+        expectText(QStringLiteral("self"),
+                   "Не скопійовано з «Big catalog» у «Image» · папку не можна скопіювати в саму себе");
         shoot(QStringLiteral("self"));
         // "×" in the bar.
         sendClick(message()->dismissButton());
@@ -1538,7 +1565,7 @@ private:
         m_queue.add(core::TransferKind::Copy, nine, inside);
         waitFor([this] { return message()->showsResult(); });
         expectText(QStringLiteral("self-of-nine"),
-                   "Скопійовано 8 з 9 · папку «3-Заміна і Кошик» не можна скопіювати в саму себе");
+                   "Не скопійовано з «DUO-test» у «Куди» · 8 з 9 · папку «3-Заміна і Кошик» не можна скопіювати в саму себе");
         check(QStringLiteral("self-of-nine: eight folders are there"),
               QDir(inside).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() == 8);
         shoot(QStringLiteral("self-of-nine"));
@@ -1566,14 +1593,15 @@ private:
         for (const ElidedLabel *label : box->findChildren<ElidedLabel *>())
             texts << label->shownText();
         check(QStringLiteral("samefolder: the title and whose name"),
-              texts.contains(QStringLiteral("Копіювання в поточну папку"))
-                  && texts.contains(QStringLiteral("Нова назва для «6-Переміщення»:")),
+              !textsChecked()
+                  || (texts.contains(QStringLiteral("Копіювання в поточну папку"))
+                      && texts.contains(QStringLiteral("Нова назва для «6-Переміщення»:"))),
               texts.join(QStringLiteral(" | ")));
         shoot(QStringLiteral("samefolder"));
         sendKey(box->edit(), Qt::Key_Escape);
         wait(200);
         check(QStringLiteral("samefolder: Escape closes it"), !left()->copyNameBox());
-        expectText(QStringLiteral("samefolder-cancelled"), "Не скопійовано: ви скасували");
+        expectText(QStringLiteral("samefolder-cancelled"), "Скасовано копіювання");
         shoot(QStringLiteral("samefolder-cancelled"));
 
         showIn(folder, QStringLiteral("6-Переміщення"));
@@ -1703,7 +1731,7 @@ private:
 
         // One copy changed: it stays, with the reason.
         writeTimed(path("u/Архів/2.jpg"), 1234, newer().addSecs(600));
-        step(Qt::Key_Z, QStringLiteral("4-changed"), "Скасовано 2 з 3 · «2.jpg» після цього змінено");
+        step(Qt::Key_Z, QStringLiteral("4-changed"), "Не скасовано: скопіювати 3 файли · 2 з 3 · «2.jpg» після цього змінено");
         check(QStringLiteral("the changed copy stays"),
               QDir(path("u/Архів")).entryList(QDir::Files) == QStringList{QStringLiteral("2.jpg")});
 
@@ -1764,7 +1792,7 @@ private:
         waitFor([this] { return currentName() == QStringLiteral("Рахунки"); });
         checkLinks(QStringLiteral("new folder"), true, false, "Скасувати: створити папку «Рахунки»");
         writeTimed(path("u/Фото/Рахунки/a.txt"), 10, newer());
-        step(Qt::Key_Z, QStringLiteral("10-folder-not-empty"), "Не скасовано: у папці «Рахунки» вже є файли");
+        step(Qt::Key_Z, QStringLiteral("10-folder-not-empty"), "Не скасовано: створити папку «Рахунки» · у папці вже є файли");
         check(QStringLiteral("the folder stays"), QFile::exists(path("u/Фото/Рахунки/a.txt")));
         reset();
 
@@ -1883,8 +1911,8 @@ private:
             wait(100);
         }
         ctrl(right(), Qt::Key_V);
-        waitForText("Скопійовано 2 файли з «Фото» у «Архів»");
-        expectText(QStringLiteral("2-pasted"), "Скопійовано 2 файли з «Фото» у «Архів»");
+        waitForText("Скопійовано з «Фото» у «Архів» · 2 файли");
+        expectText(QStringLiteral("2-pasted"), "Скопійовано з «Фото» у «Архів» · 2 файли");
         check(QStringLiteral("Ctrl+V: the copies are there, the originals stay"),
               files(path("c/Архів")) == 2 && files(path("c/Фото")) == 3);
         shoot(QStringLiteral("2-pasted"));
@@ -1920,8 +1948,8 @@ private:
         check(QStringLiteral("other text on the clipboard: no longer cut"), cutNames(left()).isEmpty());
         ctrl(left(), Qt::Key_X);
         ctrl(right(), Qt::Key_V);
-        waitForText("Переміщено 2 файли з «Фото» у «Архів»");
-        expectText(QStringLiteral("6-moved"), "Переміщено 2 файли з «Фото» у «Архів»");
+        waitForText("Переміщено з «Фото» у «Архів» · 2 файли");
+        expectText(QStringLiteral("6-moved"), "Переміщено з «Фото» у «Архів» · 2 файли");
         check(QStringLiteral("Ctrl+X, Ctrl+V: moved, no files on the clipboard"),
               files(path("c/Архів")) == 2 && files(path("c/Фото")) == 1 && clipboard->mimeData()->urls().isEmpty());
         shoot(QStringLiteral("6-moved"));

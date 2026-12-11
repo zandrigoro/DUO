@@ -118,6 +118,7 @@ public:
     static QString notMoved(const QString &why);
     static QString sameFolder();   // "це та сама папка"
     static QString youCancelled(); // "ви скасували"
+    static QString cancelledCopying(); // "Скасовано копіювання": the user closed the F5 name box
     // There is more to see than the line says: anything not plainly done, or a cancel after some
     // was done. Not for one object: its line says it all.
     static bool hasDetails(const core::TransferTaskInfo &task);

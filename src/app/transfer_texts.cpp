@@ -681,7 +681,12 @@ TransferTexts::Result TransferTexts::finishedResult(const core::TransferTaskInfo
     result.places = route(task, &named);
     // One object is named in the line: then the numbers and the reasons do not name it.
     const bool one = task.takesStep() ? !task.step.name.isEmpty() : (isOne(task) || named);
-    if (one && !named && !task.takesStep())
+    // A folder copied into itself has the target's name: the line names it once, as the target.
+    const bool sameAsTarget =
+        (task.group(ResultGroup::IntoItself).objects() > 0
+         || (task.problem && task.problem->kind == core::TransferProblem::Kind::IntoItself))
+        && itemName(task) == core::folderName(task.targetFolder);
+    if (one && !named && !task.takesStep() && !sameAsTarget)
         result.places = tr("“%1” %2", "the one object, then from where to where").arg(itemName(task), result.places);
     result.numbers = numbers(task, cancelled, one);
     if (!cancelled) // the user stopped it: that is what happened; the rest is in "Подробиці"
@@ -841,6 +846,11 @@ TransferTexts::Line TransferTexts::resultLine(const core::TransferTaskInfo &task
     if (result.accent)
         return {head, rest};
     return {{}, head + rest};
+}
+
+QString TransferTexts::cancelledCopying()
+{
+    return tr("Cancelled copying");
 }
 
 QString TransferTexts::notCopied(const QString &why)
