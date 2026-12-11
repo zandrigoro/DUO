@@ -26,4 +26,4 @@ touches the same place.
   downloads copy fine. Nothing writes the file during the drop, so DUO must copy it. Likely cause: Chrome's drag
   carries the size/date of its download record (file descriptor), DUO takes them as the source's expected state, and the
   real file differs. Find the cause; compare "changed while copying" only against what DUO itself read from the disk
-  when the copy started, never against data from the drag. Check Explorer with the same drag (it copies).
+  when the copy started, never against data from the drag. Explorer copies the same drag (author checked).
