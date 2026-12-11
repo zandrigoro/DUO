@@ -16,3 +16,7 @@ touches the same place.
 - README picture (`docs/screenshots/016/1-few-tabs-both-panes.png`) is Ukrainian and old: replace it with a current one,
   English UI, dark theme, both panes with a few tabs and real-looking folders, at the laptop's built-in screen size.
 - CI time on Windows near the 20-minute limit (report 032).
+- **Human texts in the status bar** (author, 2026-12-11): a colon instead of the dot between the places and the objects:
+  "Копіювання з «Відео» у «Архів»: 4 папки, 24 файли". Go through all lines of the status bar and the panel for more of
+  this kind. Also a grammar slip seen: "1 папка · чекає: ці папки вже в роботі" (plural for one folder); a waiting task
+  should say what it waits for, for example "чекає, поки закінчиться копіювання в «Архів»".
