@@ -303,6 +303,20 @@ private slots:
         QTRY_COMPARE(duo.launcher->paths(), QStringList{card.fileName()});
     }
 
+    void viewerFollowsIconClicks()
+    {
+        auto &duo = *m_duo;
+        duo.state.setActiveTabViewMode(PaneSide::Left, ViewMode::Icons);
+        auto *viewer = duo.window.findChild<Viewer *>();
+        QVERIFY(viewer);
+        duo.select({"a.txt"});
+        QTest::keyClick(duo.view(), Qt::Key_F3);
+        QTRY_COMPARE(viewer->path(), at("a.txt"));
+        QTRY_VERIFY(!duo.at("c.txt").isNull());
+        QTest::mouseClick(duo.view()->viewport(), Qt::LeftButton, Qt::NoModifier, duo.at("c.txt"));
+        QTRY_COMPARE(viewer->path(), at("c.txt"));
+    }
+
     void viewerPicture()
     {
         QImage image(1200, 800, QImage::Format_RGB32);

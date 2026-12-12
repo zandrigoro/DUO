@@ -8,6 +8,7 @@
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QLabel>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QToolButton>
 #include <QFile>
@@ -817,10 +818,10 @@ private slots:
 
         // The window's tool bar and status bar, the buttons and the status bar of the pane: Qt passes
         // the drag up to the window, which takes none of files, so the "no" cursor shows.
-        QLabel *actionBar = nullptr; // the tool bar of the window, for now its placeholder text
-        for (QLabel *label : d.window.findChildren<QLabel *>()) {
-            if (label->text().startsWith(QLatin1String("Action bar")))
-                actionBar = label;
+        QPushButton *actionBar = nullptr;
+        for (auto *button : d.window.findChildren<QPushButton *>()) {
+            if (button->text() == QLatin1String("View"))
+                actionBar = button;
         }
         for (QWidget *place : std::initializer_list<QWidget *>{
                  actionBar, d.window.statusMessage(), pane->statusLabel(), pane->viewModeButton(),
