@@ -386,6 +386,8 @@ private slots:
         QCOMPARE(chips->chipList().size(), 2);
         QCOMPARE(chips->chipList()[0].text(), QStringLiteral("Name: without “other”"));
         QCOMPARE(chips->chipList()[1].text(), QStringLiteral("Size: 100 KB – 100 MB"));
+        QTest::qWait(200);
+        qInfo() << "chip geometry" << duo.window.size() << chips->size() << chips->shownCount();
         // A short chip shows its whole text (not cut at its own width).
         QVERIFY(QTest::qWaitFor([&] { return chips->shownCount() == 2; }, 2000));
         QCOMPARE(chips->shownText(1), chips->chipList()[1].text());
@@ -613,6 +615,9 @@ private slots:
         QCOMPARE(duo.model()->rowCount(), 1);
         duo.model()->clearSelection();
         duo.model()->setFocusedRow(-1);
+        qInfo() << "icon pixels" << before << accentPixels() << duo.pane()->currentView()->palette().color(QPalette::Accent) << duo.pane()->currentView()->palette().color(QPalette::Normal, QPalette::Accent);
+        QTest::qWait(200);
+        qInfo() << "icon settled" << accentPixels();
         QVERIFY2(accentPixels() > before + 5, "no part of the name is drawn in the accent colour");
     }
 
