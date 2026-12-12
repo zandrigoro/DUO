@@ -3,7 +3,7 @@
 ## Roles
 - **Author** (the project owner, a beginner): decides what is not in SPEC, checks how the app looks and feels, merges pull requests only if he wants to. Talk to him in Ukrainian, simply.
 - **Manager** (a Claude session): keeps `docs/ROADMAP.md` and `docs/DECISIONS.md`, writes tasks, reviews pull requests, writes follow-up tasks. Does not write feature code.
-- **Worker** (Claude Code): does one task, opens one pull request.
+- **Worker** (Codex since 2026-12-12, before that Claude Code; rules in `AGENTS.md` and `CLAUDE.md`): does one task, opens one pull request. Never two workers at the same time.
 
 ## The loop
 1. Manager picks the next item from `docs/ROADMAP.md` and writes `tasks/NNN-name.md` (status `todo`).
