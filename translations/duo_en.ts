@@ -533,4 +533,31 @@
         </translation>
     </message>
 </context>
+<context>
+    <name>duo::app::Viewer</name>
+    <message numerus="yes">
+        <location filename="../src/app/viewer.cpp" line="360"/>
+        <source>%Ln file(s)</source>
+        <translation>
+            <numerusform>%Ln file</numerusform>
+            <numerusform>%Ln files</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/viewer.cpp" line="361"/>
+        <source>%Ln folder(s)</source>
+        <translation>
+            <numerusform>%Ln folder</numerusform>
+            <numerusform>%Ln folders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/app/viewer.cpp" line="428"/>
+        <source>%Ln line(s)</source>
+        <translation>
+            <numerusform>%Ln line</numerusform>
+            <numerusform>%Ln lines</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

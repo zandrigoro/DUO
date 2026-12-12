@@ -1240,6 +1240,8 @@ void PaneWidget::refreshStatus()
         status = tr("Reading stopped");
         break;
     }
+    if (!m_viewerStatus.isEmpty())
+        status = toolTip = m_viewerStatus;
     m_status->setText(status);
     m_status->setToolTip(toolTip);
 }

@@ -1075,7 +1075,19 @@ QVariant FileListModel::data(const QModelIndex &index, int role) const
 
 QString FileListModel::formatTime(const QDateTime &utc) const
 {
-    return utc.isValid() ? m_locale.toString(utc.toLocalTime(), QLocale::ShortFormat) : QString();
+    if (!utc.isValid())
+        return {};
+    const QDateTime local = utc.toLocalTime();
+    QString format = m_locale.dateTimeFormat(QLocale::ShortFormat);
+    const bool twelve = format.contains(u'a', Qt::CaseInsensitive);
+    const auto hour = format.indexOf(u'h', Qt::CaseInsensitive);
+    if (hour >= 0 && format.mid(hour, 2) != QString(2, format.at(hour))) {
+        if (!twelve)
+            format.insert(hour, format.at(hour));
+        else if (local.time().hour() % 12 >= 1 && local.time().hour() % 12 <= 9)
+            format.insert(hour, QChar(0x2007));
+    }
+    return m_locale.toString(local, format);
 }
 
 QVariant FileListModel::headerData(int section, Qt::Orientation orientation, int role) const

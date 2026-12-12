@@ -47,6 +47,7 @@ WindowLayoutState::WindowLayoutState(Workspace workspace, const LayoutChoices &c
     , m_workspace(std::move(workspace))
     , m_windowSizes(choices.windowSizes)
     , m_layout(choices.layout)
+    , m_viewer(choices.viewer)
     , m_onePane(choices.onePane)
     , m_activePane(choices.activePane)
     , m_theme(choices.theme)
@@ -55,7 +56,7 @@ WindowLayoutState::WindowLayoutState(Workspace workspace, const LayoutChoices &c
 
 LayoutChoices WindowLayoutState::layoutChoices() const
 {
-    return {m_layout, m_onePane, m_activePane, m_theme, m_windowSizes};
+    return {m_layout, m_onePane, m_activePane, m_theme, m_windowSizes, m_viewer};
 }
 
 void WindowLayoutState::setWindowSize(const QString &key, const QSize &size)
@@ -125,10 +126,19 @@ void WindowLayoutState::swapPanes()
     emit changed();
 }
 
+void WindowLayoutState::setViewer(bool on)
+{
+    if (m_viewer == on)
+        return;
+    m_viewer = on;
+    emit changed();
+}
+
 void WindowLayoutState::setActivePane(PaneSide side)
 {
     if (m_activePane == side)
         return;
+    m_viewer = false;
     m_activePane = side;
     emit changed();
 }
@@ -393,6 +403,7 @@ void WindowLayoutState::duplicateToOtherPane(PaneSide side, int index)
         return;
     Tab copy = set->tabs[static_cast<std::size_t>(index)].duplicated();
     other->activeTabIndex = insertAfterActive(*other, std::move(copy));
+    m_viewer = false;
     m_activePane = otherSide;
     emit changed();
 }

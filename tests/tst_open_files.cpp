@@ -4,6 +4,9 @@
 
 #include <QAbstractItemView>
 #include <QMenu>
+#include <QPushButton>
+#include <QLabel>
+#include "viewer.h"
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -222,6 +225,119 @@ private slots:
     {
         m_duo.reset();
         m_dir.reset();
+    }
+
+    QPushButton *button(const QString &text)
+    {
+        for (auto *b : m_duo->window.findChildren<QPushButton *>()) {
+            if (b->isVisible() && b->text() == text)
+                return b;
+        }
+        return nullptr;
+    }
+
+    void viewer()
+    {
+        auto &duo = *m_duo;
+        auto *viewer = duo.window.findChild<Viewer *>();
+        auto *other = duo.window.pane(PaneSide::Right);
+        QVERIFY(viewer);
+        duo.select({"a.txt"});
+        QTest::keyClick(duo.view(), Qt::Key_F3);
+        QVERIFY(duo.state.viewer());
+        QTRY_VERIFY(button("Wrap lines"));
+        button("Wrap lines")->click();
+        QVERIFY(button("Wrap lines")->isChecked());
+        QTest::keyClick(duo.view(), Qt::Key_Down);
+        QTRY_COMPARE(viewer->path(), at("b.txt"));
+        QVERIFY(!other->isVisible());
+        QTRY_VERIFY(button(QStringLiteral("✕")));
+        button(QStringLiteral("✕"))->click();
+        QVERIFY(!duo.state.viewer());
+        QVERIFY(other->isVisible());
+        duo.select({"folder"});
+        QVERIFY(button("View"));
+        button("View")->click();
+        QTRY_COMPARE(other->shownFolder(), at("folder"));
+        QVERIFY(!viewer->isVisible());
+        QTest::keyClick(duo.view(), Qt::Key_Tab);
+        QVERIFY(!duo.state.viewer());
+        QCOMPARE(duo.state.activePane(), PaneSide::Right);
+        QCOMPARE(other->shownFolder(), at("folder"));
+        other->navigator().goBack();
+        QTRY_COMPARE(other->shownFolder(), m_work);
+        duo.rightList.focusItemNamed("a.txt");
+        QTest::keyClick(other->currentView(), Qt::Key_F3);
+        QTRY_VERIFY(viewer->isVisible());
+        QVERIFY(!duo.pane()->isVisible());
+        QTest::keyClick(other->currentView(), Qt::Key_F3);
+        QVERIFY(!viewer->isVisible());
+        duo.state.setOnePane(true);
+        button("View")->click();
+        QTRY_VERIFY(viewer->isVisible());
+        QVERIFY(!other->isVisible());
+        QTest::keyClick(viewer, Qt::Key_Escape);
+        QVERIFY(other->isVisible());
+        QVERIFY(!duo.state.viewer());
+    }
+
+    void viewerClickAndCard()
+    {
+        auto &duo = *m_duo;
+        duo.select({"folder"});
+        QTest::keyClick(duo.view(), Qt::Key_F3);
+        auto *other = duo.window.pane(PaneSide::Right);
+        QTRY_COMPARE(other->shownFolder(), at("folder"));
+        QTest::mouseClick(other->currentView()->viewport(), Qt::LeftButton);
+        QVERIFY(!duo.state.viewer());
+        QCOMPARE(other->shownFolder(), at("folder"));
+        QFile card(at("звіт.xyz"));
+        QVERIFY(card.open(QIODevice::WriteOnly));
+        card.write(QByteArray(100, '\0'));
+        card.close();
+        duo.state.setActivePane(PaneSide::Left);
+        duo.select({QStringLiteral("звіт.xyz")});
+        QTest::keyClick(duo.view(), Qt::Key_F3);
+        QTRY_VERIFY(button("Open (Enter)"));
+        button("Open (Enter)")->click();
+        QTRY_COMPARE(duo.launcher->paths(), QStringList{card.fileName()});
+    }
+
+    void viewerFollowsIconClicks()
+    {
+        auto &duo = *m_duo;
+        duo.state.setActiveTabViewMode(PaneSide::Left, ViewMode::Icons);
+        auto *viewer = duo.window.findChild<Viewer *>();
+        QVERIFY(viewer);
+        duo.select({"a.txt"});
+        QTest::keyClick(duo.view(), Qt::Key_F3);
+        QTRY_COMPARE(viewer->path(), at("a.txt"));
+        QTRY_VERIFY(!duo.at("c.txt").isNull());
+        QTest::mouseClick(duo.view()->viewport(), Qt::LeftButton, Qt::NoModifier, duo.at("c.txt"));
+        QTRY_COMPARE(viewer->path(), at("c.txt"));
+    }
+
+    void viewerPicture()
+    {
+        QImage image(1200, 800, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(at("photo.png")));
+        m_duo->leftList.refresh();
+        QTRY_COMPARE(m_duo->model()->rowCount(), 6);
+        m_duo->leftList.focusItemNamed("photo.png");
+        QTRY_COMPARE(m_duo->focused(), QStringLiteral("photo.png"));
+        QTest::keyClick(m_duo->view(), Qt::Key_F3);
+        QTRY_VERIFY(button("Fit"));
+        QVERIFY(button("Fit")->isChecked());
+        button("100%")->click();
+        QVERIFY(button("100%")->isChecked());
+        QVERIFY(!button("Fit")->isChecked());
+        button("Fit")->click();
+        QVERIFY(button("Fit")->isChecked());
+        auto *viewer = m_duo->window.findChild<Viewer *>();
+        QTest::mouseClick(viewer, Qt::LeftButton);
+        QVERIFY(!m_duo->state.viewer());
+        QCOMPARE(m_duo->state.activePane(), PaneSide::Right);
     }
 
     // --- Delete (task 028): the question comes only for what does not fit in the Trash.

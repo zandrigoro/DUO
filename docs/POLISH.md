@@ -19,11 +19,13 @@ touches the same place.
   **start** of the search row, before the field: `[Include subfolders] [Filter by name] [Filters ▾] [chips]`. It is lit
   (accent background, like the other toggle buttons of DUO) while on; no check box inside it. Ins in the field still
   switches it; tooltip names Ins.
-- **Times line up in date columns** (author, 2026-12-12): with a 24-hour format the hour always has two digits
-  ("09:03", not "9:03" from the system short format); with a 12-hour format ("9:03 PM") the hour is padded with a figure
-  space (U+2007) so the column lines up; digits of equal width (tabular figures) in Modified, Created, Accessed. Seconds
-  and the date part stay as the system format says.
 - Gaps of 170-222 ms while a paste of a cut or a Retry works (report 029). Not seen again in task 033: two runs of the
   bulk probe with 100,000 files (main and 033, same session) gave at most 83-94 ms for a paste of a cut and 52-54 ms for a
   Retry, so the cause was not found. The bulk probe now has `DUO_BULK_PROBE_SLOW=1`: it logs the event the window was in
   when it did not answer for 100 ms or more. Run it again when the gap shows up.
+
+## Done
+- **Times line up in date columns** (author, 2026-12-12): with a 24-hour format the hour always has two digits
+  ("09:03", not "9:03" from the system short format); with a 12-hour format ("9:03 PM") the hour is padded with a figure
+  space (U+2007) so the column lines up; digits of equal width (tabular figures) in Modified, Created, Accessed. Seconds
+  and the date part stay as the system format says.

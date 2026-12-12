@@ -15,6 +15,7 @@ function(duo_add_test name)
     endif()
 endfunction()
 
+duo_add_test(tst_viewer)
 duo_add_test(tst_window_metrics)
 duo_add_test(tst_model)
 duo_add_test(tst_target_comparer)

@@ -38,6 +38,7 @@
 #include "filter_popup.h"
 #include "filter_texts.h"
 #include "search_row.h"
+#include "viewer.h"
 #include "test_support.h"
 
 using namespace duo::core;
@@ -254,6 +255,22 @@ private slots:
         QVERIFY(!duo.leftList.searchInSubfolders());
         QVERIFY(header->isSectionHidden(folderColumn));
         QVERIFY(QTest::qWaitFor([&] { return duo.model()->rowCount() == 1; }, kWaitMs)); // the folder, filtered
+    }
+
+    void viewerFollowsResultsInSubfolders()
+    {
+        auto &duo = *m_duo;
+        duo.pane()->showSearch();
+        duo.pane()->searchRow()->subfoldersBox()->setChecked(true);
+        duo.leftList.setSearchText(QStringLiteral("plan"));
+        QVERIFY(duo.resultsShown(3));
+        auto *viewer = duo.window.findChild<Viewer *>();
+        QVERIFY(viewer);
+        duo.selectResults({QStringLiteral("Reports/2025/plan A.txt")});
+        QTest::keyClick(duo.view(), Qt::Key_F3);
+        QTRY_COMPARE(viewer->path(), QDir(m_root).filePath(QStringLiteral("Reports/2025/plan A.txt")));
+        duo.selectResults({QStringLiteral("Notes/plan B.txt")});
+        QTRY_COMPARE(viewer->path(), QDir(m_root).filePath(QStringLiteral("Notes/plan B.txt")));
     }
 
     void tickStaysAfterGoingToAnotherFolder()

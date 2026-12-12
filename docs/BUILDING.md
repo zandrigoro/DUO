@@ -4,7 +4,7 @@
 
 - A C++20 compiler: Visual Studio 2022 (Windows), Xcode command line tools (macOS), GCC 11+ or Clang 14+ (Linux).
 - CMake 3.22 or newer.
-- Qt 6.7 or newer, with the Qt Tools (Linguist) part. The project uses **Qt 6.12 LTS**.
+- Qt 6.7 or newer, with the Qt Tools (Linguist) part. The project uses **Qt 6.12 LTS**. Include the Qt SVG and Qt Image Formats plugins for SVG and WebP previews.
 
 ## Build on Windows, step by step
 
@@ -13,7 +13,7 @@
 2. Install **Qt**:
    - Download the **Qt Online Installer** from https://www.qt.io/download-qt-installer (it asks for a free Qt account).
    - Choose the folder `C:\Qt` (the default).
-   - In the component list open **Qt > Qt 6.12.1** and tick **MSVC 2022 64-bit**. Nothing else is needed.
+   - In the component list open **Qt > Qt 6.12.1** and tick **MSVC 2022 64-bit**, **Qt SVG** and **Qt Image Formats**.
 3. Open the Start menu, find **"Developer PowerShell for VS 2022"** and open it.
 4. Go to the DUO folder (change the path to where you cloned it):
 

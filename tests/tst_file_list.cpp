@@ -172,6 +172,18 @@ class TestFileList : public QObject
     Q_OBJECT
 
 private slots:
+    void alignedHours()
+    {
+        FileListModel model;
+        const QDateTime local(QDate(2026, 12, 12), QTime(9, 3));
+        model.setListing(prepareListing({file(QStringLiteral("a"), 1, local.toUTC())}, QLocale()));
+        const QModelIndex time = model.index(0, static_cast<int>(FileListColumn::Modified));
+        model.setDisplayLocale(QLocale(QLocale::Ukrainian, QLocale::Ukraine));
+        QVERIFY(time.data().toString().contains(QStringLiteral("09:03")));
+        model.setDisplayLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+        QVERIFY(time.data().toString().contains(QStringLiteral("\u20079:03")));
+    }
+
     // First in this program on purpose: the first collator use of the process is the one that
     // crashed. Two pane reads prepare their listings on pool threads at the same time; on
     // macOS the collator's one-time locale setup was not thread-safe (task 018-fix-1). Several
