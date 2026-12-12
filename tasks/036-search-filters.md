@@ -1,6 +1,6 @@
 # 036: Search part 2: filters by any column
 
-Status: ready
+Status: done (PR #119 with fix-1, accepted 2026-12-12)
 Roadmap item: C8 Search (part 2 of 2).
 Depends on: 035 (search row, search in subfolders, Folder column).
 Branch: `task/036-search-filters`, new pull request.

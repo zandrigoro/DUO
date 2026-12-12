@@ -51,6 +51,7 @@ DUO is built around three things:
 - New file by typing its name in the pane (Shift+F7; the extension you type decides the type, with system templates such as .docx); change only the extension with Shift+F2 or a slow click on the Ext column.
 - Closing DUO during a copy asks first; the copy stops cleanly, nothing half-written is left.
 - Search (Ctrl+F): typing filters the folder at once; the "in subfolders" tick (Ins) lists matches from all subfolders in the same tab, with a Folder column, ready to copy, move or delete.
+- Filters by any column (Filters ▾): extensions, folders and attributes with counts, size and date groups or your own range; chips next to the search field.
 - English and Ukrainian interface. Start with `--lang en` (or `DUO_LANG=en`) for English on a Ukrainian system.
 
 The plan for the first release (more file operations, drag and drop, search,

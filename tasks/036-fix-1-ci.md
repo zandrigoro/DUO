@@ -1,6 +1,6 @@
 # 036-fix-1: CI red in two window tests, and two small things from the review
 
-Status: ready
+Status: done (Codex, CI green at 9c272d3, accepted 2026-12-12)
 Fixes: task 036, PR #119 (branch `task/036-search-filters`). Push to the **same branch**; no new pull request.
 First run `git fetch origin && git merge origin/main` on that branch (this file and `AGENTS.md` live in `main`).
 Worker: Codex (the first task for it: read `AGENTS.md` first).
