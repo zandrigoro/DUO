@@ -2,6 +2,325 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="uk" sourcelanguage="en">
 <context>
+    <name>FilterTexts</name>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="15"/>
+        <source>Filters</source>
+        <extracomment>The button of the search row that opens the filters by column (a ▾ is painted after it).</extracomment>
+        <translation>Фільтри</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="17"/>
+        <source>Filters (%1)</source>
+        <extracomment>The Filters button while some are set. %1: how many columns have a filter.</extracomment>
+        <translation>Фільтри (%1)</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="23"/>
+        <source>(not shown)</source>
+        <extracomment>Grey on a row of the Filters menu: the pane does not show this column now.</extracomment>
+        <translation>(не видно)</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="28"/>
+        <source>Clear all filters</source>
+        <translation>Скинути всі фільтри</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="34"/>
+        <source>All filters</source>
+        <extracomment>The button at the end of the chips when some of them do not fit: lists every filter.</extracomment>
+        <translation>Усі фільтри</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="40"/>
+        <source>Remove the filter “%1”</source>
+        <extracomment>Accessible name of ✕ on a chip or a menu row. %1: the chip, such as &quot;Size: over 1 MB&quot;.</extracomment>
+        <translation>Прибрати фільтр «%1»</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="46"/>
+        <source>Contains (same as the search field):</source>
+        <extracomment>Name filter options: the text the names must contain; it is the text of the search field.</extracomment>
+        <translation>Містить (те саме, що в полі пошуку):</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="52"/>
+        <source>Does not contain:</source>
+        <extracomment>Name filter options: names with this text are left out.</extracomment>
+        <translation>Не містить:</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="58"/>
+        <source>Find in the list</source>
+        <extracomment>The field above a long list of check boxes in the filter options.</extracomment>
+        <translation>Знайти в списку</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="64"/>
+        <source>all</source>
+        <comment>filter list: tick all</comment>
+        <extracomment>Under a list of check boxes: tick all of them.</extracomment>
+        <translation>усі</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="70"/>
+        <source>none</source>
+        <comment>filter list: tick none</comment>
+        <extracomment>Under a list of check boxes: tick none of them.</extracomment>
+        <translation>жодного</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="76"/>
+        <source>Or your own range:</source>
+        <extracomment>Size and date filter options: above the &quot;from&quot; and &quot;to&quot; fields.</extracomment>
+        <translation>Або свій діапазон:</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="82"/>
+        <source>Clear</source>
+        <comment>filter options: remove this filter</comment>
+        <extracomment>Under the size or date filter options: removes this filter.</extracomment>
+        <translation>Очистити</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="88"/>
+        <source>from</source>
+        <comment>size range field</comment>
+        <extracomment>The lower end of the own size range (a field follows).</extracomment>
+        <translation>від</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="94"/>
+        <source>to</source>
+        <comment>size range field</comment>
+        <extracomment>The upper end of the own size range (a field follows).</extracomment>
+        <translation>до</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="100"/>
+        <source>from</source>
+        <comment>date range field</comment>
+        <extracomment>The first day of the own date range (a date field follows).</extracomment>
+        <translation>з</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="106"/>
+        <source>to</source>
+        <comment>date range field</comment>
+        <extracomment>The last day of the own date range (a date field follows).</extracomment>
+        <translation>по</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="114"/>
+        <source>empty (0 B)</source>
+        <extracomment>Size filter group: files of 0 bytes.</extracomment>
+        <translation>порожні (0 Б)</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="116"/>
+        <source>under 100 KB</source>
+        <translation>до 100 кБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="118"/>
+        <source>100 KB – 1 MB</source>
+        <translation>100 кБ – 1 МБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="120"/>
+        <source>1 – 100 MB</source>
+        <translation>1 – 100 МБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="122"/>
+        <source>100 MB – 1 GB</source>
+        <translation>100 МБ – 1 ГБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="124"/>
+        <source>over 1 GB</source>
+        <translation>понад 1 ГБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="135"/>
+        <source>today</source>
+        <extracomment>Date filter group: changed (created, opened) today.</extracomment>
+        <translation>сьогодні</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="137"/>
+        <source>yesterday</source>
+        <translation>вчора</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="139"/>
+        <source>2–7 days ago</source>
+        <translation>2–7 днів тому</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="141"/>
+        <source>8–30 days ago</source>
+        <translation>8–30 днів тому</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="144"/>
+        <source>1–12 months ago</source>
+        <extracomment>Date filter group: 31 to 365 days ago.</extracomment>
+        <translation>1–12 місяців тому</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="146"/>
+        <source>over a year ago</source>
+        <translation>понад рік тому</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="157"/>
+        <source>hidden</source>
+        <extracomment>Attributes filter: hidden files and folders.</extracomment>
+        <translation>приховані</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="159"/>
+        <source>read-only</source>
+        <translation>лише для читання</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="162"/>
+        <source>system</source>
+        <extracomment>Attributes filter (Windows): system files.</extracomment>
+        <translation>системні</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="173"/>
+        <source>B</source>
+        <comment>size unit</comment>
+        <extracomment>Size unit in the size filter: bytes.</extracomment>
+        <translation>Б</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="175"/>
+        <source>KB</source>
+        <comment>size unit</comment>
+        <translation>кБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="177"/>
+        <source>MB</source>
+        <comment>size unit</comment>
+        <translation>МБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="179"/>
+        <source>GB</source>
+        <comment>size unit</comment>
+        <translation>ГБ</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="187"/>
+        <source>(no extension)</source>
+        <extracomment>Ext filter: the entry for files without an extension (and folders).</extracomment>
+        <translation>(без розширення)</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="198"/>
+        <source>(the folder searched)</source>
+        <extracomment>Folder filter: the entry for the folder the search started in, when its name is unknown.</extracomment>
+        <translation>(папка пошуку)</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="215"/>
+        <source>%1 %2</source>
+        <comment>number and size unit</comment>
+        <extracomment>A size in the filter chips: %1 the number, %2 the unit (&quot;900 KB&quot;).</extracomment>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="240"/>
+        <source>any size</source>
+        <extracomment>Size filter chip when every size group is ticked.</extracomment>
+        <translation>будь-який розмір</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="243"/>
+        <source>over %1</source>
+        <comment>size groups</comment>
+        <extracomment>Size filter chip: ticked groups up to the top one. %1: a size such as &quot;100 KB&quot;.</extracomment>
+        <translation>понад %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="246"/>
+        <source>under %1</source>
+        <comment>size groups</comment>
+        <extracomment>Size filter chip: ticked groups from the bottom. %1: a size such as &quot;1 MB&quot;.</extracomment>
+        <translation>до %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="249"/>
+        <location filename="../src/app/filter_texts.cpp" line="287"/>
+        <source>%1 – %2</source>
+        <comment>size range</comment>
+        <extracomment>Size filter chip: neighbouring ticked groups as one range. %1, %2: sizes.</extracomment>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="265"/>
+        <source>without “%1”</source>
+        <extracomment>Name filter chip. %1: the text names must not contain.</extracomment>
+        <translation>без «%1»</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="290"/>
+        <source>from %1</source>
+        <comment>size</comment>
+        <extracomment>Size filter chip: the own range has only a lower end. %1: a size such as &quot;900 KB&quot;.</extracomment>
+        <translation>від %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="293"/>
+        <source>up to %1</source>
+        <comment>size</comment>
+        <extracomment>Size filter chip: the own range has only an upper end. %1: a size such as &quot;20 MB&quot;.</extracomment>
+        <translation>до %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="298"/>
+        <location filename="../src/app/filter_texts.cpp" line="322"/>
+        <source>%1; %2</source>
+        <comment>groups and range</comment>
+        <extracomment>A size or date filter chip with ready groups and an own range. %1: the groups, %2: the range.</extracomment>
+        <translation>%1; %2</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="312"/>
+        <source>%1 – %2</source>
+        <comment>date range</comment>
+        <extracomment>Date filter chip: the own range of days. %1: the first day, %2: the last day.</extracomment>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="315"/>
+        <source>from %1</source>
+        <comment>date</comment>
+        <extracomment>Date filter chip: the own range has only a first day. %1: a date.</extracomment>
+        <translation>з %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="318"/>
+        <source>up to %1</source>
+        <comment>date</comment>
+        <extracomment>Date filter chip: the own range has only a last day. %1: a date.</extracomment>
+        <translation>по %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="331"/>
+        <source>%1: %2</source>
+        <comment>filter chip</comment>
+        <extracomment>A filter chip next to the search field. %1: the column, %2: the filter (&quot;Size: over 1 MB&quot;).</extracomment>
+        <translation>%1: %2</translation>
+    </message>
+</context>
+<context>
     <name>duo::app::ColumnMenu</name>
     <message>
         <location filename="../src/app/column_menu.cpp" line="36"/>
@@ -826,7 +1145,7 @@
         <translation>Одна панель</translation>
     </message>
     <message>
-        <location filename="../src/app/main.cpp" line="137"/>
+        <location filename="../src/app/main.cpp" line="138"/>
         <source>Could not read the saved state; started with the defaults</source>
         <translation>Не вдалося прочитати збережений стан; почато з типового</translation>
     </message>
@@ -834,66 +1153,66 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="824"/>
+        <location filename="../src/app/pane_widget.cpp" line="835"/>
         <source>Left pane</source>
         <translation>Ліва панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="824"/>
+        <location filename="../src/app/pane_widget.cpp" line="835"/>
         <source>Right pane</source>
         <translation>Права панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1408"/>
+        <location filename="../src/app/pane_widget.cpp" line="1461"/>
         <source>(no folder)</source>
         <translation>(немає папки)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="831"/>
+        <location filename="../src/app/pane_widget.cpp" line="842"/>
         <source>%1: Places | Mine</source>
         <translation>%1: Місця | Мої</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="182"/>
-        <location filename="../src/app/pane_widget.cpp" line="183"/>
+        <location filename="../src/app/pane_widget.cpp" line="185"/>
+        <location filename="../src/app/pane_widget.cpp" line="186"/>
         <source>All tabs</source>
         <translation>Усі вкладки</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="217"/>
+        <location filename="../src/app/pane_widget.cpp" line="220"/>
         <source>Back (%1)</source>
         <translation>Назад (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="219"/>
+        <location filename="../src/app/pane_widget.cpp" line="222"/>
         <source>Forward (%1)</source>
         <translation>Вперед (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="220"/>
+        <location filename="../src/app/pane_widget.cpp" line="223"/>
         <source>Up (%1)</source>
         <translation>Вгору (%1)</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="225"/>
+        <location filename="../src/app/pane_widget.cpp" line="228"/>
         <source>Address</source>
         <translation>Адреса</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="229"/>
-        <location filename="../src/app/pane_widget.cpp" line="230"/>
+        <location filename="../src/app/pane_widget.cpp" line="232"/>
+        <location filename="../src/app/pane_widget.cpp" line="233"/>
         <source>History</source>
         <translation>Історія</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="331"/>
-        <location filename="../src/app/pane_widget.cpp" line="332"/>
-        <location filename="../src/app/pane_widget.cpp" line="1481"/>
+        <location filename="../src/app/pane_widget.cpp" line="342"/>
+        <location filename="../src/app/pane_widget.cpp" line="343"/>
+        <location filename="../src/app/pane_widget.cpp" line="1534"/>
         <source>Close</source>
         <translation>Закрити</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="899"/>
+        <location filename="../src/app/pane_widget.cpp" line="941"/>
         <source>Searching: %Ln folder(s) looked through, %1 found</source>
         <extracomment>The pane status line while the search in subfolders runs. %n: folders read so far, %1: items found.</extracomment>
         <translation>
@@ -903,7 +1222,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="902"/>
+        <location filename="../src/app/pane_widget.cpp" line="944"/>
         <source>Found %1 in %Ln folder(s)</source>
         <extracomment>The pane status line when the search in subfolders is done. %1: items found, %n: folders read.</extracomment>
         <translation>
@@ -913,7 +1232,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="906"/>
+        <location filename="../src/app/pane_widget.cpp" line="948"/>
         <source>Search stopped: %1 found, %Ln folder(s) looked through</source>
         <extracomment>The pane status line when the user stopped the search. %1: items found, %n: folders read.</extracomment>
         <translation>
@@ -923,7 +1242,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="912"/>
+        <location filename="../src/app/pane_widget.cpp" line="954"/>
         <source>%Ln folder(s) could not be read</source>
         <extracomment>The end of the search status line: folders the search could not read.</extracomment>
         <translation>
@@ -933,41 +1252,53 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="914"/>
+        <location filename="../src/app/pane_widget.cpp" line="956"/>
         <source>%1, %2</source>
         <comment>search status, folders not read</comment>
         <extracomment>The search status line: %1 what was found, %2 how many folders could not be read.</extracomment>
         <translation>%1, %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="931"/>
+        <location filename="../src/app/pane_widget.cpp" line="971"/>
+        <source>Nothing found passes the filters. Remove a filter to see more.</source>
+        <extracomment>In place of the list: the search found items, but the filters by column leave all of them out.</extracomment>
+        <translation>Жоден знайдений елемент не проходить фільтри. Приберіть фільтр, щоб побачити більше.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="973"/>
+        <source>Nothing in this folder passes the filters. Remove a filter to see more.</source>
+        <extracomment>In place of the list: the filters by column leave every item of the folder out.</extracomment>
+        <translation>Жоден елемент цієї папки не проходить фільтри. Приберіть фільтр, щоб побачити більше.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/pane_widget.cpp" line="984"/>
         <source>Nothing named “%1” in “%2” and its subfolders.</source>
         <extracomment>In place of the list: the search in subfolders found nothing. %1: the search text, %2: the folder.</extracomment>
         <translation>Нічого не знайдено за «%1» у «%2» і підпапках.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="936"/>
+        <location filename="../src/app/pane_widget.cpp" line="989"/>
         <source>No names with “%1” in this folder. Tick “in subfolders” (Ins) to look deeper.</source>
         <extracomment>In place of the list: no name in the folder has the text. %1: the search text.</extracomment>
         <translation>У цій папці немає назв із «%1». Позначте «у підпапках» (Ins), щоб шукати глибше.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="947"/>
+        <location filename="../src/app/pane_widget.cpp" line="1000"/>
         <source>Folder %1 no longer exists, opened %2</source>
         <translation>Папки %1 більше немає, відкрито %2</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1087"/>
+        <location filename="../src/app/pane_widget.cpp" line="1140"/>
         <source>Folder not found</source>
         <translation>Папку не знайдено</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1154"/>
+        <location filename="../src/app/pane_widget.cpp" line="1207"/>
         <source>No folder</source>
         <translation>Немає папки</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1157"/>
+        <location filename="../src/app/pane_widget.cpp" line="1210"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Читання... %n об&apos;єкт</numerusform>
@@ -976,13 +1307,13 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1172"/>
+        <location filename="../src/app/pane_widget.cpp" line="1225"/>
         <source>Showing %1 of %2</source>
         <extracomment>The pane status line while the name filter narrows the folder. %1: rows shown, %2: all of them.</extracomment>
         <translation>Показано %1 з %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1177"/>
+        <location filename="../src/app/pane_widget.cpp" line="1230"/>
         <location filename="../src/app/transfer_probe.cpp" line="1044"/>
         <source>%n object(s)</source>
         <translation>
@@ -992,13 +1323,13 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1180"/>
+        <location filename="../src/app/pane_widget.cpp" line="1233"/>
         <source>%1, %2</source>
         <comment>objects, hidden</comment>
         <translation>%1, %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1180"/>
+        <location filename="../src/app/pane_widget.cpp" line="1233"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n прихований</numerusform>
@@ -1007,82 +1338,82 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1184"/>
+        <location filename="../src/app/pane_widget.cpp" line="1237"/>
         <source>Unavailable</source>
         <translation>Недоступно</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1187"/>
+        <location filename="../src/app/pane_widget.cpp" line="1240"/>
         <source>Reading stopped</source>
         <translation>Читання зупинено</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1203"/>
+        <location filename="../src/app/pane_widget.cpp" line="1256"/>
         <source>This folder does not exist.</source>
         <translation>Цієї папки не існує.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1206"/>
+        <location filename="../src/app/pane_widget.cpp" line="1259"/>
         <source>Access to this folder is denied.</source>
         <translation>Доступ до цієї папки заборонено.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1209"/>
+        <location filename="../src/app/pane_widget.cpp" line="1262"/>
         <source>Drive unavailable</source>
         <translation>Диск недоступний</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1210"/>
+        <location filename="../src/app/pane_widget.cpp" line="1263"/>
         <source>The device is not ready.</source>
         <translation>Пристрій не готовий.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1213"/>
+        <location filename="../src/app/pane_widget.cpp" line="1266"/>
         <source>This location is offline.</source>
         <translation>Це розташування поза мережею.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1216"/>
+        <location filename="../src/app/pane_widget.cpp" line="1269"/>
         <source>This folder cannot be read.</source>
         <translation>Цю папку неможливо прочитати.</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1471"/>
+        <location filename="../src/app/pane_widget.cpp" line="1524"/>
         <source>New tab</source>
         <translation>Нова вкладка</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1477"/>
+        <location filename="../src/app/pane_widget.cpp" line="1530"/>
         <source>Duplicate to other pane</source>
         <translation>Дублювати в іншу панель</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1482"/>
+        <location filename="../src/app/pane_widget.cpp" line="1535"/>
         <source>Close other tabs</source>
         <translation>Закрити інші вкладки</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1488"/>
+        <location filename="../src/app/pane_widget.cpp" line="1541"/>
         <source>Reopen closed tab</source>
         <translation>Відкрити закриту вкладку</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1561"/>
+        <location filename="../src/app/pane_widget.cpp" line="1614"/>
         <source>Clear history</source>
         <translation>Очистити історію</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1562"/>
+        <location filename="../src/app/pane_widget.cpp" line="1615"/>
         <source>Clear the history of visited places?</source>
         <translation>Очистити історію відвіданих місць?</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1566"/>
+        <location filename="../src/app/pane_widget.cpp" line="1619"/>
         <source>Yes</source>
         <translation>Так</translation>
     </message>
     <message>
-        <location filename="../src/app/pane_widget.cpp" line="1567"/>
+        <location filename="../src/app/pane_widget.cpp" line="1620"/>
         <source>No</source>
         <translation>Ні</translation>
     </message>
@@ -1143,12 +1474,12 @@
 <context>
     <name>duo::app::SearchButton</name>
     <message>
-        <location filename="../src/app/search_row.cpp" line="46"/>
+        <location filename="../src/app/search_row.cpp" line="129"/>
         <source>Hide search</source>
         <translation>Сховати пошук</translation>
     </message>
     <message>
-        <location filename="../src/app/search_row.cpp" line="46"/>
+        <location filename="../src/app/search_row.cpp" line="129"/>
         <source>Search (%1)</source>
         <translation>Пошук (%1)</translation>
     </message>
@@ -1156,19 +1487,19 @@
 <context>
     <name>duo::app::SearchRow</name>
     <message>
-        <location filename="../src/app/search_row.cpp" line="73"/>
-        <location filename="../src/app/search_row.cpp" line="74"/>
+        <location filename="../src/app/search_row.cpp" line="156"/>
+        <location filename="../src/app/search_row.cpp" line="157"/>
         <source>Filter by name</source>
         <translation>Фільтр за назвою</translation>
     </message>
     <message>
-        <location filename="../src/app/search_row.cpp" line="81"/>
+        <location filename="../src/app/search_row.cpp" line="164"/>
         <source>in subfolders</source>
         <extracomment>The tick next to the search field: look for the name in all subfolders too.</extracomment>
         <translation>у підпапках</translation>
     </message>
     <message>
-        <location filename="../src/app/search_row.cpp" line="84"/>
+        <location filename="../src/app/search_row.cpp" line="168"/>
         <source>Look in all subfolders too (Ins in the field)</source>
         <translation>Шукати також в усіх підпапках (Ins у полі)</translation>
     </message>
