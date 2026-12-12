@@ -27,6 +27,7 @@ struct SubfolderSearch::Run
     QString root;
     NameMatcher matcher;
     bool showHidden = false;
+    DeviceId deviceId;
 
     std::atomic<bool> stopped{false};
     std::atomic<qint64> folders{0};
@@ -50,6 +51,8 @@ void SubfolderSearch::Run::walk()
     };
     std::deque<Pending> queue;
     queue.push_back({root, {}});
+    // Folders on another device than the root are not walked into (mount points).
+    const std::optional<quint64> rootDevice = deviceId ? deviceId(root) : std::nullopt;
     QList<FolderItem> items;
     while (!queue.empty() && !stopped.load(std::memory_order_relaxed)) {
         Pending folder = std::move(queue.front());
@@ -73,9 +76,11 @@ void SubfolderSearch::Run::walk()
             if (item.isHidden && !showHidden)
                 continue;
             if (item.isFolder && !item.isSymbolicLink) {
-                queue.push_back({base + item.name, folder.relative.isEmpty()
-                                                       ? item.name
-                                                       : folder.relative + QLatin1Char('/') + item.name});
+                const QString path = base + item.name;
+                if (!rootDevice || deviceId(path) == rootDevice) {
+                    queue.push_back({path, folder.relative.isEmpty() ? item.name
+                                                                     : folder.relative + QLatin1Char('/') + item.name});
+                }
             }
             if (matcher.matches(item.name)) {
                 item.folder = folder.relative;
@@ -98,6 +103,7 @@ SubfolderSearch::SubfolderSearch(QObject *parent)
 {
     m_timer.setInterval(kBatchMs);
     connect(&m_timer, &QTimer::timeout, this, &SubfolderSearch::poll);
+    m_deviceId = [](const QString &path) { return platform::folderDeviceId(path); };
 }
 
 SubfolderSearch::~SubfolderSearch()
@@ -113,6 +119,7 @@ void SubfolderSearch::start(const QString &root, const NameMatcher &matcher, boo
     run->root = root;
     run->matcher = matcher;
     run->showHidden = showHidden;
+    run->deviceId = m_deviceId;
     m_run = run;
     m_running = true;
     QThreadPool::globalInstance()->start([run] { run->walk(); });

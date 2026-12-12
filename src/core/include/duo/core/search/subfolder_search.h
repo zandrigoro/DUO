@@ -8,7 +8,9 @@
 #include <QString>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
+#include <optional>
 
 namespace duo::core {
 
@@ -18,6 +20,9 @@ namespace duo::core {
 //
 // - Folder links (symbolic links, Windows junctions and mount points) are listed when their
 //   name matches but never walked into: no loops, no files walked twice.
+// - A folder on another device than the root (macOS and Linux: another st_dev, such as a mount
+//   point, /proc or a network share; task 036) is listed but not walked into, as Windows does
+//   with mount points.
 // - Hidden items are left out unless `showHidden`; a hidden folder is then not walked either.
 // - A folder that cannot be read is skipped and counted (unreadable()).
 // - Folders are walked nearest first (breadth first), so the nearest results come first.
@@ -33,6 +38,9 @@ class SubfolderSearch : public QObject
 public:
     static constexpr int kBatchMs = 100;
 
+    // The device (file system) a folder is on; empty when it cannot be told.
+    using DeviceId = std::function<std::optional<quint64>(const QString &path)>;
+
     explicit SubfolderSearch(QObject *parent = nullptr);
     // Stops the walk; does not wait for its worker.
     ~SubfolderSearch() override;
@@ -41,6 +49,9 @@ public:
     void start(const QString &root, const NameMatcher &matcher, bool showHidden);
     // Stops the running walk; what was taken stays taken. Nothing when none runs.
     void stop();
+    // How the next walks tell the device of a folder (default: platform::folderDeviceId). For
+    // tests, to fake a second device.
+    void setDeviceId(DeviceId deviceId) { m_deviceId = std::move(deviceId); }
 
     // A walk runs (started, not stopped, not finished).
     bool isRunning() const { return m_running; }
@@ -69,6 +80,7 @@ private:
     void poll();
 
     std::shared_ptr<Run> m_run;
+    DeviceId m_deviceId;
     bool m_running = false;
     QTimer m_timer;
 };

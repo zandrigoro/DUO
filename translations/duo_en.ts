@@ -32,7 +32,7 @@
 <context>
     <name>duo::app::PaneWidget</name>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="899"/>
+        <location filename="../src/app/pane_widget.cpp" line="941"/>
         <source>Searching: %Ln folder(s) looked through, %1 found</source>
         <extracomment>The pane status line while the search in subfolders runs. %n: folders read so far, %1: items found.</extracomment>
         <translation>
@@ -41,7 +41,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="902"/>
+        <location filename="../src/app/pane_widget.cpp" line="944"/>
         <source>Found %1 in %Ln folder(s)</source>
         <extracomment>The pane status line when the search in subfolders is done. %1: items found, %n: folders read.</extracomment>
         <translation>
@@ -50,7 +50,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="906"/>
+        <location filename="../src/app/pane_widget.cpp" line="948"/>
         <source>Search stopped: %1 found, %Ln folder(s) looked through</source>
         <extracomment>The pane status line when the user stopped the search. %1: items found, %n: folders read.</extracomment>
         <translation>
@@ -59,7 +59,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="912"/>
+        <location filename="../src/app/pane_widget.cpp" line="954"/>
         <source>%Ln folder(s) could not be read</source>
         <extracomment>The end of the search status line: folders the search could not read.</extracomment>
         <translation>
@@ -68,7 +68,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1157"/>
+        <location filename="../src/app/pane_widget.cpp" line="1210"/>
         <source>Reading... %n object(s)</source>
         <translation>
             <numerusform>Reading... %n object</numerusform>
@@ -76,7 +76,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1177"/>
+        <location filename="../src/app/pane_widget.cpp" line="1230"/>
         <location filename="../src/app/transfer_probe.cpp" line="1044"/>
         <source>%n object(s)</source>
         <translation>
@@ -85,7 +85,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/pane_widget.cpp" line="1180"/>
+        <location filename="../src/app/pane_widget.cpp" line="1233"/>
         <source>%n hidden</source>
         <translation>
             <numerusform>%n hidden</numerusform>

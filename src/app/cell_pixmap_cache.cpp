@@ -130,7 +130,9 @@ void CellPixmapCache::paint(QPainter *painter, const QStyleOptionViewItem &optio
         cell.setFont(painter->font());
         cell.setPen(painter->pen());
         cell.translate(-option.rect.topLeft());
-        cell.fillRect(option.rect, viewport->palette().brush(viewport->backgroundRole()));
+        // At fractional scale the rounded-up pixmap can extend one pixel past
+        // the logical cell. Fill that edge too, including on the last column.
+        cell.fillRect(option.rect.adjusted(0, 0, 1, 1), viewport->palette().brush(viewport->backgroundRole()));
         draw(&cell);
     }
     painter->drawPixmap(option.rect.topLeft(), *pixmap);

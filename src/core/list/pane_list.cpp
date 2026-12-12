@@ -2,6 +2,7 @@
 
 #include "duo/core/list/file_list_columns.h"
 
+#include "duo/core/platform/directory_lister.h"
 #include "duo/core/platform/path_case.h"
 #include "duo/core/platform/volume_root.h"
 #include "duo/core/targets/target_comparer.h"
@@ -68,8 +69,8 @@ PaneList::PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settin
         if (showsResults())
             startSearch();
     });
-    connect(&m_search, &SubfolderSearch::found, this, &PaneList::onSearchFound);
-    connect(&m_search, &SubfolderSearch::finished, this, &PaneList::onSearchFinished);
+    m_deviceId = [](const QString &path) { return platform::folderDeviceId(path); };
+    replaceSearch();
     connect(&m_mergeWatcher, &QFutureWatcher<PreparedRead>::finished, this, &PaneList::onMerged);
 
     syncWithTab();
@@ -78,7 +79,11 @@ PaneList::PaneList(WindowLayoutState &state, PaneSide side, ListSettings &settin
 PaneList::~PaneList()
 {
     cancelRead();
-    m_search.stop();
+    m_search->stop();
+    for (const TabSearch &tabSearch : std::as_const(m_searches)) {
+        if (tabSearch.parked && tabSearch.parked->search)
+            tabSearch.parked->search->stop();
+    }
 }
 
 QString PaneList::folderPath() const
@@ -102,14 +107,15 @@ void PaneList::syncWithTab()
         return; // the same tab shows the same target: nothing to do
 
     const bool otherTab = tabId != m_tabId;
-    // Going to another folder in the same tab clears its search text (the tick stays). The
-    // results of the place being left are dropped (another tab searches again when shown).
+    // Going to another folder in the same tab clears its search text (the tick and the filters
+    // stay). The results of the place being left are dropped; those of a tab being left stay
+    // with that tab (keepLeavingTab).
     if (tab && !otherTab) {
         if (TabSearch *tabSearch = activeSearch())
             tabSearch->text.clear();
     }
-    if (showsResults()) {
-        m_search.stop();
+    if (showsResults() && (!otherTab || !tab)) {
+        m_search->stop();
         m_searchPause.stop();
         ++m_resultsGeneration;
         m_foundWaiting.clear();
@@ -140,7 +146,11 @@ void PaneList::syncWithTab()
     if (otherTab)
         m_model.clear(); // the other tab's sort is not applied to the rows being left
     applyTabView();
+    if (otherTab)
+        dropClosedTabs();
     if (tab) {
+        if (otherTab && restoreParkedResults(*tab))
+            return;
         if (otherTab && showKeptListing(*tab)) {
             applySearch(true);
             return;
@@ -157,6 +167,7 @@ void PaneList::syncWithTab()
         m_model.clear();
         m_status = Status::NoFolder;
         m_model.setNameFilter({});
+        m_model.setColumnFilters({});
         emit statusChanged();
         emit searchChanged();
     }
@@ -164,8 +175,12 @@ void PaneList::syncWithTab()
 
 void PaneList::keepLeavingTab()
 {
-    if (!m_tabId || showsResults())
-        return; // search results are not kept: they are searched again
+    if (!m_tabId)
+        return;
+    if (showsResults()) {
+        parkResults(); // the results stay with the tab (task 036)
+        return;
+    }
     const int row = m_model.focusedRow();
     const QString focused = row >= 0 ? m_model.itemAt(row).name : QString();
     m_state.rememberTabPlace(*m_tabId, focused, m_scrollOffset);

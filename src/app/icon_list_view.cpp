@@ -85,14 +85,18 @@ public:
         const qreal opacity = painter->opacity();
         if (model->isRowCut(index.row()))
             painter->setOpacity(opacity * kCutOpacity);
-        m_cache.paint(painter, option, index, [&](QPainter *target) {
-            QStyleOptionViewItem tile = option;
-            initStyleOption(&tile, index);
-            setUpTile(tile, index);
-            const QWidget *widget = option.widget;
-            QStyle *style = widget ? widget->style() : QApplication::style();
-            style->drawControl(QStyle::CE_ItemViewItem, &tile, target, widget);
-        });
+        if (const std::optional<core::NameMatcher::Part> part = model->matchedPart(index.row())) {
+            paintMarked(painter, option, index, *part); // not cached: it changes with every key
+        } else {
+            m_cache.paint(painter, option, index, [&](QPainter *target) {
+                QStyleOptionViewItem tile = option;
+                initStyleOption(&tile, index);
+                setUpTile(tile, index);
+                const QWidget *widget = option.widget;
+                QStyle *style = widget ? widget->style() : QApplication::style();
+                style->drawControl(QStyle::CE_ItemViewItem, &tile, target, widget);
+            });
+        }
         painter->setOpacity(opacity);
         if (option.state & QStyle::State_HasFocus)
             paintFocusFrame(painter, option.rect, option.palette);
@@ -102,6 +106,76 @@ public:
     }
 
 private:
+    // The tile as the style draws it, without its text; then the two lines of the name with the
+    // part the search text was found in drawn in the accent colour and underlined, as the table
+    // does (task 036).
+    void paintMarked(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index,
+                     core::NameMatcher::Part part) const
+    {
+        QStyleOptionViewItem tile = option;
+        initStyleOption(&tile, index);
+        setUpTile(tile, index);
+        const QString text = tile.text;
+        tile.text.clear();
+        const QWidget *widget = option.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &tile, painter, widget);
+        tile.text = text;
+        const QRect area = style->subElementRect(QStyle::SE_ItemViewItemText, &tile, widget);
+
+        const QString name = index.data(FileListModel::FullNameRole).toString();
+        const bool selected = tile.state.testFlag(QStyle::State_Selected);
+        const QColor plain = tile.palette.color(QPalette::Normal, selected ? QPalette::HighlightedText : QPalette::Text);
+        const QColor accent = selected ? plain : tile.palette.color(QPalette::Normal, QPalette::Accent);
+        const QStringList lines = text.split(QLatin1Char('\n'));
+        // Where each shown character comes from in the name (-1 for the … of an elided line).
+        qsizetype lineStart = 0;
+        painter->save();
+        painter->setClipRect(area);
+        const QFontMetrics metrics(tile.font);
+        for (int l = 0; l < lines.size(); ++l) {
+            const QString &line = lines[l];
+            if (l > 0) {
+                lineStart = lines[0].size();
+                while (lineStart < name.size() && name[lineStart].isSpace())
+                    ++lineStart; // the space the line broke at
+            }
+            const qsizetype restSize = name.size() - lineStart;
+            const qsizetype ellipsis = l > 0 ? line.indexOf(QChar(0x2026)) : -1;
+            const bool elided = l > 0 && ellipsis >= 0 && line.size() != restSize;
+            const auto source = [&](qsizetype p) -> qsizetype {
+                if (!elided || p < ellipsis)
+                    return lineStart + p;
+                if (p == ellipsis)
+                    return -1;
+                return lineStart + restSize - (line.size() - p);
+            };
+            const auto marked = [&](qsizetype p) {
+                const qsizetype at = source(p);
+                return at >= part.start && at < part.start + part.length;
+            };
+            int x = area.left() + (area.width() - metrics.horizontalAdvance(line)) / 2;
+            const int y = area.top() + l * metrics.lineSpacing();
+            qsizetype from = 0;
+            while (from < line.size()) {
+                const bool mark = marked(from);
+                qsizetype to = from + 1;
+                while (to < line.size() && marked(to) == mark)
+                    ++to;
+                const QString piece = line.mid(from, to - from);
+                QFont font = tile.font;
+                font.setUnderline(mark);
+                painter->setFont(font);
+                painter->setPen(mark ? accent : plain);
+                const int width = QFontMetrics(font).horizontalAdvance(piece);
+                painter->drawText(QRect(x, y, width + 1, metrics.lineSpacing()), Qt::AlignLeft | Qt::AlignTop, piece);
+                x += width;
+                from = to;
+            }
+        }
+        painter->restore();
+    }
+
     CellPixmapCache &m_cache;
 };
 

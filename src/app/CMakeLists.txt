@@ -112,6 +112,12 @@ qt_add_executable(duo
     tree_probe.cpp
     refresh_button.h
     refresh_button.cpp
+    filter_chips.h
+    filter_chips.cpp
+    filter_popup.h
+    filter_popup.cpp
+    filter_texts.h
+    filter_texts.cpp
     search_row.h
     search_row.cpp
     search_probe.h

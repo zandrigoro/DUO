@@ -6,6 +6,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 
 namespace duo::core::platform {
 
@@ -25,5 +26,11 @@ enum class ListOutcome {
 // as fast as QDirIterator for 100,000 entries), the others with Qt.
 ListOutcome listDirectory(const QString &path, QList<FolderItem> &items, int batchSize,
                           const std::function<bool(qsizetype entriesSoFar)> &onBatch);
+
+// The device (file system) a folder is on, to tell a mount point inside a tree (task 036).
+// macOS and Linux: st_dev of the folder itself (a link is not followed). Windows: empty, as
+// the lister already marks mount points and junctions as links. Empty when the folder cannot
+// be looked at.
+std::optional<quint64> folderDeviceId(const QString &path);
 
 } // namespace duo::core::platform

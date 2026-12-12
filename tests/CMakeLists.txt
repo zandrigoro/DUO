@@ -43,6 +43,7 @@ duo_add_test(tst_clipboard)
 duo_add_test(tst_drag)
 duo_add_test(tst_selection)
 duo_add_test(tst_search)
+duo_add_test(tst_filters)
 # The texts of docs/TEXTS.md in every translations/duo_*.ts (task 033).
 duo_add_test(tst_texts)
 target_compile_definitions(tst_texts PRIVATE DUO_TRANSLATIONS_DIR="${PROJECT_SOURCE_DIR}/translations")
@@ -74,6 +75,19 @@ foreach(name tst_open_files tst_drag_window tst_search_window)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
     target_link_libraries(${name} PRIVATE Qt6::Widgets)
 endforeach()
+
+# The words of the filters by column (task 036), in English and Ukrainian.
+duo_add_test(tst_filter_texts)
+target_sources(tst_filter_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app/filter_texts.cpp)
+target_include_directories(tst_filter_texts PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+qt_add_lrelease(
+    TS_FILES ${PROJECT_SOURCE_DIR}/translations/duo_uk.ts ${PROJECT_SOURCE_DIR}/translations/duo_en.ts
+    LRELEASE_TARGET tst_filter_texts_lrelease
+    QM_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n_filters
+    QM_FILES_OUTPUT_VARIABLE tst_filter_texts_qm)
+add_dependencies(tst_filter_texts tst_filter_texts_lrelease)
+qt_add_resources(tst_filter_texts "tst_filter_texts_i18n"
+    PREFIX "/i18n" BASE ${CMAKE_CURRENT_BINARY_DIR}/i18n_filters FILES ${tst_filter_texts_qm})
 
 # DUO closes cleanly (task 034): the real program, started by the test, ends with 0.
 duo_add_test(tst_quit)

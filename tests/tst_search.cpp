@@ -18,6 +18,7 @@
 #include "duo/core/list/file_list_model.h"
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
+#include "duo/core/platform/directory_lister.h"
 #include "duo/core/search/name_matcher.h"
 #include "duo/core/search/subfolder_search.h"
 #include "test_support.h"
@@ -44,11 +45,13 @@ bool writeFile(const QString &path)
     return file.open(QIODevice::WriteOnly) && file.write("x") == 1;
 }
 
-Workspace workspaceWith(const QString &path)
+Workspace workspaceWith(const QString &path, const QString &secondTab = {})
 {
-    const auto pane = [&path] {
+    const auto pane = [&path, &secondTab] {
         TabSet set;
         set.tabs.emplace_back(FolderTarget{path});
+        if (!secondTab.isEmpty())
+            set.tabs.emplace_back(FolderTarget{secondTab});
         PaneState state;
         state.tabSets.push_back(std::move(set));
         return state;
@@ -272,6 +275,34 @@ private slots:
         QCOMPARE(search.foldersRead(), 2);
     }
 
+    void doesNotWalkIntoAnotherDevice()
+    {
+        // A fake second device: "mounted" and what is in it are on device 2, the rest on 1.
+        QVERIFY(writeFile(m_root + QStringLiteral("/mounted/inside match.txt")));
+        QVERIFY(writeFile(m_root + QStringLiteral("/plain/match here.txt")));
+        SubfolderSearch search;
+        search.setDeviceId([](const QString &path) -> std::optional<quint64> {
+            return path.contains(QLatin1String("mounted")) ? 2 : 1;
+        });
+        const QList<FolderItem> found = searchAll(m_root, QStringLiteral("m"), false, &search);
+        QCOMPARE(pathsOf(found), (QStringList{QStringLiteral("mounted"), QStringLiteral("plain/match here.txt")}));
+        QCOMPARE(search.foldersRead(), 2); // root and plain: "mounted" is listed, not entered
+    }
+
+    void doesNotWalkIntoARealMountOnLinux()
+    {
+        if (!duo::tests::isLinux())
+            QSKIP("/dev/pts as a second file system inside /dev is a Linux thing");
+        if (!QFileInfo::exists(QStringLiteral("/dev/pts/ptmx")) || !QFileInfo::exists(QStringLiteral("/dev/ptmx")))
+            QSKIP("this system has no /dev/ptmx and /dev/pts/ptmx");
+        if (platform::folderDeviceId(QStringLiteral("/dev")) == platform::folderDeviceId(QStringLiteral("/dev/pts")))
+            QSKIP("/dev/pts is not mounted as its own file system here");
+        const QList<FolderItem> found = searchAll(QStringLiteral("/dev"), QStringLiteral("ptmx"), true);
+        const QStringList paths = pathsOf(found);
+        QVERIFY2(paths.contains(QStringLiteral("ptmx")), qPrintable(paths.join(QLatin1Char(','))));
+        QVERIFY2(!paths.contains(QStringLiteral("pts/ptmx")), qPrintable(paths.join(QLatin1Char(','))));
+    }
+
     void skipsAndCountsAnUnreadableFolder()
     {
         QVERIFY(writeFile(m_root + QStringLiteral("/open/found.txt")));
@@ -464,12 +495,78 @@ private slots:
                                 kWaitMs));
     }
 
+    void resultsStayWithTheirTab()
+    {
+        for (int i = 0; i < 30; ++i)
+            QVERIFY(writeFile(m_root + QStringLiteral("/d%1/found %1.txt").arg(i)));
+        const QString other = QDir(m_dir->path()).filePath(QStringLiteral("other"));
+        QVERIFY(writeFile(other + QStringLiteral("/x.txt")));
+        Pane pane(m_root, other);
+        pane.list.setSearchInSubfolders(true);
+        pane.list.setSearchText(QStringLiteral("found"));
+        QVERIFY(QTest::qWaitFor([&] { return pane.list.searchState() == PaneList::SearchState::Done; }, kWaitMs));
+        QVERIFY(QTest::qWaitFor([&] { return pane.list.model()->rowCount() == 30; }, kWaitMs));
+        FileListModel &model = *pane.list.model();
+        model.selectRow(3, FileListModel::SelectMode::Only);
+        model.selectRow(7, FileListModel::SelectMode::Toggle);
+        const QString focused = model.itemAt(model.focusedRow()).relativePath();
+        pane.list.setScrollOffset(120);
+        const int walks = pane.list.searchesStarted();
+        const int reads = pane.list.readsStarted();
+
+        pane.state.setActiveTabIndex(PaneSide::Left, 1);
+        QVERIFY(!pane.list.showsResults());
+        QVERIFY(QTest::qWaitFor([&] { return pane.ready() && model.rowCount() == 1; }, kWaitMs));
+        pane.state.setActiveTabIndex(PaneSide::Left, 0);
+
+        QCOMPARE(pane.list.searchesStarted(), walks); // no new walk
+        QVERIFY(pane.list.showsResults());
+        QCOMPARE(pane.list.searchState(), PaneList::SearchState::Done);
+        QCOMPARE(model.rowCount(), 30); // at once
+        QCOMPARE(model.selection().items, 2);
+        QCOMPARE(model.itemAt(model.focusedRow()).relativePath(), focused);
+        QCOMPARE(pane.list.takeScrollToRestore(), std::optional<int>(120));
+        QVERIFY(pane.list.isColumnVisible(FileListColumn::Folder));
+        QCOMPARE(pane.list.readsStarted(), reads + 1); // only the other tab's folder was read
+        QTest::qWait(200);
+        QCOMPARE(pane.list.searchesStarted(), walks);
+        QCOMPARE(model.rowCount(), 30);
+        // Refresh searches again.
+        pane.list.refresh();
+        QCOMPARE(pane.list.searchesStarted(), walks + 1);
+    }
+
+    void runningSearchGoesOnWhileItsTabIsNotShown()
+    {
+        for (int i = 0; i < 3000; ++i)
+            QVERIFY(QDir().mkpath(m_root + QStringLiteral("/f%1/g").arg(i)));
+        QVERIFY(writeFile(m_root + QStringLiteral("/f2999/g/needle.txt")));
+        const QString other = QDir(m_dir->path()).filePath(QStringLiteral("other"));
+        QVERIFY(QDir().mkpath(other));
+        Pane pane(m_root, other);
+        pane.list.setSearchInSubfolders(true);
+        pane.list.setSearchText(QStringLiteral("needle"));
+        QVERIFY(QTest::qWaitFor([&] { return pane.list.searchesStarted() == 1; }, kWaitMs));
+        QCOMPARE(pane.list.searchState(), PaneList::SearchState::Running);
+        pane.state.setActiveTabIndex(PaneSide::Left, 1);
+        QVERIFY(!pane.list.showsResults());
+        QVERIFY(QTest::qWaitFor([&] { return pane.ready(); }, kWaitMs));
+        QTest::qWait(300);
+        pane.state.setActiveTabIndex(PaneSide::Left, 0);
+        QVERIFY(pane.list.showsResults());
+        QCOMPARE(pane.list.searchesStarted(), 1); // the same walk
+        QVERIFY(QTest::qWaitFor([&] { return pane.list.searchState() == PaneList::SearchState::Done; }, kWaitMs));
+        QVERIFY(QTest::qWaitFor([&] { return pane.list.model()->rowCount() == 1; }, kWaitMs));
+        QCOMPARE(rowPaths(*pane.list.model()), QStringList{QStringLiteral("f2999/g/needle.txt")});
+        QCOMPARE(pane.list.searchedFolders(), 6001);
+    }
+
 private:
     // One pane (the left) on `folder`, as DUO puts it together.
     struct Pane
     {
-        explicit Pane(const QString &folder)
-            : state(workspaceWith(folder))
+        explicit Pane(const QString &folder, const QString &secondTab = {})
+            : state(workspaceWith(folder, secondTab))
             , registry(FolderSourceRegistry::withBuiltInProviders())
             , list(state, PaneSide::Left, settings, registry)
         {

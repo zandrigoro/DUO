@@ -8,6 +8,9 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QLineEdit>
+#include <QListView>
+#include <QPointer>
+#include <QToolButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -30,6 +33,10 @@
 #include "main_window.h"
 #include "pane_widget.h"
 #include "qt_clipboard.h"
+#include "drop_arrow_button.h"
+#include "filter_chips.h"
+#include "filter_popup.h"
+#include "filter_texts.h"
 #include "search_row.h"
 #include "test_support.h"
 
@@ -357,6 +364,267 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return duo.model()->rowCount() == 2; }, kWaitMs));
         QCOMPARE(duo.rowOf(QStringLiteral("Notes/plan B.txt")), -1);
         QVERIFY(duo.leftList.showsResults());
+    }
+
+    // --- Filters by column (task 036).
+
+    void filtersButtonCountsAndChipsShowTheFilters()
+    {
+        Duo &duo = *m_duo;
+        duo.window.resize(1800, 700); // leave room for both chips with different system fonts
+        duo.pane()->showSearch();
+        FiltersButton *button = duo.pane()->searchRow()->filtersButton();
+        FilterChips *chips = duo.pane()->searchRow()->chips();
+        QCOMPARE(button->text(), QStringLiteral("Filters"));
+        QVERIFY(chips->chipList().isEmpty());
+        ColumnFilter size;
+        size.groups = quint8((1u << 2) | (1u << 3));
+        duo.leftList.setColumnFilter(FileListColumn::Size, size);
+        ColumnFilter name;
+        name.without = QStringLiteral("other");
+        duo.leftList.setColumnFilter(FileListColumn::Name, name);
+        QCOMPARE(button->text(), QStringLiteral("Filters (2)"));
+        QCOMPARE(chips->chipList().size(), 2);
+        QCOMPARE(chips->chipList()[0].text(), QStringLiteral("Name: without “other”"));
+        QCOMPARE(chips->chipList()[1].text(), QStringLiteral("Size: 100 KB – 100 MB"));
+        // A short chip shows its whole text (not cut at its own width).
+        QVERIFY(QTest::qWaitFor([&] { return chips->shownCount() == 2; }, 2000));
+        QCOMPARE(chips->shownText(1), chips->chipList()[1].text());
+        // The status line tells that the list is narrowed.
+        QCOMPARE(duo.model()->rowCount(), 0); // every file here is 1 byte
+        // ✕ on a chip removes its filter.
+        QVERIFY(QTest::qWaitFor([&] { return chips->shownCount() == 2; }, 2000));
+        QTest::mouseClick(chips, Qt::LeftButton, {}, chips->crossRect(1).center());
+        QVERIFY(!duo.leftList.columnFilters()[FileListColumn::Size].isSet());
+        QCOMPARE(button->text(), QStringLiteral("Filters (1)"));
+        QCOMPARE(duo.model()->rowCount(), 3);
+    }
+
+    void menuRowsCrossAndClearAll()
+    {
+        Duo &duo = *m_duo;
+        duo.pane()->showSearch();
+        duo.pane()->showFilters();
+        FilterPopup *popup = duo.pane()->filterPopup();
+        QVERIFY(popup);
+        QVERIFY(QTest::qWaitForWindowExposed(popup));
+        FilterMenuList *menu = popup->menu();
+        // One row per column, in the column order; no Folder outside results, no "Clear all" yet.
+        QCOMPARE(menu->rows().size(), std::size_t(7));
+        QCOMPARE(menu->rows()[0].name, QStringLiteral("Name"));
+        QCOMPARE(menu->rows()[6].name, QStringLiteral("Attributes"));
+        QVERIFY(!menu->rows()[2].notShown); // Size is shown by default
+        QVERIFY(menu->rows()[4].notShown);  // Created is not
+        QVERIFY(menu->crossRect(1).isEmpty());
+
+        ColumnFilter ext;
+        ext.ticked = {QStringLiteral("txt")};
+        duo.leftList.setColumnFilter(FileListColumn::Ext, ext);
+        ColumnFilter name;
+        name.without = QStringLiteral("plan");
+        duo.leftList.setColumnFilter(FileListColumn::Name, name);
+        QCOMPARE(menu->rows()[1].value, QStringLiteral("txt"));
+        QCOMPARE(menu->rows().size(), std::size_t(8)); // and "Clear all filters"
+        QCOMPARE(menu->rows()[7].name, QStringLiteral("Clear all filters"));
+        // ✕ on a menu row.
+        QVERIFY(!menu->crossRect(1).isEmpty());
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->crossRect(1).center());
+        QVERIFY(!duo.leftList.columnFilters()[FileListColumn::Ext].isSet());
+        QVERIFY(duo.leftList.columnFilters()[FileListColumn::Name].isSet());
+        // Clear all.
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->rowRect(7).center());
+        QVERIFY(!duo.leftList.columnFilters().any());
+        QCOMPARE(menu->rows().size(), std::size_t(7));
+        popup->close();
+    }
+
+    void menuKeyboard()
+    {
+        Duo &duo = *m_duo;
+        duo.pane()->showSearch();
+        duo.pane()->showFilters();
+        QPointer<FilterPopup> popup = duo.pane()->filterPopup();
+        QVERIFY(QTest::qWaitForWindowExposed(popup));
+        FilterMenuList *menu = popup->menu();
+        QVERIFY(QTest::qWaitFor([&] { return menu->hasFocus(); }, 2000));
+        QCOMPARE(menu->currentRow(), 0);
+        QTest::keyClick(menu, Qt::Key_Down);
+        QTest::keyClick(menu, Qt::Key_Down);
+        QCOMPARE(menu->currentRow(), 2); // Size
+        QTest::keyClick(menu, Qt::Key_Right);
+        QVERIFY(popup->options());
+        QCOMPARE(popup->optionsColumn(), std::optional<FileListColumn>(FileListColumn::Size));
+        QVERIFY(QTest::qWaitFor([&] { return popup->groupBox(0)->hasFocus(); }, 2000));
+        QTest::keyClick(popup->groupBox(0), Qt::Key_Space); // ticks "empty (0 B)"
+        QCOMPARE(duo.leftList.columnFilters()[FileListColumn::Size].groups, quint8(1));
+        QCOMPARE(popup->groupBox(0)->isChecked(), true);
+        QTest::keyClick(popup->groupBox(0), Qt::Key_Down);
+        QVERIFY(popup->groupBox(1)->hasFocus());
+        QTest::keyClick(popup->groupBox(1), Qt::Key_Left); // back to the menu
+        QVERIFY(!popup->options());
+        QVERIFY(menu->hasFocus());
+        QTest::keyClick(menu, Qt::Key_Return);
+        QVERIFY(popup->options());
+        QVERIFY(QTest::qWaitFor([&] { return popup->groupBox(0)->hasFocus(); }, 2000));
+        QTest::keyClick(popup->groupBox(0), Qt::Key_Escape); // one level
+        QVERIFY(!popup->options());
+        QVERIFY(popup->isVisible());
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QVERIFY(QTest::qWaitFor([&] { return popup.isNull() || !popup->isVisible(); }, 2000));
+        QCOMPARE(duo.pane()->searchRow()->filtersButton()->text(), QStringLiteral("Filters (1)"));
+    }
+
+    void listOptionsWithCountsAllAndNone()
+    {
+        Duo &duo = *m_duo;
+        QVERIFY(writeFile(m_root + QStringLiteral("/a.pdf")));
+        QVERIFY(writeFile(m_root + QStringLiteral("/b.PDF")));
+        duo.leftList.refresh();
+        QVERIFY(QTest::qWaitFor([&] { return duo.model()->rowCount() == 6; }, kWaitMs));
+        duo.pane()->showSearch();
+        duo.pane()->showFilters(FileListColumn::Ext);
+        FilterPopup *popup = duo.pane()->filterPopup();
+        QVERIFY(QTest::qWaitForWindowExposed(popup));
+        CheckListModel *list = popup->listModel();
+        QVERIFY(list);
+        QCOMPARE(list->rowCount(), 3); // (no extension), pdf, txt
+        QCOMPARE(list->index(0).data().toString(), QStringLiteral("(no extension)"));
+        QCOMPARE(list->index(1).data(CheckListModel::CountRole).toString(), QStringLiteral("2"));
+        QVERIFY(!popup->findField()->isVisible()); // 8 entries or fewer
+        QTest::mouseClick(popup->listView()->viewport(), Qt::LeftButton, {},
+                          popup->listView()->visualRect(list->index(1)).center());
+        QCOMPARE(duo.model()->rowCount(), 2);
+        QCOMPARE(duo.pane()->searchRow()->chips()->chipList()[0].text(), QStringLiteral("Ext: pdf"));
+        popup->allLink()->click();
+        QCOMPARE(duo.model()->rowCount(), 6);
+        popup->noneLink()->click();
+        QVERIFY(!duo.leftList.columnFilters().any());
+        popup->close();
+    }
+
+    void nameContainsIsTheSearchField()
+    {
+        Duo &duo = *m_duo;
+        duo.pane()->showSearch();
+        duo.pane()->showFilters(FileListColumn::Name);
+        FilterPopup *popup = duo.pane()->filterPopup();
+        QVERIFY(QTest::qWaitForWindowExposed(popup));
+        QVERIFY(popup->containsField());
+        QTest::keyClicks(popup->containsField(), QStringLiteral("plan"));
+        QCOMPARE(duo.field()->text(), QStringLiteral("plan"));
+        QCOMPARE(duo.model()->rowCount(), 1);
+        QTest::keyClicks(popup->withoutField(), QStringLiteral("here"));
+        QCOMPARE(duo.leftList.columnFilters()[FileListColumn::Name].without, QStringLiteral("here"));
+        QCOMPARE(duo.model()->rowCount(), 0);
+        duo.leftList.setSearchText(QStringLiteral("oth"));
+        QCOMPARE(popup->containsField()->text(), QStringLiteral("oth")); // and the other way
+        popup->close();
+    }
+
+    void chipsOverflowLikeTheTabs()
+    {
+        Duo &duo = *m_duo;
+        duo.window.resize(1600, 700);
+        duo.pane()->showSearch();
+        FilterChips *chips = duo.pane()->searchRow()->chips();
+        ColumnFilter size;
+        size.groups = quint8(1u << 1);
+        duo.leftList.setColumnFilter(FileListColumn::Size, size);
+        QVERIFY(QTest::qWaitFor([&] { return chips->shownCount() == 1; }, 2000));
+        QVERIFY(!chips->allButton()->isVisible()); // everything fits: no button
+
+        ColumnFilter name;
+        name.without = QStringLiteral("a rather long piece of text that makes the chip long");
+        duo.leftList.setColumnFilter(FileListColumn::Name, name);
+        ColumnFilter ext;
+        ext.ticked = {QStringLiteral("txt"), QStringLiteral("pdf"), QStringLiteral("docx")};
+        duo.leftList.setColumnFilter(FileListColumn::Ext, ext);
+        ColumnFilter modified;
+        modified.groups = 0x3f;
+        duo.leftList.setColumnFilter(FileListColumn::Modified, modified);
+        ColumnFilter attributes;
+        attributes.attributes = quint8(ReadOnlyAttribute | HiddenAttribute);
+        duo.leftList.setColumnFilter(FileListColumn::Attributes, attributes);
+        duo.window.resize(780, 700);
+        QVERIFY(QTest::qWaitFor([&] { return chips->allButton()->isVisible(); }, 2000));
+        QCOMPARE(chips->chipList().size(), 5);
+        QVERIFY(chips->shownCount() < 5);
+        // Hidden whole, never cut: every chip shown is inside the row, and the button after them.
+        for (int i = 0; i < chips->shownCount(); ++i)
+            QVERIFY(chips->rect().contains(chips->chipRect(i)));
+        QVERIFY(chips->rect().contains(chips->allButton()->geometry()));
+        if (chips->shownCount() > 0)
+            QVERIFY(chips->allButton()->geometry().left() > chips->chipRect(chips->shownCount() - 1).right());
+        // The row stays one line: no taller than the field.
+        QVERIFY(duo.pane()->searchRow()->height() <= duo.field()->sizeHint().height() + 8);
+        QCOMPARE(duo.pane()->searchRow()->filtersButton()->text(), QStringLiteral("Filters (5)"));
+
+        // The list of every chip; its ✕ removes a filter.
+        chips->allButton()->click();
+        FilterChipsPopup *list = chips->allPopup();
+        QVERIFY(list);
+        QVERIFY(QTest::qWaitForWindowExposed(list));
+        FilterChips *all = list->chips();
+        QCOMPARE(all->chipList().size(), 5);
+        QCOMPARE(all->shownCount(), 5);
+        QTest::mouseClick(all, Qt::LeftButton, {}, all->crossRect(4).center()); // Attributes
+        QVERIFY(!duo.leftList.columnFilters()[FileListColumn::Attributes].isSet());
+        QCOMPARE(all->chipList().size(), 4);
+        QCOMPARE(duo.pane()->searchRow()->filtersButton()->text(), QStringLiteral("Filters (4)"));
+        list->close();
+
+        // Wide again: the long chip shows, cut with ….
+        duo.window.resize(1600, 700);
+        QVERIFY(QTest::qWaitFor([&] { return chips->shownCount() >= 1; }, 2000));
+        QVERIFY(chips->shownText(0).endsWith(QChar(0x2026)));
+        QVERIFY(chips->shownText(0).size() < chips->chipList()[0].text().size());
+    }
+
+    void filtersStayPerTabAndHidingTheRowClearsThem()
+    {
+        Duo &duo = *m_duo;
+        duo.pane()->showSearch();
+        ColumnFilter ext;
+        ext.ticked = {QStringLiteral("txt")};
+        duo.leftList.setColumnFilter(FileListColumn::Ext, ext);
+        duo.pane()->openFolder(m_root + QStringLiteral("/Notes"));
+        QVERIFY(QTest::qWaitFor([&] { return duo.leftList.status() == PaneList::Status::Ready && duo.model()->rowCount() == 1; }, kWaitMs));
+        QVERIFY(duo.leftList.columnFilters().any()); // it stays in another folder
+        duo.pane()->searchButton()->click();         // the row is hidden
+        QVERIFY(!duo.leftList.columnFilters().any());
+    }
+
+    void iconViewMarksTheMatchedPart()
+    {
+        Duo &duo = *m_duo;
+        duo.leftList.toggleViewMode(); // icons
+        QVERIFY(QTest::qWaitFor([&] { return duo.pane()->currentView()->isVisible(); }, 2000));
+        // Antialiasing can leave very few fully opaque glyph pixels. Use a
+        // distinctive accent and count its blends with the neutral background.
+        auto *view = duo.view();
+        QPalette palette = view->palette();
+        palette.setColor(QPalette::Accent, Qt::magenta);
+        palette.setColor(QPalette::Base, Qt::white);
+        palette.setColor(QPalette::Text, Qt::black);
+        view->setPalette(palette);
+        const auto accentPixels = [&] {
+            const QImage image = view->viewport()->grab().toImage();
+            int count = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const QRgb pixel = image.pixel(x, y);
+                    if (qRed(pixel) > 240 && qBlue(pixel) > 240 && qGreen(pixel) < 128)
+                        ++count;
+                }
+            return count;
+        };
+        const int before = accentPixels();
+        duo.pane()->showSearch();
+        QTest::keyClicks(duo.field(), QStringLiteral("plan"));
+        QCOMPARE(duo.model()->rowCount(), 1);
+        duo.model()->clearSelection();
+        duo.model()->setFocusedRow(-1);
+        QVERIFY2(accentPixels() > before + 5, "no part of the name is drawn in the accent colour");
     }
 
 private:
