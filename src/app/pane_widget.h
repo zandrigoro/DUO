@@ -42,6 +42,7 @@ class RefreshButton;
 class RenameEditor;
 class SearchButton;
 class SearchRow;
+class FilterPopup;
 class Spinner;
 class TabBar;
 class TabListPopup;
@@ -99,6 +100,9 @@ public:
     bool showsResults() const { return m_list.showsResults(); }
     // Ctrl+F: shows the search row and puts the cursor in its field (all of the text selected).
     void showSearch();
+    // The Filters menu under its button (task 036), with the options of `column` open.
+    void showFilters(std::optional<core::FileListColumn> column = std::nullopt);
+    FilterPopup *filterPopup() const;
 
     // A tab key (Ctrl+N, Ctrl+W, ...) for this pane.
     void runTabAction(TabAction action);
@@ -246,6 +250,7 @@ private:
     QToolButton *m_historyButton = nullptr;
     SearchButton *m_searchButton = nullptr;
     SearchRow *m_searchRow = nullptr;
+    QPointer<FilterPopup> m_filterPopup;
     Spinner *m_spinner = nullptr;
     QPointer<HistoryPopup> m_historyPopup;
     QPointer<HistoryPopup> m_typingList;

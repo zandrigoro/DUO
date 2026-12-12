@@ -50,11 +50,13 @@ PaneList::TabSearch *PaneList::activeSearch()
 void PaneList::setSearchRowShown(bool shown)
 {
     TabSearch *tabSearch = activeSearch();
-    if (!tabSearch || (tabSearch->rowShown == shown && (shown || tabSearch->text.isEmpty())))
+    if (!tabSearch || (tabSearch->rowShown == shown && (shown || (tabSearch->text.isEmpty() && !tabSearch->filters.any()))))
         return;
     tabSearch->rowShown = shown;
-    if (!shown)
+    if (!shown) {
         tabSearch->text.clear();
+        tabSearch->filters = {}; // no filter works unseen
+    }
     applySearch(true);
 }
 

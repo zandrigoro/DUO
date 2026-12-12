@@ -1,15 +1,27 @@
 #pragma once
 
+#include <QList>
 #include <QTimer>
 #include <QToolButton>
 #include <QWidget>
 
 class QCheckBox;
+class QHBoxLayout;
 class QLineEdit;
 class QPainter;
 class QRectF;
 
 namespace duo::app {
+
+struct FilterChip;
+class FilterChips;
+class FiltersButton;
+
+// A check box square in `rect`: filled with the accent colour and a painted tick when ticked,
+// else an empty square (no glyph of the windows11 style, see TickStyle in search_row.cpp).
+void paintTickBox(QPainter &painter, const QRect &rect, const QPalette &palette, bool ticked, bool enabled = true);
+// Gives a check box DUO's tick (a ticked box drawn by paintTickBox).
+void useTickStyle(QCheckBox *box);
 
 // A magnifying glass drawn in `color` inside `box` (no emoji, no symbol font: the GDI font
 // engine draws no colour emoji). For the lens button, the tab of search results and the field.
@@ -34,7 +46,8 @@ protected:
 };
 
 // The search row of a pane, under the address row: the name field ("Filter by name", ✕ inside
-// clears it) and the "in subfolders" tick; task 036 adds "Filters" after the tick. It only
+// clears it), the "in subfolders" tick, the "Filters" button and the chips of the filters set
+// (task 036). It only
 // shows what it is given and reports the user's keys; the pane passes them to Core.
 // Keys in the field: Esc clears it, Esc in an empty field asks to give the keyboard back to
 // the list (leaveRequested), Enter asks the same with the cursor on the first row
@@ -48,6 +61,9 @@ public:
 
     QLineEdit *field() const { return m_field; }
     QCheckBox *subfoldersBox() const { return m_subfolders; }
+    FiltersButton *filtersButton() const { return m_filters; }
+    FilterChips *chips() const { return m_chips; }
+    void setChips(const QList<FilterChip> &chips);
 
     // Shows the text and the tick without reporting them back.
     void setState(const QString &text, bool inSubfolders);
@@ -64,6 +80,9 @@ protected:
 private:
     QLineEdit *m_field = nullptr;
     QCheckBox *m_subfolders = nullptr;
+    FiltersButton *m_filters = nullptr;
+    FilterChips *m_chips = nullptr;
+    QHBoxLayout *m_layout = nullptr;
 };
 
 // A small turning circle while a search runs (the pane status bar).

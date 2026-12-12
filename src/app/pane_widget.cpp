@@ -48,6 +48,9 @@
 #include "refresh_button.h"
 #include "list_icons.h"
 #include "rename_editor.h"
+#include "filter_chips.h"
+#include "filter_popup.h"
+#include "filter_texts.h"
 #include "search_row.h"
 #include "segment_bar.h"
 #include "selection_texts.h"
@@ -259,6 +262,14 @@ PaneWidget::PaneWidget(core::WindowLayoutState &state, core::PaneList &list,
         m_list.setSearchInSubfolders(on);
     });
     connect(m_searchRow, &SearchRow::leaveRequested, this, [this] { currentView()->setFocus(); });
+    // Filters by column (task 036).
+    connect(m_searchRow->filtersButton(), &QToolButton::clicked, this, [this] { showFilters(); });
+    connect(m_searchRow->chips(), &FilterChips::removeRequested, this, [this](core::FileListColumn column) {
+        m_state.setActivePane(m_side);
+        m_list.setColumnFilter(column, {});
+    });
+    connect(m_searchRow->chips(), &FilterChips::chipClicked, this,
+            [this](core::FileListColumn column) { showFilters(column); });
     connect(m_searchRow, &SearchRow::enterRequested, this, [this] {
         core::FileListModel *model = m_list.model();
         if (model->rowCount() > 0) {
@@ -867,8 +878,39 @@ void PaneWidget::refreshSearch()
             currentView()->setFocus();
     }
     m_searchButton->setRowShown(shown, searchShortcutText(SearchAction::ShowSearch));
+    // The Filters button and the chips.
+    const core::ColumnFilters &filters = m_list.columnFilters();
+    m_searchRow->filtersButton()->setCount(filters.count());
+    QList<FilterChip> chips;
+    const QLocale locale;
+    QString startFolder = QFileInfo(QDir::cleanPath(m_list.folderPath())).fileName();
+    if (startFolder.isEmpty())
+        startFolder = QDir::toNativeSeparators(m_list.folderPath());
+    for (const core::FileListColumn column : m_list.filterColumns()) {
+        if (!filters[column].isSet())
+            continue;
+        chips.append({column, m_list.model()->headerData(static_cast<int>(column), Qt::Horizontal).toString(),
+                      FilterTexts::value(column, filters[column], locale, startFolder)});
+    }
+    m_searchRow->setChips(chips);
     refreshRefreshButton();
     refreshTabs();
+}
+
+FilterPopup *PaneWidget::filterPopup() const
+{
+    return m_filterPopup.data();
+}
+
+void PaneWidget::showFilters(std::optional<core::FileListColumn> column)
+{
+    m_state.setActivePane(m_side);
+    if (m_filterPopup)
+        m_filterPopup->close();
+    auto *popup = new FilterPopup(m_list, this);
+    m_filterPopup = popup;
+    QToolButton *button = m_searchRow->filtersButton();
+    popup->popup(button->mapToGlobal(QPoint(0, button->height() + 2)), column);
 }
 
 void PaneWidget::openResultFolder(int row)
@@ -919,7 +961,18 @@ QString PaneWidget::searchStatus() const
 QString PaneWidget::nothingFoundText() const
 {
     const core::FileListModel *model = m_list.model();
-    if (m_list.status() != core::PaneList::Status::Ready || model->rowCount() > 0 || m_list.searchText().isEmpty())
+    if (m_list.status() != core::PaneList::Status::Ready || model->rowCount() > 0)
+        return {};
+    if (m_list.columnFilters().any() && model->filteredOutCount() > 0) {
+        if (m_list.searchState() == core::PaneList::SearchState::Running)
+            return {};
+        if (m_list.showsResults())
+            //: In place of the list: the search found items, but the filters by column leave all of them out.
+            return tr("Nothing found passes the filters. Remove a filter to see more.");
+        //: In place of the list: the filters by column leave every item of the folder out.
+        return tr("Nothing in this folder passes the filters. Remove a filter to see more.");
+    }
+    if (m_list.searchText().isEmpty())
         return {};
     if (m_list.showsResults()) {
         if (m_list.searchState() == core::PaneList::SearchState::Running)
@@ -1166,7 +1219,7 @@ void PaneWidget::refreshStatus()
             status = searchStatus();
             break;
         }
-        if (!m_list.searchText().isEmpty()) {
+        if (!m_list.searchText().isEmpty() || m_list.columnFilters().any()) {
             const QLocale locale;
             //: The pane status line while the name filter narrows the folder. %1: rows shown, %2: all of them.
             status = tr("Showing %1 of %2")

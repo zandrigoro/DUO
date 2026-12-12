@@ -1,5 +1,8 @@
 #include "search_row.h"
 
+#include "filter_chips.h"
+#include "filter_popup.h"
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -31,24 +34,7 @@ public:
             QApplication::style()->drawPrimitive(element, option, painter, widget);
             return;
         }
-        const QPalette::ColorGroup group = (option->state & State_Enabled) ? QPalette::Normal : QPalette::Disabled;
-        const qreal side = qMin(option->rect.width(), option->rect.height()) - 1;
-        const QRectF box(option->rect.center().x() - side / 2 + 0.5, option->rect.center().y() - side / 2 + 0.5,
-                         side, side);
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(option->palette.color(group, QPalette::Accent));
-        painter->drawRoundedRect(box, 3, 3);
-        QPainterPath tick;
-        tick.moveTo(box.left() + side * 0.24, box.top() + side * 0.52);
-        tick.lineTo(box.left() + side * 0.42, box.top() + side * 0.70);
-        tick.lineTo(box.left() + side * 0.78, box.top() + side * 0.32);
-        painter->setPen(QPen(option->palette.color(group, QPalette::HighlightedText), 1.5, Qt::SolidLine,
-                             Qt::RoundCap, Qt::RoundJoin));
-        painter->setBrush(Qt::NoBrush);
-        painter->drawPath(tick);
-        painter->restore();
+        paintTickBox(*painter, option->rect, option->palette, true, option->state & State_Enabled);
     }
     void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
                      const QWidget *widget) const override
@@ -74,6 +60,43 @@ public:
 };
 
 } // namespace
+
+void paintTickBox(QPainter &painter, const QRect &rect, const QPalette &palette, bool ticked, bool enabled)
+{
+    const QPalette::ColorGroup group = enabled ? QPalette::Normal : QPalette::Disabled;
+    const qreal side = qMin(rect.width(), rect.height()) - 1;
+    const QRectF box(rect.center().x() - side / 2 + 0.5, rect.center().y() - side / 2 + 0.5, side, side);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    if (!ticked) {
+        QColor border = palette.color(group, QPalette::Text);
+        border.setAlphaF(0.55f);
+        painter.setPen(QPen(border, 1));
+        painter.setBrush(palette.color(group, QPalette::Base));
+        painter.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+        painter.restore();
+        return;
+    }
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(palette.color(group, QPalette::Accent));
+    painter.drawRoundedRect(box, 3, 3);
+    QPainterPath tick;
+    tick.moveTo(box.left() + side * 0.24, box.top() + side * 0.52);
+    tick.lineTo(box.left() + side * 0.42, box.top() + side * 0.70);
+    tick.lineTo(box.left() + side * 0.78, box.top() + side * 0.32);
+    painter.setPen(QPen(palette.color(group, QPalette::HighlightedText), 1.5, Qt::SolidLine, Qt::RoundCap,
+                        Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(tick);
+    painter.restore();
+}
+
+void useTickStyle(QCheckBox *box)
+{
+    auto *tickStyle = new TickStyle;
+    tickStyle->setParent(box);
+    box->setStyle(tickStyle);
+}
 
 void paintLens(QPainter &painter, const QRectF &box, const QColor &color)
 {
@@ -141,12 +164,15 @@ SearchRow::SearchRow(QWidget *parent)
     m_subfolders = new QCheckBox(tr("in subfolders"), this);
     m_subfolders->setObjectName(QStringLiteral("searchSubfolders"));
     m_subfolders->setFocusPolicy(Qt::TabFocus); // a click leaves the cursor in the field
-    auto *tickStyle = new TickStyle;
-    tickStyle->setParent(m_subfolders);
-    m_subfolders->setStyle(tickStyle);
+    useTickStyle(m_subfolders);
     m_subfolders->setToolTip(tr("Look in all subfolders too (Ins in the field)"));
     layout->addWidget(m_subfolders);
-    layout->addStretch(1); // the place of "Filters" (task 036)
+    // Filters by column (task 036): the button, then the chips of the filters set.
+    m_filters = new FiltersButton(this);
+    layout->addWidget(m_filters);
+    m_chips = new FilterChips(false, this);
+    layout->addWidget(m_chips, 1);
+    m_layout = layout;
 
     connect(m_field, &QLineEdit::textChanged, this, [this](const QString &text) {
         if (!signalsBlocked())
@@ -234,6 +260,14 @@ void Spinner::paintEvent(QPaintEvent *)
     painter.drawEllipse(box);
     painter.setPen(QPen(palette().color(QPalette::Highlight), 2, Qt::SolidLine, Qt::RoundCap));
     painter.drawArc(box, -m_angle * 16, 90 * 16);
+}
+
+void SearchRow::setChips(const QList<FilterChip> &chips)
+{
+    // With chips the field keeps its natural width and the room left goes to the chips;
+    // without them the field may grow up to its maximum, as in task 035.
+    m_layout->setStretchFactor(m_field, chips.isEmpty() ? 1 : 0);
+    m_chips->setChips(chips);
 }
 
 } // namespace duo::app
