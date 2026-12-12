@@ -5,6 +5,11 @@ puts them into one task when there are enough of them (about 5-10), or adds them
 touches the same place.
 
 ## Waiting
+- **"In subfolders" with an empty field = flat view** (author, 2026-12-12): ticking it with nothing typed lists every
+  file and folder of the folder and its subfolders in one list with the Folder column (streamed, Stop, filters work).
+  Today nothing happens without text. **The tick is off by default and turns itself off when the tab goes to another
+  folder**, with or without text (replaces "the tick stays on for the tab" of 2026-12-11), so passing through C:\ never
+  starts a walk of the whole disk.
 - **Times line up in date columns** (author, 2026-12-12): with a 24-hour format the hour always has two digits
   ("09:03", not "9:03" from the system short format); with a 12-hour format ("9:03 PM") the hour is padded with a figure
   space (U+2007) so the column lines up; digits of equal width (tabular figures) in Modified, Created, Accessed. Seconds
