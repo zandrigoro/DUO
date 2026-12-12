@@ -52,6 +52,7 @@ DUO is built around three things:
 - Closing DUO during a copy asks first; the copy stops cleanly, nothing half-written is left.
 - Search (Ctrl+F): typing filters the folder at once; the "in subfolders" tick (Ins) lists matches from all subfolders in the same tab, with a Folder column, ready to copy, move or delete.
 - Filters by any column (Filters ▾): extensions, folders and attributes with counts, size and date groups or your own range; chips next to the search field.
+- Viewer (F3 or View): the other pane shows the picture, text or folder under the cursor as you move; even a 2 GB log opens at once.
 - English and Ukrainian interface. Start with `--lang en` (or `DUO_LANG=en`) for English on a Ukrainian system.
 
 The plan for the first release (more file operations, drag and drop, search,
