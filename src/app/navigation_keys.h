@@ -199,6 +199,7 @@ std::optional<SelectionAction> selectionActionFor(const QKeyEvent &event);
 
 // The search of the active pane (task 035), wherever the keyboard is in the window.
 enum class SearchAction {
+    ToggleViewer,
     ShowSearch, // Ctrl+F: the search row of the active pane, the cursor in its field
 };
 

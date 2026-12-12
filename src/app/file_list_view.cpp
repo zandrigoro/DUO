@@ -301,6 +301,9 @@ private:
 FileListView::FileListView(core::PaneList &list, QWidget *parent)
     : SelectingView(list, core::ViewMode::Table, 0, parent)
 {
+    QFont tableFont = font();
+    tableFont.setFeature(QFont::Tag("tnum"), 1);
+    setFont(tableFont);
     FileListModel *model = m_list.model();
     model->setTexts({{tr("Name"), tr("Ext", "column: file name extension"), tr("Size"),
                       tr("Modified"), tr("Created", "column: creation time"),

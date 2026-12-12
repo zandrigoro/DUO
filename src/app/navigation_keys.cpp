@@ -276,6 +276,7 @@ const QList<SearchKeyBinding> &searchKeyBindings()
 {
     // F: Windows VK_F 0x46, macOS kVK_ANSI_F 0x03, XKB 41 (evdev KEY_F 33 + 8).
     static const QList<SearchKeyBinding> bindings{
+        {SearchAction::ToggleViewer, Qt::NoModifier, Qt::Key_F3, {}},
         {SearchAction::ShowSearch, Qt::ControlModifier, Qt::Key_F, {0x46, 0x03, 41}},
     };
     return bindings;

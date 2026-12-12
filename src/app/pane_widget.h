@@ -121,6 +121,7 @@ public:
     void openFolder(const QString &path) { openPath(path, OpenIn::CurrentTab); }
     // The folder shown in this pane (empty when it shows no folder that is ready).
     QString shownFolder() const;
+    void setViewerStatus(const QString &text) { m_viewerStatus = text; refreshStatus(); }
     QLabel *statusLabel() const { return m_status; }
     // The full names of the selected items, or of the focused one when nothing is selected
     // (task 020). Empty when the list is not ready.
@@ -169,6 +170,7 @@ private:
     void refreshList();
     void closeCopyName();
     void selectWaitingNames();
+    QString m_viewerStatus;
     void refreshStatus();
     // At most ten times a second, however fast the selection changes (a rubber band).
     void refreshStatusSoon();

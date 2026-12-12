@@ -1,5 +1,9 @@
 qt_add_executable(duo
     main.cpp
+    viewer_probe.cpp
+    viewer_probe.h
+    viewer.cpp
+    viewer.h
     after_first_paint.h
     after_first_paint.cpp
     address_field.h

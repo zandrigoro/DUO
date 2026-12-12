@@ -1,4 +1,7 @@
 #include "main_window.h"
+#include "viewer.h"
+#include "file_list_view.h"
+#include "icon_list_view.h"
 #include "quit_question.h"
 
 #include <QAbstractItemView>
@@ -131,6 +134,24 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         || QApplication::activeModalWidget())
         return QMainWindow::eventFilter(watched, event);
     const auto *key = static_cast<QKeyEvent *>(event);
+    const auto command = searchActionFor(*key);
+    if (command == SearchAction::ToggleViewer) {
+        if (!key->isAutoRepeat())
+            m_viewButton->click();
+        return true;
+    }
+    if (m_state.viewer() && key->modifiers() == Qt::NoModifier) {
+        const bool tab = key->key() == Qt::Key_Tab && !m_state.onePane();
+        if (tab || key->key() == Qt::Key_Escape) {
+            if (tab)
+                m_state.setActivePane(m_state.activePane() == core::PaneSide::Left
+                                          ? core::PaneSide::Right : core::PaneSide::Left);
+            else
+                m_state.setViewer(false);
+            pane(m_state.activePane())->currentView()->setFocus();
+            return true;
+        }
+    }
     // An open rename ends first: the command finds the new name.
     if (const auto transfer = transferActionFor(*key)) {
         finishRename();
@@ -174,7 +195,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                 m_clipboard.cancelCut(shown->shownFolder());
         }
     }
-    if (const auto search = searchActionFor(*key)) {
+    if (command == SearchAction::ShowSearch) {
         finishRename();
         pane(m_state.activePane())->showSearch();
         return true;
@@ -401,7 +422,17 @@ QWidget *MainWindow::createActionBar()
     bar->setFrameShape(QFrame::StyledPanel);
     auto *layout = new QHBoxLayout(bar);
     layout->setContentsMargins(8, 4, 8, 4);
-    layout->addWidget(new QLabel(tr("Action bar (acts on the active pane)"), bar));
+    m_viewButton = new QPushButton(tr("View"), bar);
+    m_viewButton->setCheckable(true);
+    m_viewButton->setFocusPolicy(Qt::NoFocus);
+    m_viewButton->setToolTip(tr("View (%1)").arg(searchShortcutText(SearchAction::ToggleViewer)));
+    connect(m_viewButton, &QPushButton::clicked, this, [this](bool on) {
+        finishRename();
+        m_state.setViewer(on);
+        if (!on || !m_state.onePane())
+            pane(m_state.activePane())->currentView()->setFocus();
+    });
+    layout->addWidget(m_viewButton);
     layout->addStretch(1);
     return bar;
 }
@@ -414,7 +445,42 @@ QWidget *MainWindow::createPanes()
     m_panesLayout->setSpacing(4);
     m_left = new PaneWidget(m_state, m_leftList, m_leftTree, m_history, m_actions, m_opener, m_drag, panes);
     m_right = new PaneWidget(m_state, m_rightList, m_rightTree, m_history, m_actions, m_opener, m_drag, panes);
+    m_viewer = new Viewer(panes);
+    connect(m_viewer, &Viewer::dismissed, m_viewButton, &QPushButton::click);
+    connect(m_viewer, &Viewer::neighbourActivated, this, [this] {
+        if (!m_state.onePane() && m_state.viewer()) {
+            m_state.setActivePane(m_state.activePane() == core::PaneSide::Left
+                                      ? core::PaneSide::Right : core::PaneSide::Left);
+            pane(m_state.activePane())->currentView()->setFocus();
+        }
+    });
+    connect(m_viewer, &Viewer::openRequested, this, [this] {
+        core::ItemsToOpen items;
+        items.files << m_viewer->path();
+        m_opener.open(items);
+    });
+    connect(m_viewer, &Viewer::folderStatus, this, [this](const QString &status) {
+        pane(m_state.activePane())->setViewerStatus(status);
+    });
+    for (auto *list : {&m_leftList, &m_rightList}) {
+        const auto follow = [this] {
+            if (m_state.viewer())
+                syncViewer();
+        };
+        auto *model = list->model();
+        connect(model, &core::FileListModel::focusMoved, this, follow, Qt::QueuedConnection);
+        connect(model, &core::FileListModel::selectionChanged, this, follow, Qt::QueuedConnection);
+        connect(model, &core::FileListModel::refreshed, this, follow, Qt::QueuedConnection);
+        connect(model, &QAbstractItemModel::modelReset, this, follow, Qt::QueuedConnection);
+        connect(list, &core::PaneList::statusChanged, this, follow, Qt::QueuedConnection);
+    }
     for (PaneWidget *shown : {m_left, m_right}) {
+        for (auto *view : QList<QAbstractItemView *>{shown->listView(), shown->iconView()}) {
+            connect(view->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] {
+                if (m_state.viewer())
+                    syncViewer();
+            }, Qt::QueuedConnection);
+        }
         connect(shown, &PaneWidget::notice, this, [this](const QString &text, bool bad) {
             // What a pane tells of is a rename, a new folder or a new file it has just done: the last step.
             const core::ActionStep *step = bad ? nullptr : m_actions.history().next(false);
@@ -431,6 +497,7 @@ QWidget *MainWindow::createPanes()
         });
     }
     m_panesLayout->addWidget(m_left, 1);
+    m_panesLayout->addWidget(m_viewer, 1);
     m_panesLayout->addWidget(m_right, 1);
     return panes;
 }
@@ -816,14 +883,46 @@ void MainWindow::refresh()
         m_panesLayout->setDirection(QBoxLayout::LeftToRight);
     else if (mode == core::PaneLayoutMode::Stacked)
         m_panesLayout->setDirection(QBoxLayout::TopToBottom);
-    const bool one = mode == core::PaneLayoutMode::One;
-    const bool leftActive = m_state.activePane() == core::PaneSide::Left;
-    m_left->setVisible(!one || leftActive);
-    m_right->setVisible(!one || !leftActive);
+    syncViewer();
 
     m_left->refresh();
     m_right->refresh();
     applyTheme();
+}
+
+void MainWindow::syncViewer()
+{
+    const bool one = m_state.onePane();
+    const bool leftActive = m_state.activePane() == core::PaneSide::Left;
+    const bool on = m_state.viewer();
+    m_viewButton->setChecked(on);
+    auto *source = leftActive ? m_left : m_right;
+    auto *other = leftActive ? m_right : m_left;
+    auto *model = (leftActive ? m_leftList : m_rightList).model();
+    const int row = model->focusedRow();
+    QString path;
+    bool folder = false;
+    if (on && row >= 0 && row < model->rowCount()) {
+        auto &nav = source->navigator();
+        path = nav.folderPathOfRow(row);
+        folder = !path.isEmpty();
+        if (!folder)
+            path = nav.fileOfRow(row).files.value(0);
+    }
+    const bool show = !folder && !path.isEmpty();
+    const bool changed = path != m_viewer->path();
+    if (changed) {
+        source->setViewerStatus({});
+        other->setViewerStatus({});
+    }
+    m_viewer->follow(path, folder);
+    m_viewer->setVisible(show);
+    if (show && one)
+        m_viewer->setFocus();
+    source->setVisible(!one || !show);
+    other->setVisible(!one && !show);
+    if (folder && changed && !one)
+        other->openFolder(path);
 }
 
 void MainWindow::applyTheme()

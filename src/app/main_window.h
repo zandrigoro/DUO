@@ -31,6 +31,7 @@ class QPushButton;
 
 namespace duo::app {
 
+class Viewer;
 class PaneWidget;
 class ReasonsWindow;
 class StatusMessage;
@@ -122,6 +123,9 @@ private:
     QWidget *createTopBar();
     QWidget *createActionBar();
     QWidget *createPanes();
+    void syncViewer();
+    Viewer *m_viewer = nullptr;
+    QPushButton *m_viewButton = nullptr;
     QMenu *createMainMenu(QWidget *parent);
     QMenu *createSettingsMenu(QWidget *parent);
 
