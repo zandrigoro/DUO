@@ -5,6 +5,11 @@ puts them into one task when there are enough of them (about 5-10), or adds them
 touches the same place.
 
 ## Waiting
+- **Viewer gutter and frame** (manager, review of 037): the line number gutter of the text viewer is much wider than the
+  numbers need (size it to the digits of the last line); the viewer has no pane frame, so it looks unlike the list pane
+  it replaces (same frame and status line style as a pane).
+- **Build notes say VS 2022** (manager, review of 037): `docs/BUILDING.md` still tells to open "Developer PowerShell for
+  VS 2022"; the laptop and AGENTS.md use the Visual Studio 18 x64 shell. Make them agree.
 - **"In subfolders" with an empty field = flat view** (author, 2026-12-12): ticking it with nothing typed lists every
   file and folder of the folder and its subfolders in one list with the Folder column (streamed, Stop, filters work).
   Today nothing happens without text. **The tick is off by default and turns itself off when the tab goes to another

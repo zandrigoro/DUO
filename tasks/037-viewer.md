@@ -1,6 +1,6 @@
 # 037: Viewer in the neighbour pane (pictures, text, folders, other files)
 
-Status: open
+Status: done (PR #124, accepted 2026-12-12)
 Roadmap item: C9 Viewer.
 Depends on: 036 (done).
 Branch: `task/037-viewer`, new pull request.

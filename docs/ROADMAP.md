@@ -15,7 +15,7 @@ Stack change 2026-12-06: Avalonia replaced by Qt 6 Widgets (C++). Items C0-C2 we
 - [x] C7 Drag and drop: between panes, from and to other programs (effect Copy/Move, Ctrl/Shift, live highlight, tree node and tab hover expand) (task 031 panes, folders and other programs: done; 032 tabs, tree, address segments, auto-scroll: done; 033 polish batch: done)
 - [x] 034 Crash on quit, new file by its name (Shift+F7), change the extension (Shift+F2)
 - [x] C8 Search: per-pane search row (Ctrl+F): live name filter in the folder; the "in subfolders" tick (Ins) shows matches from all subfolders in the same tab as a normal list with a Folder column (scan, no index); filters by any column (lists, size and date groups plus own range), chips; approved mockup docs/design/mockups/search.html. Task 035 (filter + subfolders, done), task 036 (filter menu, done). Saved later as a dynamic tab, the base of disk cleanup
-- [~] C9 Viewer: "View" button in the neighbour pane, images and text (task 037)
+- [x] C9 Viewer: "View" button (F3) on the action bar, the neighbour pane shows pictures, text (big files in parts, encodings), folders (opened in the neighbour tab) and a file card; approved mockup docs/design/mockups/viewer.html (task 037, done). Full-screen picture, PDF and Office later
 - [ ] C10 Foundation: localization (English, Ukrainian), flat settings, default hotkeys by physical key, menu, command catalog
 
 ## Wave 2
