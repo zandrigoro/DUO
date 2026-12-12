@@ -371,6 +371,7 @@ private slots:
     void filtersButtonCountsAndChipsShowTheFilters()
     {
         Duo &duo = *m_duo;
+        duo.window.resize(1800, 700); // leave room for both chips with different system fonts
         duo.pane()->showSearch();
         FiltersButton *button = duo.pane()->searchRow()->filtersButton();
         FilterChips *chips = duo.pane()->searchRow()->chips();
@@ -386,8 +387,6 @@ private slots:
         QCOMPARE(chips->chipList().size(), 2);
         QCOMPARE(chips->chipList()[0].text(), QStringLiteral("Name: without “other”"));
         QCOMPARE(chips->chipList()[1].text(), QStringLiteral("Size: 100 KB – 100 MB"));
-        QTest::qWait(200);
-        qInfo() << "chip geometry" << duo.window.size() << chips->size() << chips->shownCount();
         // A short chip shows its whole text (not cut at its own width).
         QVERIFY(QTest::qWaitFor([&] { return chips->shownCount() == 2; }, 2000));
         QCOMPARE(chips->shownText(1), chips->chipList()[1].text());
@@ -600,13 +599,23 @@ private slots:
         Duo &duo = *m_duo;
         duo.leftList.toggleViewMode(); // icons
         QVERIFY(QTest::qWaitFor([&] { return duo.pane()->currentView()->isVisible(); }, 2000));
+        // Antialiasing can leave very few fully opaque glyph pixels. Use a
+        // distinctive accent and count its blends with the neutral background.
+        auto *view = duo.view();
+        QPalette palette = view->palette();
+        palette.setColor(QPalette::Accent, Qt::magenta);
+        palette.setColor(QPalette::Base, Qt::white);
+        palette.setColor(QPalette::Text, Qt::black);
+        view->setPalette(palette);
         const auto accentPixels = [&] {
-            const QImage image = duo.pane()->currentView()->viewport()->grab().toImage();
-            const QRgb accent = duo.pane()->currentView()->palette().color(QPalette::Accent).rgb();
+            const QImage image = view->viewport()->grab().toImage();
             int count = 0;
             for (int y = 0; y < image.height(); ++y)
-                for (int x = 0; x < image.width(); ++x)
-                    count += image.pixel(x, y) == accent ? 1 : 0;
+                for (int x = 0; x < image.width(); ++x) {
+                    const QRgb pixel = image.pixel(x, y);
+                    if (qRed(pixel) > 240 && qBlue(pixel) > 240 && qGreen(pixel) < 128)
+                        ++count;
+                }
             return count;
         };
         const int before = accentPixels();
@@ -615,9 +624,6 @@ private slots:
         QCOMPARE(duo.model()->rowCount(), 1);
         duo.model()->clearSelection();
         duo.model()->setFocusedRow(-1);
-        qInfo() << "icon pixels" << before << accentPixels() << duo.pane()->currentView()->palette().color(QPalette::Accent) << duo.pane()->currentView()->palette().color(QPalette::Normal, QPalette::Accent);
-        QTest::qWait(200);
-        qInfo() << "icon settled" << accentPixels();
         QVERIFY2(accentPixels() > before + 5, "no part of the name is drawn in the accent colour");
     }
 

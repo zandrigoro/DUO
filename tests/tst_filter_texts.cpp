@@ -78,7 +78,7 @@ private slots:
         QCOMPARE(size(sizeGroups({3}), en), QStringLiteral("1 – 100 MB"));         // one group: its own words
         QCOMPARE(size(sizeGroups({2, 3}), en), QStringLiteral("100 KB – 100 MB"));
         QCOMPARE(size(sizeGroups({3, 4, 5}), en), QStringLiteral("over 1 MB"));     // up to the top
-        QCOMPARE(size(sizeGroups({1, 2, 3, 4, 5}), en), QStringLiteral("over 0 B")); // everything but empty
+        QCOMPARE(size(sizeGroups({1, 2, 3, 4, 5}), en), QStringLiteral("not empty")); // everything but empty
         QCOMPARE(size(sizeGroups({0, 1, 2}), en), QStringLiteral("under 1 MB"));    // from the bottom
         QCOMPARE(size(sizeGroups({0, 1, 2, 3, 4, 5}), en), QStringLiteral("any size"));
         QCOMPARE(size(sizeGroups({0, 3, 4}), en), QStringLiteral("empty (0 B), 1 MB – 1 GB"));
@@ -89,6 +89,7 @@ private slots:
         const QLocale uk(QLocale::Ukrainian, QLocale::Ukraine);
         QCOMPARE(size(sizeGroups({3}), uk), QStringLiteral("1 – 100 МБ"));
         QCOMPARE(size(sizeGroups({2, 3}), uk), QStringLiteral("100 кБ – 100 МБ"));
+        QCOMPARE(size(sizeGroups({1, 2, 3, 4, 5}), uk), QStringLiteral("непорожні"));
         QCOMPARE(size(sizeGroups({3, 4, 5}), uk), QStringLiteral("понад 1 МБ"));
         QCOMPARE(size(sizeGroups({0, 1, 2}), uk), QStringLiteral("до 1 МБ"));
         QCOMPARE(size(sizeGroups({0, 1, 2, 3, 4, 5}), uk), QStringLiteral("будь-який розмір"));

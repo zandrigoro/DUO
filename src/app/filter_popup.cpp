@@ -22,6 +22,7 @@
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -37,6 +38,31 @@ constexpr int kListMaxHeight = 170; // the check boxes of a list
 constexpr int kFindFrom = 8;        // more entries than this: "Find in the list"
 constexpr int kCountRole = CheckListModel::CountRole;
 const QDate kNoDate(1900, 1, 1); // a date field shows nothing on it
+
+// The Windows 11 style uses a font glyph that can be missing. Keep the native
+// frame and label, but use the same painted triangle as DropArrowButton.
+class SizeUnitBox final : public QComboBox
+{
+public:
+    using QComboBox::QComboBox;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        const QRect arrow = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxArrow, this);
+        option.subControls.setFlag(QStyle::SC_ComboBoxArrow, false);
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(option.palette.buttonText());
+        painter.translate(QRectF(arrow).center());
+        painter.drawPolygon(QPolygonF{QPointF(-3, -1), QPointF(3, -1), QPointF(0, 3)});
+    }
+};
 
 QColor mixed(const QColor &a, const QColor &b, qreal amount)
 {
@@ -780,7 +806,7 @@ void FilterPopup::buildOptions()
                 field->setObjectName(to ? QStringLiteral("filterSizeTo") : QStringLiteral("filterSizeFrom"));
                 field->setAccessibleName(label->text());
                 field->setFixedWidth(80);
-                auto *unit = new QComboBox(m_optionsBox);
+                auto *unit = new SizeUnitBox(m_optionsBox);
                 unit->setObjectName(to ? QStringLiteral("filterUnitTo") : QStringLiteral("filterUnitFrom"));
                 for (const core::SizeUnit each : {core::SizeUnit::Bytes, core::SizeUnit::KB, core::SizeUnit::MB, core::SizeUnit::GB})
                     unit->addItem(FilterTexts::sizeUnit(each), static_cast<int>(each));

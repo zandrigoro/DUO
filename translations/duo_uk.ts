@@ -243,6 +243,12 @@
     </message>
     <message>
         <location filename="../src/app/filter_texts.cpp" line="243"/>
+        <source>not empty</source>
+        <extracomment>Size filter chip when all groups except empty files are ticked.</extracomment>
+        <translation>непорожні</translation>
+    </message>
+    <message>
+        <location filename="../src/app/filter_texts.cpp" line="246"/>
         <source>over %1</source>
         <comment>size groups</comment>
         <extracomment>Size filter chip: ticked groups up to the top one. %1: a size such as &quot;100 KB&quot;.</extracomment>

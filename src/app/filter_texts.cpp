@@ -238,9 +238,12 @@ QString FilterTexts::sizeGroups(quint8 groups, const QLocale &locale)
             if (first == 0)
                 //: Size filter chip when every size group is ticked.
                 parts << tr("any size");
+            else if (first == 1)
+                //: Size filter chip when all groups except empty files are ticked.
+                parts << tr("not empty");
             else
                 //: Size filter chip: ticked groups up to the top one. %1: a size such as "100 KB".
-                parts << tr("over %1", "size groups").arg(sizeText(first == 1 ? 0 : core::sizeGroupStart(first), locale));
+                parts << tr("over %1", "size groups").arg(sizeText(core::sizeGroupStart(first), locale));
         } else if (first <= 1) {
             //: Size filter chip: ticked groups from the bottom. %1: a size such as "1 MB".
             parts << tr("under %1", "size groups").arg(sizeText(core::sizeGroupStart(last + 1), locale));
