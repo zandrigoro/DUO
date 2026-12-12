@@ -31,7 +31,7 @@ pre.wrap{white-space:pre-wrap;word-break:break-word}
 </style></head><body>
 <h1 id="h1"></h1><p class="lead" id="lead"></p>
 <div class="bar"><span id="sc"></span><button data-s="1"></button><button data-s="2"></button><button data-s="3"></button><button data-s="4"></button><span class="sp"></span><button id="lang">English</button></div>
-<div class="abar" style="width:1100px;max-width:100%;box-sizing:border-box;display:flex;gap:6px;align-items:center;background:var(--pane);border:1px solid var(--line);border-radius:3px;padding:4px 8px;margin-bottom:4px"><span class="tg" id="vt" title="F3"></span><span id="abh" style="color:#888;font-size:12px"></span></div>
+<div class="abar" style="width:1100px;max-width:100%;box-sizing:border-box;display:flex;gap:6px;align-items:center;background:var(--pane);border:1px solid var(--line);border-radius:3px;padding:4px 8px;margin-bottom:4px"><span class="tg" id="tb1"></span><span class="tg" id="vt" title="F3"></span><span class="tg" id="tb2"></span></div>
 <div class="win">
  <div class="pane act" id="left">
   <div class="nav"><span>←</span><span>→</span><span>↑</span><span class="addr" id="addr"></span></div>
@@ -43,7 +43,7 @@ pre.wrap{white-space:pre-wrap;word-break:break-word}
 <div class="notes" id="notes"></div>
 <script>
 const T={uk:{h1:"DUO: перегляд (клікабельний макет)",
-lead:"Кнопка «Перегляд» (F3) на панелі дій показує для активної панелі файл під курсором у сусідній панелі. Стрілки ↑↓ або клік по рядку міняють файл одразу. Ще раз F3, Esc у перегляді або ✕ повертають сусідню панель.",
+lead:"Кнопка «Перегляд» (F3) у верхньому рядку вікна показує для активної панелі файл під курсором у сусідній панелі. Стрілки ↑↓ або клік по рядку міняють файл одразу. Ще раз F3, Esc у перегляді або ✕ повертають сусідню панель.",
 sc:"Сцени:",s1:"1 Картинка",s2:"2 Текст",s3:"3 Папка",s4:"4 Інший файл",view:"Перегляд",
 name:"Ім'я",ext:"Розш.",size:"Розмір",mod:"Змінено",addr:"C:  ›  Користувачі  ›  user  ›  Документи",
 right:"C:  ›  Користувачі  ›  user  ›  Завантаження",objs:"9 об'єктів",
@@ -53,7 +53,7 @@ folderInfo:"«Звіти»: 1 248 файлів, 37 папок, 4,2 ГБ",rfold:"
 other:"Немає перегляду для файлів .pdf",open:"Відкрити (Enter)",
 created:"Створено",modified:"Змінено",
 notes:`<h2>Як це працює</h2><ul>
-<li>«Перегляд» — перемикач на <b>панелі дій</b> (над панелями), діє на активну панель, клавіша F3. Перегляд займає <b>сусідню</b> панель, а сама панель зі списком лишається як була, тож можна йти стрілками по файлах і дивитися.</li>
+<li>«Перегляд» — перемикач у <b>верхньому рядку вікна</b>, поруч з «Одна панель», діє на активну панель, клавіша F3. Перегляд займає <b>сусідню</b> панель, а сама панель зі списком лишається як була, тож можна йти стрілками по файлах і дивитися.</li>
 <li><b>Картинки</b> (jpg, png, gif, webp, bmp, svg, ico; HEIC і RAW пізніше): за замовчуванням вміщено в панель, кнопки «Вмістити» і «100%», колесо з Ctrl змінює масштаб. Унизу розмір у пікселях і на диску.</li>
 <li><b>Текст</b> (txt, md, log, csv, json, xml, код…): моноширинний шрифт, номери рядків, «Переносити рядки», кодування визначається саме (UTF-8, UTF-16, Windows-1251), його можна змінити. Великий файл (лог на 2 ГБ) відкривається одразу, читається частинами.</li>
 <li><b>Папка</b>: сусідня панель просто <b>відкриває її</b>, як звичайна вкладка: адреса, повний список, усе працює як завжди. Скільки в папці файлів і місця, видно в рядку стану лівої панелі (рахується у фоні).</li>
@@ -64,7 +64,7 @@ notes:`<h2>Як це працює</h2><ul>
 <li>У режимі «Одна панель» F3 показує перегляд на місці списку, Esc повертає список.</li></ul>
 <h2>Рішення</h2><div class="q">Клавіша F3. Повноекранна картинка пізніше.</div>`},
 en:{h1:"DUO: viewer (clickable mockup)",
-lead:"The \"View\" button (F3) on the action bar shows, for the active pane, the file under the cursor in the neighbour pane. ↑↓ or a click on a row changes the file at once. F3 again, Esc in the viewer or ✕ gives the neighbour pane back.",
+lead:"The \"View\" button (F3) in the window's top row shows, for the active pane, the file under the cursor in the neighbour pane. ↑↓ or a click on a row changes the file at once. F3 again, Esc in the viewer or ✕ gives the neighbour pane back.",
 sc:"Scenes:",s1:"1 Picture",s2:"2 Text",s3:"3 Folder",s4:"4 Other file",view:"View",
 name:"Name",ext:"Ext",size:"Size",mod:"Modified",addr:"C:  ›  Users  ›  user  ›  Documents",
 right:"C:  ›  Users  ›  user  ›  Downloads",objs:"9 items",
@@ -74,7 +74,7 @@ folderInfo:"“Reports”: 1,248 files, 37 folders, 4.2 GB",rfold:"C:  ›  User
 other:"No preview for .pdf files",open:"Open (Enter)",
 created:"Created",modified:"Modified",
 notes:`<h2>How it works</h2><ul>
-<li>"View" is a toggle on the <b>action bar</b> (above the panes), it acts on the active pane, key F3. The viewer takes the <b>neighbour</b> pane; the list pane stays as it is, so you walk the files with the arrows and look.</li>
+<li>"View" is a toggle in the <b>window's top row</b>, next to "One pane"; it acts on the active pane, key F3. The viewer takes the <b>neighbour</b> pane; the list pane stays as it is, so you walk the files with the arrows and look.</li>
 <li><b>Pictures</b> (jpg, png, gif, webp, bmp, svg, ico; HEIC and RAW later): fitted to the pane by default, "Fit" and "100%" buttons, Ctrl+wheel zooms. Size in pixels and on disk below.</li>
 <li><b>Text</b> (txt, md, log, csv, json, xml, code…): monospace, line numbers, "Wrap lines", encoding detected (UTF-8, UTF-16, Windows-1251) and can be changed. A big file (a 2 GB log) opens at once, read in parts.</li>
 <li><b>Folder</b>: the neighbour pane simply <b>opens it</b>, as an ordinary tab: address, full list, everything works as usual. How many files and how much space: in the status line of the left pane (counted in the background).</li>
@@ -101,7 +101,7 @@ function picture(kind){const c=document.createElement("canvas");c.width=kind=="i
 function render(){
  document.querySelectorAll("[data-s]").forEach(b=>{b.textContent=t("s"+b.dataset.s)});document.getElementById("sc").textContent=t("sc");
  ["h1","lead","notes"].forEach(k=>document.getElementById(k).innerHTML=t(k));document.getElementById("lang").textContent=L=="uk"?"English":"Українська";
- document.getElementById("addr").textContent=t("addr");document.getElementById("abh").textContent=L=="uk"?"панель дій (діє на активну панель)":"action bar (acts on the active pane)";const vt=document.getElementById("vt");vt.textContent=t("view");vt.classList.toggle("on",st.view);
+ document.getElementById("addr").textContent=t("addr");document.getElementById("tb1").textContent=L=="uk"?"Одна панель":"One pane";document.getElementById("tb2").textContent=L=="uk"?"Поміняти":"Swap";const vt=document.getElementById("vt");vt.textContent=t("view");vt.classList.toggle("on",st.view);
  let h=`<table><tr><th>${t("name")}</th><th>${t("ext")}</th><th class="r">${t("size")}</th></tr>`;
  F.forEach((r,i)=>h+=`<tr class="it ${i==st.cur?"cur":""}" data-i="${i}"><td>${r[3]=="f"?"📁":"📄"} ${nm(r[0])}</td><td class="dim">${r[1]}</td><td class="r">${sz(r[2])}</td></tr>`);
  document.getElementById("list").innerHTML=h+"</table>";document.getElementById("pst").textContent=t("objs");

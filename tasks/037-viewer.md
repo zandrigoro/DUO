@@ -13,13 +13,13 @@ Source of truth for look and texts: the approved clickable mockup `docs/design/m
 switch). Where this file and the mockup differ, this file wins.
 
 ## Scope
-1. **Toggle.** A "View" / «Перегляд» toggle button on the **action bar** (above the panes; author: the navigation row is
-   already tight in a small window), lit while on, key **F3** (physical key, through the command catalog; tooltip names
-   F3). It acts on the **active pane**: that pane is the source and the other pane shows the viewer. It is the action
-   bar's first real button: the placeholder text "Action bar (acts on the active pane)" goes away. F3 again, Esc in the
-   viewer or ✕ in the viewer header turn it off and give the neighbour pane back unchanged. The on/off state is
-   remembered in the workspace (`state.json`). When the other pane becomes active while the viewer shows a file, the
-   viewer turns off (item 6); F3 there starts it the other way round.
+1. **Toggle.** A checkable "View" / «Перегляд» button in the window's **top bar, right after "One pane"** (author: the
+   navigation row is already tight in a small window, and the action bar is not built yet; the button may move there
+   later), lit while on, key **F3** (physical key, through the command catalog; tooltip names F3). It acts on the
+   **active pane**: that pane is the source and the other pane shows the viewer. F3 again, Esc in the viewer or ✕ in
+   the viewer header turn it off and give the neighbour pane back unchanged. The on/off state is remembered in the
+   workspace (`state.json`). When the other pane becomes active while the viewer shows a file, the viewer turns off
+   (item 6); F3 there starts it the other way round.
 2. **Following the cursor.** The viewer shows the item under the list cursor of the source pane and changes when the
    cursor moves (keys, click, search results, icon view). Fast scrolling must not block the UI: loading runs off the UI
    thread, an older load is dropped when the cursor moves on, and the list stays smooth (probe in item 9).
@@ -62,7 +62,7 @@ Search inside the viewer. The flat view item of `docs/POLISH.md` (rides with the
 1. Core tests: kind detection (by extension and by content sniffing), encoding detection (BOM UTF-8/UTF-16, plain UTF-8,
    Windows-1251 text), paged reading of a large file (line index built in parts, a line in the middle read correctly,
    memory bounded), folder counting (files, folders, bytes; cancel when the cursor moves).
-2. Window tests: F3 toggles and moves sides; the action bar button and F3 act on the active pane; the viewer follows the cursor; a folder navigates the neighbour tab and Back
+2. Window tests: F3 toggles and moves sides; the top bar button and F3 act on the active pane; the viewer follows the cursor; a folder navigates the neighbour tab and Back
    returns the previous folder; Tab / click into the neighbour turns the viewer off and keeps the folder; Esc and ✕;
    one pane mode; the toggle state survives a restart; Fit / 100 %; wrap toggle; card "Open" calls the open action.
 3. Probe numbers for item 9.
