@@ -43,6 +43,8 @@ struct LayoutChoices
     ThemeChoice theme = ThemeChoice::System;
     QMap<QString, QSize> windowSizes = {}; // of the small windows (task 021), by their key
 
+    bool viewer = false;
+
     bool operator==(const LayoutChoices &) const = default;
 };
 
@@ -76,6 +78,8 @@ public:
 
     // The chosen layout. Kept while "One pane" is on and shown again when it is turned off.
     PaneLayout layout() const { return m_layout; }
+    bool viewer() const { return m_viewer; }
+    void setViewer(bool on);
     bool onePane() const { return m_onePane; }
     // The single answer to "what is shown": One when "One pane" is on, else the layout.
     PaneLayoutMode shownMode() const;
@@ -196,6 +200,7 @@ private:
     Workspace m_workspace;
     QMap<QString, QSize> m_windowSizes;
     PaneLayout m_layout = PaneLayout::SideBySide;
+    bool m_viewer = false;
     bool m_onePane = false;
     PaneSide m_activePane = PaneSide::Left;
     ThemeChoice m_theme = ThemeChoice::System;

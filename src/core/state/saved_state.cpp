@@ -148,6 +148,7 @@ QJsonObject toJson(const SavedState &state)
         {QLatin1StringView("layout"),
          QJsonObject{
              {QLatin1StringView("layout"), nameOf(kLayouts, state.layout.layout)},
+             {QLatin1StringView("viewer"), state.layout.viewer},
              {QLatin1StringView("onePane"), state.layout.onePane},
              {QLatin1StringView("activePane"), nameOf(kSides, state.layout.activePane)},
              {QLatin1StringView("theme"), nameOf(kThemes, state.layout.theme)},
@@ -206,6 +207,7 @@ SavedState savedStateFromJson(const QJsonObject &o, const SavedState &defaults,
     const QJsonObject layout = o.value(QLatin1StringView("layout")).toObject();
     state.layout.layout =
         valueOr(kLayouts, layout, QLatin1StringView("layout"), defaults.layout.layout);
+    state.layout.viewer = boolOr(layout, QLatin1StringView("viewer"), defaults.layout.viewer);
     state.layout.onePane =
         boolOr(layout, QLatin1StringView("onePane"), defaults.layout.onePane);
     state.layout.activePane =

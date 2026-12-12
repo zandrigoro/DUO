@@ -2,6 +2,8 @@
 add_library(duo_core STATIC
     include/duo/core/window_metrics.h
     window_metrics.cpp
+    viewer.cpp
+    include/duo/core/viewer.h
 
     # Window layout state: pane mode, active pane, theme (the window only shows it)
     include/duo/core/layout/window_layout_state.h
