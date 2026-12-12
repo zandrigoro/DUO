@@ -35,7 +35,7 @@ You are the **worker**: you do exactly one task per session.
 - Own database (SQLite) for tags, comments, collections, folder profiles and the search index (when the task says so).
 
 ## Build folder on the author's laptop
-Repository `C:\Users\AZ\DUO`, build folder `build-ninja` (Ninja, Release, from "Developer PowerShell for VS 2022"),
+Repository `C:\Users\AZ\DUO`, build folder `build-ninja` (Ninja, Release, Visual Studio 18 x64 shell),
 shared with Codex; commands in `AGENTS.md`. Do not make another build folder.
 
 ## Working rules

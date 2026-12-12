@@ -24,7 +24,9 @@ Short version of the rules that are easy to miss:
 - No telemetry, no network calls, nothing enabled without the user knowing. Never commit build output or secrets.
 
 Build and test on the author's laptop (one folder for every worker, author 2026-12-12): the repository is
-`C:\Users\AZ\DUO`, the build folder is `build-ninja` (Ninja, Release), run from "Developer PowerShell for VS 2022".
+`C:\Users\AZ\DUO`, the build folder is `build-ninja` (Ninja, Release), configured with **Visual Studio 18 (2026), x64**: run from a shell
+opened with `& "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64`
+(not the VS 2022 or x86 shell: mixing them breaks the link).
 Use this folder; do not make another one. The program is `build-ninja\src\app\duo.exe`.
 ```
 cmake -S . -B build-ninja -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64
