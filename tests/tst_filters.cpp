@@ -497,6 +497,40 @@ private slots:
         QVERIFY2(ext < 200 && size < 200 && date < 200 && counts < 200, "a filter change took too long");
     }
 
+    // Search results from 10,000 folders: the Folder list and a tick in it stay quick.
+    void folderListOfTenThousandFoldersIsQuick()
+    {
+        QList<FolderItem> items;
+        items.reserve(100000);
+        for (int i = 0; i < 100000; ++i) {
+            FolderItem one = file(QStringLiteral("photo %1.jpg").arg(i));
+            one.folder = QStringLiteral("Archive/%1/Photos %2").arg(i % 100).arg(i % 10000);
+            items.append(one);
+        }
+        std::unique_ptr<FileListModel> model(modelOf(std::move(items)));
+        QElapsedTimer timer;
+        timer.start();
+        const auto entries = model->filterEntries(FileListColumn::Folder);
+        const qint64 list = timer.restart();
+        QCOMPARE(entries.size(), std::size_t(10000));
+        ColumnFilters filters;
+        filters[FileListColumn::Folder].ticked = {entries[5].key};
+        model->setColumnFilters(filters);
+        const qint64 tick = timer.restart();
+        (void)model->filterEntries(FileListColumn::Folder);
+        const qint64 again = timer.elapsed();
+        qInfo("10,000 folders: the list %lld ms, a tick %lld ms, the list again %lld ms (%d rows)", list, tick, again,
+              model->rowCount());
+        QCOMPARE(model->rowCount(), 10);
+        QVERIFY2(list < 200 && tick < 200 && again < 200, "the Folder list took too long");
+        // The counts made once still follow the other columns' filters.
+        filters[FileListColumn::Name].without = QStringLiteral("photo 5");
+        model->setColumnFilters(filters);
+        const auto narrowed = model->filterEntries(FileListColumn::Folder);
+        QCOMPARE(narrowed[5].key, entries[5].key);
+        QVERIFY(narrowed[5].count < entries[5].count);
+    }
+
     // --- A pane's filters.
 
     void paneFiltersStayAcrossFoldersAndPerTab()

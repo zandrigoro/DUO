@@ -296,6 +296,7 @@ void FileListModel::setListing(PreparedListing listing, const QString &focusName
     const bool hadSelection = m_selection.items > 0;
     beginResetModel();
     m_listing = std::move(listing);
+    m_entriesCache.reset();
     m_focusedItem = -1;
     m_folded.clear();
     m_extKeys.clear();
@@ -360,6 +361,7 @@ void FileListModel::setShowHidden(bool show)
     if (m_showHidden == show)
         return;
     m_showHidden = show;
+    m_entriesCache.reset();
     refilter();
 }
 
@@ -424,6 +426,7 @@ void FileListModel::setNameFilter(const NameMatcher &filter)
     if (m_nameFilter.text() == filter.text())
         return;
     m_nameFilter = filter;
+    m_entriesCache.reset();
     refilter();
 }
 
@@ -450,6 +453,16 @@ std::vector<FileListModel::FilterEntry> FileListModel::filterEntries(FileListCol
     const bool useExt = kind == FilterKind::List && column == FileListColumn::Ext;
     const std::vector<QString> *ext = useExt || needsExtKeys() ? &extKeys() : nullptr;
     static const QString none;
+
+    // The counts of a list do not depend on the column's own filter: a tick in a long Folder
+    // list uses the counts already made.
+    if (kind == FilterKind::List && m_entriesCache && m_entriesCache->column == column
+        && m_entriesCache->today == m_filterClock.today && m_entriesCache->zone == m_filterClock.zone
+        && m_entriesCache->others == othersOf(column)) {
+        std::vector<FilterEntry> entries = m_entriesCache->entries;
+        addTickedMissing(column, entries);
+        return entries;
+    }
 
     std::vector<FilterEntry> entries;
     QHash<QString, std::size_t> listIndex; // List: key -> entry
@@ -524,23 +537,63 @@ std::vector<FileListModel::FilterEntry> FileListModel::filterEntries(FileListCol
             entries.pop_back();
     }
     if (kind == FilterKind::List) {
-        for (const QString &key : m_columnFilters[column].ticked) {
-            if (!listIndex.contains(key)) {
-                listIndex.insert(key, entries.size());
-                entries.push_back({key, column == FileListColumn::Folder ? QDir::toNativeSeparators(key) : key, 0});
-            }
-        }
-        QCollator collator(m_locale);
-        collator.setNumericMode(true);
-        collator.setCaseSensitivity(Qt::CaseInsensitive);
-        std::sort(entries.begin(), entries.end(), [&collator](const FilterEntry &a, const FilterEntry &b) {
-            if (a.key.isEmpty() != b.key.isEmpty())
-                return a.key.isEmpty();
-            const int order = collator.compare(a.label, b.label);
-            return order != 0 ? order < 0 : a.key < b.key;
-        });
+        sortListEntries(entries);
+        m_entriesCache = EntriesCache{column, othersOf(column), m_filterClock.today, m_filterClock.zone, entries};
+        addTickedMissing(column, entries);
     }
     return entries;
+}
+
+ColumnFilters FileListModel::othersOf(FileListColumn column) const
+{
+    ColumnFilters others = m_columnFilters;
+    others[column] = {};
+    return others;
+}
+
+// A ticked value no item has any more stays in the list, with 0, so it can be unticked.
+void FileListModel::addTickedMissing(FileListColumn column, std::vector<FilterEntry> &entries) const
+{
+    const QSet<QString> &ticked = m_columnFilters[column].ticked;
+    if (ticked.isEmpty())
+        return;
+    QSet<QString> listed;
+    listed.reserve(static_cast<qsizetype>(entries.size()));
+    for (const FilterEntry &entry : entries)
+        listed.insert(entry.key);
+    bool missing = false;
+    for (const QString &key : ticked) {
+        if (!listed.contains(key)) {
+            entries.push_back({key, column == FileListColumn::Folder ? QDir::toNativeSeparators(key) : key, 0});
+            missing = true;
+        }
+    }
+    if (missing)
+        sortListEntries(entries);
+}
+
+void FileListModel::sortListEntries(std::vector<FilterEntry> &entries) const
+{
+    // One sort key per entry, so 10,000 folders of search results sort quickly (the collator
+    // called on every comparison took 200 ms there).
+    const QCollator collator = makeCollator(m_locale);
+    std::vector<std::pair<QCollatorSortKey, std::size_t>> order;
+    order.reserve(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        order.emplace_back(collator.sortKey(entries[i].label), i);
+    std::sort(order.begin(), order.end(), [&entries](const auto &a, const auto &b) {
+        const FilterEntry &one = entries[a.second];
+        const FilterEntry &two = entries[b.second];
+        if (one.key.isEmpty() != two.key.isEmpty())
+            return one.key.isEmpty();
+        const int compared = a.first.compare(b.first);
+        return compared != 0 ? compared < 0 : one.key < two.key;
+    });
+    std::vector<FilterEntry> sorted;
+    sorted.reserve(entries.size());
+    for (const auto &entry : order)
+        sorted.push_back(std::move(entries[entry.second]));
+    entries = std::move(sorted);
 }
 
 FileListModel::Place FileListModel::place() const
@@ -838,6 +891,7 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
     m_refreshing = true;
     if (sameOrder && runs <= kMaxRowRuns) {
         m_listing = std::move(merged);
+        m_entriesCache.reset();
         m_selected = std::move(selected);
         m_rows = std::move(before);
         // Removals, last run first.
@@ -889,6 +943,7 @@ void FileListModel::applyRefresh(PreparedListing listing, const ListingDiff &dif
         merged.baseLength.resize(newCount);
         merged.folderRank.resize(newCount);
         m_listing = std::move(merged);
+        m_entriesCache.reset();
         m_selected = std::move(selected);
         m_rows = std::move(after);
         QModelIndexList to;

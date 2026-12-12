@@ -293,6 +293,9 @@ private:
     const std::vector<QString> &extKeys() const;
     // After a filter changed: the rows again from m_order, the focus and the selection kept.
     void refilter();
+    ColumnFilters othersOf(FileListColumn column) const;
+    void addTickedMissing(FileListColumn column, std::vector<FilterEntry> &entries) const;
+    void sortListEntries(std::vector<FilterEntry> &entries) const;
     QString formatTime(const QDateTime &utc) const;
     int rowOfItem(int item) const;
     // After m_selected changed.
@@ -324,6 +327,16 @@ private:
     qsizetype m_filteredOut = 0;
     std::vector<QString> m_folded; // NameMatcher::foldName() of each item; empty without a filter
     mutable std::vector<QString> m_extKeys; // listKey(Ext) of each item; empty until needed
+    // The last list made by filterEntries() (List columns), before ticked values missing from it.
+    struct EntriesCache
+    {
+        FileListColumn column;
+        ColumnFilters others; // the filters of the other columns
+        QDate today;
+        QTimeZone zone;
+        std::vector<FilterEntry> entries;
+    };
+    mutable std::optional<EntriesCache> m_entriesCache;
     std::vector<int> m_order; // all items sorted (m_rows are those of them shown)
     ColumnFilters m_columnFilters;
     FilterClock m_filterClock = FilterClock::now();
