@@ -7,7 +7,11 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QImage>
+#include <QPainter>
 #include <QPixmap>
+#include <QStyleOptionViewItem>
+#include <QTableView>
+#include <QStringListModel>
 #include <QRubberBand>
 #include <QScrollBar>
 #include <QSignalSpy>
@@ -22,6 +26,7 @@
 #include "duo/core/list/list_settings.h"
 #include "duo/core/list/pane_list.h"
 #include "duo/core/transfers/transfer_queue.h"
+#include "cell_pixmap_cache.h"
 #include "file_list_view.h"
 #include "icon_list_view.h"
 #include "qt_clipboard.h"
@@ -158,6 +163,29 @@ private:
     }
 
 private slots:
+    void cachedCellHasNoTrailingLineAtFractionalScale()
+    {
+        QTableView view;
+        QStringListModel model({QStringLiteral("file")});
+        CellPixmapCache cache(view);
+        QStyleOptionViewItem option;
+        option.rect = QRect(0, 0, 17, 16); // 21.25 physical pixels wide at 125%
+        const QColor background(35, 37, 39);
+        QPalette palette = view.viewport()->palette();
+        palette.setColor(view.viewport()->backgroundRole(), background);
+        view.viewport()->setPalette(palette);
+        QImage image(26, 20, QImage::Format_RGB32);
+        image.setDevicePixelRatio(1.25);
+        for (int pass = 0; pass < 2; ++pass) {
+            image.fill(background);
+            QPainter painter(&image);
+            cache.paint(&painter, option, model.index(0), [](QPainter *) {});
+            painter.end();
+            for (int y = 0; y < image.height(); ++y)
+                QCOMPARE(image.pixelColor(21, y), background);
+        }
+    }
+
     void initTestCase()
     {
         // Row 0 is a folder.
