@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><title>DUO: перегляд (макет)</title>
+<style>
+:root{--bg:#1f1f1f;--pane:#262626;--line:#3a3a3a;--dim:#8a8a8a;--acc:#4ea1ff;--sel:#1f3550}
+body{margin:0;padding:16px 20px;background:#171717;color:#ddd;font:13px "Segoe UI",system-ui,sans-serif}
+h1{font-size:17px;margin:0 0 6px;color:#fff}.lead{max-width:1100px;color:#bbb;line-height:1.5;margin:0 0 10px}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.bar button{background:#2d2d2d;border:1px solid #444;color:#ddd;border-radius:3px;padding:4px 10px;cursor:pointer}
+.bar button.on{border-color:var(--acc);background:#1f3550}.sp{flex:1}
+.win{width:1100px;max-width:100%;height:520px;display:flex;gap:6px;background:var(--bg);border:1px solid #444;border-radius:6px;padding:6px;box-sizing:border-box}
+.pane{flex:1;display:flex;flex-direction:column;background:var(--pane);border:1px solid var(--line);border-radius:3px;min-width:0}
+.pane.act{border-color:var(--acc)}
+.nav{display:flex;gap:10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);color:#ccc}
+.addr{flex:1;background:#1c1c1c;border:1px solid #3a3a3a;padding:3px 8px;border-radius:3px;white-space:nowrap;overflow:hidden}
+.tg{cursor:pointer;border:1px solid #555;border-radius:3px;padding:1px 7px;user-select:none}.tg.on{background:#1f3550;border-color:var(--acc);color:#fff}
+.list{flex:1;overflow:auto}table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:400;color:#bbb;padding:4px 8px;border-bottom:1px solid var(--line)}td{padding:2px 8px;white-space:nowrap}
+th.r,td.r{text-align:right}tr.it{cursor:default}tr.it.cur td{background:var(--sel)}td.dim{color:var(--dim)}
+.pst{border-top:1px solid var(--line);padding:4px 8px;color:#ccc;height:20px;white-space:nowrap;overflow:hidden}
+.vh{display:flex;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line)}
+.vh .nm{flex:1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vh .x{cursor:pointer;color:#aaa;padding:0 4px}
+.vb{flex:1;overflow:auto;position:relative;display:flex}
+.img{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;background:#1b1b1b}
+.tools{display:flex;gap:6px;align-items:center}.tools span{border:1px solid #555;border-radius:3px;padding:0 6px;cursor:pointer;font-size:12px}.tools span.on{border-color:var(--acc);color:#fff}
+pre{margin:0;padding:6px 0;font:12.5px Consolas,"Cascadia Mono",monospace;color:#ddd;flex:1;overflow:auto}
+pre .ln{display:inline-block;width:38px;text-align:right;color:#666;margin-right:10px;user-select:none}
+pre.wrap{white-space:pre-wrap;word-break:break-word}
+.card{margin:auto;text-align:center;color:#ccc;line-height:1.7}.card .big{font-size:46px}.card b{color:#fff;font-weight:600}
+.card .btn{display:inline-block;margin-top:8px;border:1px solid #555;border-radius:3px;padding:2px 10px;cursor:pointer}
+.notes{max-width:1100px;margin-top:16px;line-height:1.5;color:#cfcfcf}.notes h2{font-size:15px;margin:14px 0 6px;color:#fff}
+.q{background:#2a2414;border:1px solid #5a4a20;border-radius:5px;padding:8px 12px;margin:6px 0}
+</style></head><body>
+<h1 id="h1"></h1><p class="lead" id="lead"></p>
+<div class="bar"><span id="sc"></span><button data-s="1"></button><button data-s="2"></button><button data-s="3"></button><button data-s="4"></button><span class="sp"></span><button id="lang">English</button></div>
+<div class="win">
+ <div class="pane act" id="left">
+  <div class="nav"><span>←</span><span>→</span><span>↑</span><span class="addr" id="addr"></span><span class="tg" id="vt" title="F3"></span></div>
+  <div class="list" id="list"></div>
+  <div class="pst" id="pst"></div>
+ </div>
+ <div class="pane" id="right"></div>
+</div>
+<div class="notes" id="notes"></div>
+<script>
+const T={uk:{h1:"DUO: перегляд (клікабельний макет)",
+lead:"Кнопка «Перегляд» (F3) у лівій панелі показує файл під курсором у сусідній панелі. Стрілки ↑↓ або клік по рядку міняють файл одразу. Ще раз F3, Esc у перегляді або ✕ повертають сусідню панель.",
+sc:"Сцени:",s1:"1 Картинка",s2:"2 Текст",s3:"3 Папка",s4:"4 Інший файл",view:"Перегляд",
+name:"Ім'я",ext:"Розш.",size:"Розмір",mod:"Змінено",addr:"C:  ›  Користувачі  ›  user  ›  Документи",
+right:"C:  ›  Користувачі  ›  user  ›  Завантаження",objs:"9 об'єктів",
+fit:"Вмістити",z100:"100%",wrap:"Переносити рядки",enc:"Кодування",
+imgInfo:(w,h,s,z)=>`${w}×${h} · ${s} · ${z}`,txtInfo:(n,e)=>`${n} рядків · ${e}`,
+folderInfo:"«Звіти»: 1 248 файлів, 37 папок, 4,2 ГБ",rfold:"C:  ›  Користувачі  ›  user  ›  Документи  ›  Звіти",inside:n=>`${n} об'єктів`,
+other:"Немає перегляду для файлів .pdf",open:"Відкрити (Enter)",
+created:"Створено",modified:"Змінено",
+notes:`<h2>Як це працює</h2><ul>
+<li>«Перегляд» — перемикач у рядку навігації кожної панелі, клавіша F3. Перегляд займає <b>сусідню</b> панель, а сама панель зі списком лишається як була, тож можна йти стрілками по файлах і дивитися.</li>
+<li><b>Картинки</b> (jpg, png, gif, webp, bmp, svg, ico; HEIC і RAW пізніше): за замовчуванням вміщено в панель, кнопки «Вмістити» і «100%», колесо з Ctrl змінює масштаб. Унизу розмір у пікселях і на диску.</li>
+<li><b>Текст</b> (txt, md, log, csv, json, xml, код…): моноширинний шрифт, номери рядків, «Переносити рядки», кодування визначається саме (UTF-8, UTF-16, Windows-1251), його можна змінити. Великий файл (лог на 2 ГБ) відкривається одразу, читається частинами.</li>
+<li><b>Папка</b>: сусідня панель просто <b>відкриває її</b>, як звичайна вкладка: адреса, повний список, усе працює як завжди. Скільки в папці файлів і місця, видно в рядку стану лівої панелі (рахується у фоні).</li>
+<li><b>Перейшов у сусідню панель</b> (Tab або клік по ній): перегляд вимикається, панель лишається в цій папці. Так можна передивлятися папки, а потім одразу працювати в потрібній.</li>
+<li>Попередня папка сусідньої панелі не губиться: вона в історії вкладки, «Назад» (Alt+←) повертає її.</li>
+<li><b>Інший файл</b>: картка з типом, розміром, датами і кнопкою «Відкрити (Enter)». PDF і Office — пізніше (хвиля 2).</li>
+<li>Перегляд лише читає файл і нічого не змінює. Стан перемикача запам'ятовується для робочого простору.</li>
+<li>У режимі «Одна панель» F3 показує перегляд на місці списку, Esc повертає список.</li></ul>
+<h2>Рішення</h2><div class="q">Клавіша F3. Повноекранна картинка пізніше.</div>`},
+en:{h1:"DUO: viewer (clickable mockup)",
+lead:"The \"View\" button (F3) in the left pane shows the file under the cursor in the neighbour pane. ↑↓ or a click on a row changes the file at once. F3 again, Esc in the viewer or ✕ gives the neighbour pane back.",
+sc:"Scenes:",s1:"1 Picture",s2:"2 Text",s3:"3 Folder",s4:"4 Other file",view:"View",
+name:"Name",ext:"Ext",size:"Size",mod:"Modified",addr:"C:  ›  Users  ›  user  ›  Documents",
+right:"C:  ›  Users  ›  user  ›  Downloads",objs:"9 items",
+fit:"Fit",z100:"100%",wrap:"Wrap lines",enc:"Encoding",
+imgInfo:(w,h,s,z)=>`${w}×${h} · ${s} · ${z}`,txtInfo:(n,e)=>`${n} lines · ${e}`,
+folderInfo:"“Reports”: 1,248 files, 37 folders, 4.2 GB",rfold:"C:  ›  Users  ›  user  ›  Documents  ›  Reports",inside:n=>`${n} items`,
+other:"No preview for .pdf files",open:"Open (Enter)",
+created:"Created",modified:"Modified",
+notes:`<h2>How it works</h2><ul>
+<li>"View" is a toggle in each pane's navigation row, key F3. The viewer takes the <b>neighbour</b> pane; the list pane stays as it is, so you walk the files with the arrows and look.</li>
+<li><b>Pictures</b> (jpg, png, gif, webp, bmp, svg, ico; HEIC and RAW later): fitted to the pane by default, "Fit" and "100%" buttons, Ctrl+wheel zooms. Size in pixels and on disk below.</li>
+<li><b>Text</b> (txt, md, log, csv, json, xml, code…): monospace, line numbers, "Wrap lines", encoding detected (UTF-8, UTF-16, Windows-1251) and can be changed. A big file (a 2 GB log) opens at once, read in parts.</li>
+<li><b>Folder</b>: the neighbour pane simply <b>opens it</b>, as an ordinary tab: address, full list, everything works as usual. How many files and how much space: in the status line of the left pane (counted in the background).</li>
+<li><b>Move to the neighbour pane</b> (Tab or a click on it): the viewer goes off and the pane stays in that folder. So you can look through folders and then work in the one you need right away.</li>
+<li>The neighbour pane's previous folder is not lost: it is in the tab's history, and Back (Alt+←) brings it back.</li>
+<li><b>Other file</b>: a card with type, size, dates and "Open (Enter)". PDF and Office later (wave 2).</li>
+<li>The viewer only reads the file. The toggle is remembered in the workspace.</li>
+<li>In "One pane" mode F3 shows the viewer in place of the list; Esc brings the list back.</li></ul>
+<h2>Decided</h2><div class="q">Key F3. Full-screen picture later.</div>`}};
+let L="uk";const t=k=>T[L][k];
+const F=[["Звіти","",0,"f"],["Фото","",0,"f"],["пейзаж","jpg",2516582,"img"],["схема","png",184320,"img2"],["нотатки","md",4210,"txt"],["журнал","log",48230000,"log"],["договір","pdf",820113,"pdf"],["кошторис","xlsx",33120,"pdf"],["список","txt",640,"txt2"]];
+const EN={"Звіти":"Reports","Фото":"Photos","пейзаж":"landscape","схема":"diagram","нотатки":"notes","журнал":"journal","договір":"contract","кошторис":"estimate","список":"list"};
+const nm=s=>L=="en"?(EN[s]||s):s;
+let st={cur:2,view:true,fit:true,wrap:false,rf:false,foc:"l"};
+function sz(b){if(!b)return"";const u=L=="uk"?["Б","кБ","МБ","ГБ"]:["B","KB","MB","GB"];let i=0;while(b>=1024&&i<3){b/=1024;i++}let s=i?(b<10?b.toFixed(1):Math.round(b)+""):b+"";return (L=="uk"?s.replace(".",","):s)+" "+u[i]}
+function txt(){return L=="uk"?["# Нотатки","","- купити папки для архіву","- перенести фото з телефона","- перевірити резервну копію диска D:","","## Ідеї для DUO","Пошук з фільтрами вийшов дуже зручним.","Далі: перегляд у сусідній панелі, щоб не відкривати кожен файл окремо — дуже довгий рядок, щоб побачити, як працює перенесення рядків у перегляді тексту."]:["# Notes","","- buy folders for the archive","- move photos from the phone","- check the backup of disk D:","","## Ideas for DUO","Search with filters turned out very handy.","Next: a viewer in the neighbour pane so each file need not be opened on its own — a very long line to see how line wrapping works in the text viewer."]}
+function logLines(){let a=[];for(let i=0;i<60;i++)a.push(`2026-12-12 1${i%10}:0${i%6}:${10+i} INFO  transfer ${1000+i}: copied ${i*3} files`);return a}
+function picture(kind){const c=document.createElement("canvas");c.width=kind=="img"?1920:800;c.height=kind=="img"?1080:600;const g=c.getContext("2d");
+ if(kind=="img"){const gr=g.createLinearGradient(0,0,0,1080);gr.addColorStop(0,"#5a8fd6");gr.addColorStop(.55,"#f2c08a");gr.addColorStop(.56,"#3d6b4a");gr.addColorStop(1,"#1e3a28");g.fillStyle=gr;g.fillRect(0,0,1920,1080);
+  g.fillStyle="#fff6d0";g.beginPath();g.arc(1400,330,90,0,7);g.fill();g.fillStyle="#2c4a36";g.beginPath();g.moveTo(0,700);g.lineTo(500,420);g.lineTo(900,650);g.lineTo(1300,380);g.lineTo(1920,690);g.lineTo(1920,1080);g.lineTo(0,1080);g.fill()}
+ else{g.fillStyle="#fafafa";g.fillRect(0,0,800,600);g.strokeStyle="#3366aa";g.lineWidth=4;[[60,60],[480,60],[270,330]].forEach(([x,y])=>{g.strokeRect(x,y,260,120)});g.beginPath();g.moveTo(190,180);g.lineTo(400,330);g.moveTo(610,180);g.lineTo(400,330);g.stroke();
+  g.fillStyle="#223";g.font="28px sans-serif";g.fillText("Core",150,130);g.fillText("Platform",540,130);g.fillText("App",370,400)}
+ return c}
+function render(){
+ document.querySelectorAll("[data-s]").forEach(b=>{b.textContent=t("s"+b.dataset.s)});document.getElementById("sc").textContent=t("sc");
+ ["h1","lead","notes"].forEach(k=>document.getElementById(k).innerHTML=t(k));document.getElementById("lang").textContent=L=="uk"?"English":"Українська";
+ document.getElementById("addr").textContent=t("addr");const vt=document.getElementById("vt");vt.textContent=t("view");vt.classList.toggle("on",st.view);
+ let h=`<table><tr><th>${t("name")}</th><th>${t("ext")}</th><th class="r">${t("size")}</th></tr>`;
+ F.forEach((r,i)=>h+=`<tr class="it ${i==st.cur?"cur":""}" data-i="${i}"><td>${r[3]=="f"?"📁":"📄"} ${nm(r[0])}</td><td class="dim">${r[1]}</td><td class="r">${sz(r[2])}</td></tr>`);
+ document.getElementById("list").innerHTML=h+"</table>";document.getElementById("pst").textContent=t("objs");
+ const R=document.getElementById("right");
+ document.getElementById("left").classList.toggle("act",st.foc=="l");R.classList.toggle("act",st.foc=="r");
+ const r=F[st.cur];if(st.view&&r[3]=="f")st.rf=true;
+ if(!st.view||r[3]=="f"){const inner=L=="uk"?["2024","2025","звіт_грудень.docx","звіт_листопад.docx","Звіт для банку.pdf","річний звіт.pdf"]:["2024","2025","report_december.docx","report_november.docx","Report for the bank.pdf","annual report.pdf"];
+  const rows=st.rf?inner.map((x,i)=>[x,i<2?"":sz(40000+i*91000),i<2]):["setup.exe","photo_001.jpg","invoice.pdf"].map((x,i)=>[x,sz(300000+i*700000),false]);
+  R.innerHTML=`<div class="nav"><span>←</span><span>→</span><span>↑</span><span class="addr">${st.rf?t("rfold"):t("right")}</span></div><div class="list"><table><tr><th>${t("name")}</th><th class="r">${t("size")}</th></tr>${rows.map((x,i)=>`<tr style="${st.foc=="r"&&i==0?"background:#264f78":""}"><td>${x[2]?"📁":"📄"} ${x[0]}</td><td class="r">${x[1]}</td></tr>`).join("")}</table></div><div class="pst">${t("inside")(rows.length)}</div>`;
+  if(st.view)document.getElementById("pst").textContent=t("folderInfo");return}
+ if(st.foc=="r")st.foc="l";
+ const r0=r,full=nm(r[0])+(r[1]?"."+r[1]:"");let head="",body="",foot="";
+ if(r[3]=="img"||r[3]=="img2"){const c=picture(r[3]);head=`<div class="tools"><span data-fit="1" class="${st.fit?"on":""}">${t("fit")}</span><span data-fit="0" class="${st.fit?"":"on"}">${t("z100")}</span></div>`;
+  body=`<div class="img" id="imgbox"></div>`;foot=t("imgInfo")(c.width,c.height,sz(r[2]),st.fit?(L=="uk"?"вміщено":"fitted"):"100%");
+  setTimeout(()=>{const b=document.getElementById("imgbox");if(!b)return;c.style.cssText=st.fit?"max-width:100%;max-height:100%":"";b.appendChild(c)},0)}
+ else if(r[3]=="txt"||r[3]=="txt2"||r[3]=="log"){const lines=r[3]=="log"?logLines():txt().slice(0,r[3]=="txt2"?5:99);
+  head=`<div class="tools"><span data-wrap class="${st.wrap?"on":""}">${t("wrap")}</span><span>${t("enc")}: UTF-8 ▾</span></div>`;
+  body=`<pre class="${st.wrap?"wrap":""}">${lines.map((l,i)=>`<span class="ln">${i+1}</span>${l.replace(/&/g,"&amp;").replace(/</g,"&lt;")}`).join("\n")}</pre>`;
+  foot=t("txtInfo")(r[3]=="log"?(L=="uk"?"812 004":"812,004"):lines.length,"UTF-8")+(r[3]=="log"?" · "+sz(r[2]):"")}
+ else if(r[3]=="f"){const inner=L=="uk"?["2024","2025","звіт_грудень.docx","звіт_листопад.docx","Звіт для банку.pdf","річний звіт.pdf"]:["2024","2025","report_december.docx","report_november.docx","Report for the bank.pdf","annual report.pdf"];
+}
+ else{body=`<div class="card"><div class="big">📄</div><b>${full}</b><br>${r[1]=="pdf"?t("other"):t("other").replace(".pdf","."+r[1])}<br>${sz(r[2])} · ${t("modified")} 05.12.2026 14:20 · ${t("created")} 01.12.2026 09:03<br><span class="btn">${t("open")}</span></div>`}
+ R.innerHTML=`<div class="vh"><span class="nm">${full}</span>${head}<span class="x" id="vx" title="Esc">✕</span></div><div class="vb">${body}</div><div class="pst">${foot}</div>`;
+}
+document.addEventListener("click",e=>{const x=e.target;
+ if(x.dataset.s){st.foc="l";st.cur={1:2,2:4,3:0,4:6}[x.dataset.s];st.view=true;render();return}
+ if(x.id=="lang"){L=L=="uk"?"en":"uk";render();return}
+ if(x.id=="vt"||x.id=="vx"){st.view=x.id=="vt"?!st.view:false;render();return}
+ if(x.dataset.fit){st.fit=x.dataset.fit=="1";render();return}
+ if(x.dataset.wrap!==undefined){st.wrap=!st.wrap;render();return}
+ const tr=x.closest("tr.it");if(tr){st.cur=+tr.dataset.i;st.foc="l";render();return}
+ if(x.closest("#right")&&!st.view||x.closest("#right")&&F[st.cur][3]=="f"){st.foc="r";st.view=false;render();return}
+ if(x.closest("#left")){st.foc="l";render()}});
+document.addEventListener("keydown",e=>{if(e.key=="Tab"){e.preventDefault();if(st.foc=="l"&&(!st.view||F[st.cur][3]=="f")){st.foc="r";st.view=false}else st.foc="l";render();return}
+ if(st.foc=="r")return;if(e.key=="ArrowDown"){st.cur=Math.min(F.length-1,st.cur+1);render();e.preventDefault()}
+ if(e.key=="ArrowUp"){st.cur=Math.max(0,st.cur-1);render();e.preventDefault()}
+ if(e.key=="F3"){st.view=!st.view;render();e.preventDefault()}if(e.key=="Escape"&&st.view){st.view=false;render()}});
+render();
+</script></body></html>
