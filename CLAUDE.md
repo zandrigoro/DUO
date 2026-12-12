@@ -34,6 +34,10 @@ You are the **worker**: you do exactly one task per session.
 - Hotkeys bind to **physical keys** so they work in the Ukrainian layout.
 - Own database (SQLite) for tags, comments, collections, folder profiles and the search index (when the task says so).
 
+## Build folder on the author's laptop
+Repository `C:\Users\AZ\DUO`, build folder `build-ninja` (Ninja, Release, from "Developer PowerShell for VS 2022"),
+shared with Codex; commands in `AGENTS.md`. Do not make another build folder.
+
 ## Working rules
 - Prefer the simplest solution. Do not add features that are not in the task or in SPEC.
 - Do not enable anything without the user knowing (telemetry, network calls, auto-update).
